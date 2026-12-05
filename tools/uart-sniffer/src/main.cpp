@@ -5,7 +5,7 @@
 // Рівні лінку 5 V — на кожен вхід ставиться дільник 10k / 20k (див. README).
 //
 // Вивід у USB-серійний порт, по рядку на кадр:
-//   A 12.345678 7 | 55 AA 01 02 03 04 05
+//   A 12.345678 7 | 55 AA 01 02 03 04 05  |U.......|
 //   канал, час у секундах від старту, кількість байтів, байти в hex.
 // Службові рядки починаються з '#'.
 //
@@ -117,7 +117,10 @@ static void flushFrame(Channel &c) {
   if (c.len == 0) return;
   Serial.printf("%c %.6f %u |", c.name, c.frameStartUs / 1e6, (unsigned)c.len);
   for (size_t i = 0; i < c.len; i++) Serial.printf(" %02X", c.buf[i]);
-  Serial.print('\n');
+  // ASCII-подання: у частини китайських доріжок протокол текстовий, напр. "[SETSPD:010]".
+  Serial.print("  |");
+  for (size_t i = 0; i < c.len; i++) Serial.print(isprint(c.buf[i]) ? (char)c.buf[i] : '.');
+  Serial.print("|\n");
   c.frames++;
   c.len = 0;
 }
