@@ -27,9 +27,16 @@
 #define PIN_B 5
 #endif
 
-// Другий апаратний UART для каналу B є лише на чипах з ≥ 3 UART (ESP32, S3).
+// Канал B потребує другого вільного апаратного UART:
+//  - ESP32 / S3 (3 UART): Serial2;
+//  - C3 / C6 з вбудованим USB (CDC on boot): Serial — це USB, тож UART0 вільний → Serial0;
+//  - C3 з чипом CH340/CP2102: UART0 зайнятий мостом USB → лише канал A.
 #if SOC_UART_NUM >= 3
 #define HAS_CH_B 1
+#define CH_B_UART Serial2
+#elif ARDUINO_USB_CDC_ON_BOOT
+#define HAS_CH_B 1
+#define CH_B_UART Serial0
 #else
 #define HAS_CH_B 0
 #endif
@@ -51,7 +58,7 @@ struct Channel {
 
 static Channel chA{'A', PIN_A, &Serial1};
 #if HAS_CH_B
-static Channel chB{'B', PIN_B, &Serial2};
+static Channel chB{'B', PIN_B, &CH_B_UART};
 #endif
 static uint32_t gConfig = SERIAL_8N1;
 static const char *gConfigName = "8N1";
