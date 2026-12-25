@@ -46,3 +46,10 @@
 3. Під'єднати GND, потім GPIO3 і GPIO4. Підключити ESP32-C3 до Mac.
 4. Прошити: `pio run -e esp32-c3-usb -t upload` (для C3 з чипом CH340/CP2102 — `esp32-c3`, тоді лише канал A).
 5. Запис: `python3 tools/uart-sniffer/host/sniff_log.py /dev/cu.usbmodemXXXX` — сценарій у `tools/uart-sniffer/README.md`.
+
+## Плата замовника: ESP32-C3 з OLED 0.42" (фото `esp32-c3-oled-top.jpg`, `esp32-c3-oled-bottom.jpg`)
+- Чип ESP32-C3 (QFN), USB-C підключений напряму до чипа: окремого CH340/CP2102 на платі немає. Тому збираємо env **`esp32-c3-usb`**, і працюють **обидва канали**.
+- Виводи: ліворуч `3 4 5 6 7 8 9 10`, праворуч `0 1 2 TX(21) RX(20) V3 GD V5`. Кнопки `RST` і `BOO` (GPIO9).
+- Зайняті на платі: **GPIO5/6 — OLED (I²C)**, **GPIO8 — світлодіод**, **GPIO9 — кнопка BOOT**. Наші входи **GPIO3 (A)** і **GPIO4 (B)** з ними не перетинаються. GND — контакт `GD`.
+- Порт на Mac: `/dev/cu.usbmodemXXXX`. Якщо прошивка не заливається: тримати `BOO`, натиснути й відпустити `RST`, відпустити `BOO`, повторити `upload`.
+- `V5` і `V3` нікуди не підключати: плата живиться від USB.
