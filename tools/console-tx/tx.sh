@@ -5,13 +5,14 @@
 #   listen            — 3 с читати порт (мають бути кадри a5 ...), нічого не передає
 #   idle  [кадрів]    — порожні кадри (команда 0), за замовч. 25 (5 с)
 #   stop              — команда STOP (2)
-#   start [v×10] [с]  — START, чекати відлік (4 с), задати швидкість v командою 21 (≤ 2.0 км/год),
+#   start [v×10] [с]  — START, чекати відлік (4 с), задати швидкість v командою 21 (≤ 4.0 км/год),
 #                       тримати с секунд, потім STOP
-#   incline [н] [с]   — START, відлік, 1.0 км/год, нахил н % командою 22 (≤ 3), тримати с, нахил 0, STOP
+#   incline [н] [с] [v×10] — START, відлік, швидкість v (≤ 4.0), нахил н % командою 22 (≤ 3),
+#                       тримати с, нахил 0, STOP
 # Змінні: DEV (за замовч. /dev/ttyS3), BB (busybox), DRY=1 — писати в файл замість порту.
 BB=${BB:-/data/local/tmp/busybox}
 DEV=${DEV:-/dev/ttyS3}
-MAX_SPEED=20          # 2.0 км/год — запобіжник для перших тестів
+MAX_SPEED=40          # 4.0 км/год — запобіжник для тестів
 PERIOD_US=200000      # як у штатному застосунку
 
 die() { echo "ПОМИЛКА: $*"; exit 1; }
@@ -32,11 +33,11 @@ frame() {  # $1 швидкість×10, $2 нахил, $3 команда
 }
 
 send() {   # $1 швидкість, $2 нахил, $3 команда, $4 кількість кадрів
-  n=$4
-  while [ "$n" -gt 0 ]; do
+  _cnt=$4
+  while [ "$_cnt" -gt 0 ]; do
     frame "$1" "$2" "$3"
     [ -n "$DRY" ] || $BB usleep $PERIOD_US
-    n=$(( n - 1 ))
+    _cnt=$(( _cnt - 1 ))
   done
 }
 
@@ -76,16 +77,17 @@ case "$mode" in
     echo "готово"
     ;;
   incline)
-    n=${2:-2}; t=${3:-15}
-    [ "$n" -le 3 ] || die "нахил $n > 3 (обмеження тесту)"
+    inc=${2:-2}; hold=${3:-15}; spd=${4:-10}
+    [ "$inc" -le 3 ] || die "нахил $inc > 3 (обмеження тесту)"
+    [ "$spd" -le "$MAX_SPEED" ] || die "швидкість $spd > $MAX_SPEED"
     open_port
-    echo "START"; send 10 0 1 2
-    echo "відлік 3-2-1…"; send 10 0 0 20
-    echo "SPEED 10"; send 10 0 21 2; send 10 0 0 10
-    echo "INCLINE $n (команда 22), $t с"; send 10 "$n" 22 2; send 10 "$n" 0 $(( t * 5 ))
-    echo "INCLINE 0, 10 с"; send 10 0 22 2; send 10 0 0 50
+    echo "START"; send "$spd" 0 1 2
+    echo "відлік 3-2-1…"; send "$spd" 0 0 20
+    echo "SPEED $spd"; send "$spd" 0 21 2; send "$spd" 0 0 10
+    echo "INCLINE $inc (команда 22), $hold с"; send "$spd" "$inc" 22 2; send "$spd" "$inc" 0 $(( hold * 5 ))
+    echo "INCLINE 0, 15 с"; send "$spd" 0 22 2; send "$spd" 0 0 75
     echo "STOP"; send 0 0 2 2; send 0 0 0 10
     echo "готово"
     ;;
-  *) sed -n '2,13p' "$0"; exit 1 ;;
+  *) sed -n '2,14p' "$0"; exit 1 ;;
 esac
