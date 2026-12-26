@@ -1,3 +1,4 @@
 tools/uart-sniffer/.pio/
 tools/uart-sniffer/logs/
 logs/
+.venv/

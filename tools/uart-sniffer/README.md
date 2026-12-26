@@ -31,9 +31,9 @@ pio run -e cyd -t upload             # CYD; інші: esp32dev / esp32-s3 / esp3
 
 ## Запис
 ```bash
-pip3 install pyserial
+python3 -m venv .venv && .venv/bin/pip install pyserial   # один раз (Homebrew-Python не дає ставити пакети глобально)
 ls /dev/cu.*                          # знайти порт ESP32
-python3 host/sniff_log.py /dev/cu.usbserial-XXXX
+.venv/bin/python host/sniff_log.py /dev/cu.usbserial-XXXX
 ```
 - Текст + Enter → мітка в лог (`ключ вийнято`, `натиснув ▶`, `натиснув 6%`).
 - `!a` — заново визначити швидкість; `!b 9600` — задати вручну; `!f 8E1` — інший формат; `!s` — статистика.
