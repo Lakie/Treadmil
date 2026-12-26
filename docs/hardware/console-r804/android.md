@@ -17,3 +17,24 @@
 3. Розділи: `/dev/block/platform/*/by-name/`, `/proc/partitions` — для повного бекапу.
 4. SELinux: `getenforce`.
 5. Перевірка лінку з боку планшета: читання `/dev/ttyS3` на 9600 має давати кадри `A5 … CHK`.
+
+## Результати другої перевірки (adb root)
+- `adb root` працює (`uid=0`), `su 0 id` теж. **SELinux: Permissive.**
+- Порти:
+  ```
+  crw-rw---- bluetooth net_bt_stack 4,64 ttyS0   ← Bluetooth
+  crwxrwxrwx system    system       4,65 ttyS1
+  crw-rw---- bluetooth net_bt_stack 4,66 ttyS2   ← Bluetooth
+  crwxrwxrwx system    system       4,67 ttyS3   ← найімовірніше UART3 (TX3/RX3)
+  crwxrwxrwx system    system       4,68 ttyS4
+  ```
+  ttyS1/3/4 мають права 777 → **звичайний застосунок може відкрити порт без root.** Хтось (штатна прошивка) свідомо відкрив їх.
+- eMMC 7.6 ГБ (`mmcblk0`), розділи (by-name): uboot p1, trust p2, misc p3, resource p4, kernel p5, boot p6, recovery p7, **backup p8 (112 МБ)**, cache p9, kpanic p10, system p11 (1.7 ГБ), metadata p12, baseparamer p13, **radical_update p14 (64 МБ, нестандартний)**, userdata p15 (5.2 ГБ).
+- `/data` зайнято **4.9 з 5.0 ГБ** — після «скидання» там лишилось багато даних.
+- `/data/app`: Chrome, Play, Amazon Video, Facebook, Netflix, Spotify, Twitter, YouTube, Files Archiver, **`com.kinomap.training`**. Штатного застосунку доріжки немає.
+
+## Зачіпки для пошуку штатного ПЗ / протоколу команд
+1. **Kinomap (`com.kinomap.training`).** Hammer для Q.Vadis 10.0 розповсюджує спеціальну збірку «Kinomap API» (стаття підтримки 75000115807). Якщо встановлено саме її — в APK може бути драйвер послідовного порту консолі з командами планшет → клавіатура. Витягти: `adb pull /data/app/com.kinomap.training-1/base.apk`, розібрати jadx, шукати `ttyS`, `SerialPort`, `0xA5`.
+2. **Розділ `radical_update` (p14)** — нестандартний для Rockchip, можливо, пакет оновлення від виробника консолі (з застосунком).
+3. **Розділ `backup` (p8)** — у Rockchip іноді зберігає копію образу прошивки.
+4. **`/data` (4.9 ГБ)** — залишки: `/data/dalvik-cache` (скомпільовані копії старих застосунків), `/data/data`, `/data/media`.
