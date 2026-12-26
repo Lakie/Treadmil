@@ -1,0 +1,79 @@
+# CI: тести :protocol і debug-збірка :app.
+# - pull_request (зокрема з форків): ЗАВЖДИ на GitHub-hosted ubuntu-latest, без секретів.
+# - workflow_call: викликається з release.yml на push у репозиторій; там раннер можна
+#   перевизначити змінною репозиторію CI_RUNS_ON (див. docs/dev/self-hosted-runner.md).
+# pull_request_target свідомо не використовується (ADR 0001, Р12.1).
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: 'JSON для runs-on: рядок мітки або масив міток, напр. ''"ubuntu-latest"'' чи ''["self-hosted","treadmil"]'''
+        type: string
+        default: '"ubuntu-latest"'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Tests + debug APK
+    # Код із PR ніколи не потрапляє на self-hosted раннер: для pull_request мітка фіксована.
+    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '"ubuntu-latest"' || inputs.runs-on || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Check Android SDK
+        id: sdk
+        shell: bash
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] || [ -n "${ANDROID_SDK_ROOT:-}" ]; then
+            echo "install=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Android SDK не знайдено на раннері — встановлюю."
+            echo "install=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Android SDK
+        if: steps.sdk.outputs.install == 'true'
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      # Також перевіряє контрольну суму gradle-wrapper.jar.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Test and build
+        env:
+          TREADMILL_GIT_SHA: ${{ github.sha }}
+          TREADMILL_BUILD_NUMBER: ci-${{ github.run_number }}
+          TREADMILL_OTA_CHANNEL: ci
+        run: ./gradlew --no-daemon --stacktrace :protocol:test :app:assembleDebug :app:lintDebug
+
+      - name: Upload test and lint reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports
+          path: |
+            protocol/build/reports/
+            app/build/reports/
+          retention-days: 7
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: treadmill-app-debug
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 14

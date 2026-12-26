@@ -1,0 +1,109 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+/**
+ * Параметр збірки: спершу змінна середовища `TREADMILL_X` (так його задає CI), потім
+ * Gradle-властивість `treadmill.x` (`-P…`, gradle.properties), потім [default].
+ * Так форк перевизначає applicationId, OTA-репозиторій і ключ без правок коду (ADR 0001, Р12.1).
+ */
+fun buildParam(name: String, default: String = ""): String {
+    val env = "TREADMILL_" + name.replace(Regex("([a-z])([A-Z])"), "$1_$2").uppercase()
+    return providers.environmentVariable(env).orNull?.takeIf { it.isNotBlank() }
+        ?: providers.gradleProperty("treadmill.$name").orNull?.takeIf { it.isNotBlank() }
+        ?: default
+}
+
+/** Рядок для BuildConfig (Java-літерал). */
+fun quoted(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+val appId = buildParam("applicationId", "io.github.lakie.treadmill")
+val appVersionName = buildParam("versionName", "0.0.0-local")
+val appVersionCode = buildParam("versionCode", "1").toInt()
+val otaRepo = buildParam("otaRepo")
+val otaManifestPubkey = buildParam("otaManifestPubkey")
+val otaChannel = buildParam("otaChannel", "local")
+val gitSha = buildParam("gitSha", "unknown")
+val buildNumber = buildParam("buildNumber", "local")
+
+require(Regex("""[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+""").matches(otaRepo)) { "treadmill.otaRepo='$otaRepo': очікується owner/repo" }
+require(appVersionCode in 1..2_100_000_000) { "versionCode $appVersionCode поза межами Android" }
+
+// Ключ підпису релізу — лише зі змінних середовища (CI розгортає його з секретів у тимчасову теку).
+val keystorePath: String? = providers.environmentVariable("TREADMILL_KEYSTORE_FILE").orNull?.takeIf { it.isNotBlank() }
+
+android {
+    namespace = "io.github.lakie.treadmill"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = appId
+        minSdk = 23
+        // targetSdk 23 свідомо (ADR 0001, Р2): пристрій один, Play не потрібен.
+        //noinspection ExpiredTargetSdkVersion
+        targetSdk = 23
+        versionCode = appVersionCode
+        versionName = appVersionName
+
+        buildConfigField("String", "OTA_REPO", quoted(otaRepo))
+        buildConfigField("String", "OTA_MANIFEST_PUBKEY", quoted(otaManifestPubkey))
+        buildConfigField("String", "OTA_CHANNEL", quoted(otaChannel))
+        buildConfigField("String", "GIT_SHA", quoted(gitSha))
+        buildConfigField("String", "BUILD_NUMBER", quoted(buildNumber))
+    }
+
+    signingConfigs {
+        if (keystorePath != null) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = providers.environmentVariable("TREADMILL_KEYSTORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("TREADMILL_KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("TREADMILL_KEY_PASSWORD").orNull
+                // API 23 не знає схеми v3+; v1 потрібна для Android < 7.
+                enableV1Signing = true
+                enableV2Signing = true
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            // Без ключа — непідписаний app-release-unsigned.apk (форки, PR, локально).
+            signingConfig = signingConfigs.findByName("release")
+        }
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    lint {
+        // targetSdk 23 — рішення ADR, не помилка.
+        disable += setOf("ExpiredTargetSdkVersion", "OldTargetApi")
+        abortOnError = true
+        checkReleaseBuilds = false
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    implementation(project(":protocol"))
+}

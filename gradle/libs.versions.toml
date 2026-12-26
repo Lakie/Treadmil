@@ -1,0 +1,12 @@
+# Версії закріплені (ADR 0001, Р2): бібліотеки не повинні піднімати minSdk понад 23.
+[versions]
+agp = "8.13.0"
+kotlin = "2.2.21"
+junit = "5.13.4"
+junitPlatform = "1.13.4"
+
+[libraries]
+android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junitPlatform" }

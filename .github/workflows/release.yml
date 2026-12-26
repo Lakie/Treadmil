@@ -1,0 +1,230 @@
+# Збірка, підпис і публікація релізів (ADR 0001, Р7.2, Р12.1).
+# - push у будь-яку гілку → ковзний pre-release `dev-<гілка>` (тег перезаписується);
+# - push тегу `v*`           → stable-реліз;
+# - без секретів підпису (свіжий форк) — лише CI, реліз пропускається без помилки.
+# Тригерів pull_request тут немає: секрети й публікація — лише з push у сам репозиторій.
+name: Build & Release
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    with:
+      runs-on: ${{ vars.CI_RUNS_ON || '"ubuntu-latest"' }}
+
+  release:
+    name: Sign + publish
+    needs: ci
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Check signing secrets
+        id: keys
+        shell: bash
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          OTA_MANIFEST_PRIVATE_KEY: ${{ secrets.OTA_MANIFEST_PRIVATE_KEY }}
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ] && [ -n "$SIGNING_KEYSTORE_PASSWORD" ] \
+             && [ -n "$SIGNING_KEY_ALIAS" ] && [ -n "$SIGNING_KEY_PASSWORD" ]; then
+            echo "sign=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sign=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Реліз пропущено::Немає секретів підпису APK (SIGNING_*). Збірку перевірено CI; реліз не публікується. Див. docs/dev/signing.md."
+          fi
+          if [ -n "$OTA_MANIFEST_PRIVATE_KEY" ]; then
+            echo "manifest_key=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "manifest_key=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.keys.outputs.sign == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compute version
+        if: steps.keys.outputs.sign == 'true'
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=$(sed -n 's/^treadmill\.versionName=//p' gradle.properties | tr -d '[:space:]')
+          sha7=${GITHUB_SHA:0:7}
+          # Монотонний versionCode: номер запуску цього workflow (не скидається між гілками й тегами).
+          code=$(( 1000 + GITHUB_RUN_NUMBER ))
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+            if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "::error::Тег '$tag' не у форматі vX.Y.Z"; exit 1
+            fi
+            channel=stable
+            name="${tag#v}"
+          else
+            # Ім'я гілки → безпечний суфікс тегу: claude/foo → claude-foo. :updater має робити так само.
+            slug=$(printf '%s' "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-' | sed 's/--*/-/g; s/^-//; s/-$//')
+            tag="dev-$slug"
+            channel=dev
+            name="${base}-dev.${GITHUB_RUN_NUMBER}+${sha7}"
+          fi
+          {
+            echo "tag=$tag"
+            echo "channel=$channel"
+            echo "version_name=$name"
+            echo "version_code=$code"
+          } >> "$GITHUB_OUTPUT"
+          echo "Реліз: $tag ($channel), versionName=$name, versionCode=$code"
+
+      - name: Set up JDK 17
+        if: steps.keys.outputs.sign == 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Check Android SDK
+        if: steps.keys.outputs.sign == 'true'
+        id: sdk
+        shell: bash
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] || [ -n "${ANDROID_SDK_ROOT:-}" ]; then
+            echo "install=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "install=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Android SDK
+        if: steps.keys.outputs.sign == 'true' && steps.sdk.outputs.install == 'true'
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Set up Gradle
+        if: steps.keys.outputs.sign == 'true'
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # Реліз лише читає кеш — не пише в нього.
+          cache-read-only: true
+
+      # Ключі розгортаються лише в $RUNNER_TEMP і видаляються в кінці (навіть при помилці).
+      - name: Prepare keys
+        if: steps.keys.outputs.sign == 'true'
+        id: prep
+        shell: bash
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          OTA_MANIFEST_PRIVATE_KEY: ${{ secrets.OTA_MANIFEST_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          echo "keystore=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
+          if [ -n "$OTA_MANIFEST_PRIVATE_KEY" ]; then
+            printf '%s\n' "$OTA_MANIFEST_PRIVATE_KEY" > "$RUNNER_TEMP/ota-manifest.pem"
+            if ! openssl pkey -in "$RUNNER_TEMP/ota-manifest.pem" -noout -text 2>/dev/null | grep -Eq 'prime256v1|P-256'; then
+              echo "::error::OTA_MANIFEST_PRIVATE_KEY не є приватним ключем EC P-256 у PEM"; exit 1
+            fi
+            # Публічна частина (X.509 SubjectPublicKeyInfo, DER, base64) вшивається в APK.
+            pub=$(openssl pkey -in "$RUNNER_TEMP/ota-manifest.pem" -pubout -outform DER | base64 -w0)
+            echo "pubkey=$pub" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Немає OTA_MANIFEST_PRIVATE_KEY — manifest.json публікується без підпису; майбутній :updater такий маніфест ігноруватиме."
+            echo "pubkey=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build signed release APK
+        if: steps.keys.outputs.sign == 'true'
+        env:
+          TREADMILL_KEYSTORE_FILE: ${{ steps.prep.outputs.keystore }}
+          TREADMILL_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          TREADMILL_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          TREADMILL_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          # Форк може задати свій applicationId змінною репозиторію (Settings › Variables).
+          TREADMILL_APPLICATION_ID: ${{ vars.TREADMILL_APPLICATION_ID }}
+          TREADMILL_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          TREADMILL_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          TREADMILL_OTA_CHANNEL: ${{ steps.meta.outputs.channel }}
+          TREADMILL_OTA_REPO: ${{ github.repository }}
+          TREADMILL_OTA_MANIFEST_PUBKEY: ${{ steps.prep.outputs.pubkey }}
+          TREADMILL_GIT_SHA: ${{ github.sha }}
+          TREADMILL_BUILD_NUMBER: ${{ github.run_number }}
+        run: ./gradlew --no-daemon --stacktrace :app:assembleRelease
+
+      - name: Verify APK and write manifest
+        if: steps.keys.outputs.sign == 'true'
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          HAS_MANIFEST_KEY: ${{ steps.keys.outputs.manifest_key }}
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          apksigner=$(ls -1 "$sdk"/build-tools/*/apksigner | sort -V | tail -1)
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -f "$apk" || { echo "::error::Немає підписаного $apk"; ls -la app/build/outputs/apk/release/ || true; exit 1; }
+          # Відбиток сертифіката — публічна інформація; з ним :updater звірятиме встановлену версію.
+          "$apksigner" verify --min-sdk-version 23 --print-certs "$apk"
+          mkdir -p dist
+          cp "$apk" dist/treadmill-app.apk
+          aapt2=$(ls -1 "$sdk"/build-tools/*/aapt2 | sort -V | tail -1)
+          app_id=$("$aapt2" dump packagename "$apk")
+          python3 tools/release/make_manifest.py --out dist/manifest.json \
+            --channel "$CHANNEL" --tag "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" --git-sha "$GITHUB_SHA" \
+            --asset "app=dist/treadmill-app.apk:$app_id" \
+            --notes "Build ${GITHUB_RUN_NUMBER} from ${GITHUB_REF_NAME} @ ${GITHUB_SHA:0:7}"
+          if [ "$HAS_MANIFEST_KEY" = "true" ]; then
+            openssl dgst -sha256 -sign "$RUNNER_TEMP/ota-manifest.pem" -out dist/manifest.json.sig dist/manifest.json
+            openssl pkey -in "$RUNNER_TEMP/ota-manifest.pem" -pubout -out "$RUNNER_TEMP/ota-manifest.pub.pem"
+            openssl dgst -sha256 -verify "$RUNNER_TEMP/ota-manifest.pub.pem" -signature dist/manifest.json.sig dist/manifest.json
+          fi
+          cat dist/manifest.json
+          ls -la dist
+
+      - name: Publish release
+        if: steps.keys.outputs.sign == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          notes="versionName ${VERSION_NAME}, commit ${GITHUB_SHA}, run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if [ "$CHANNEL" = "dev" ]; then
+            # Ковзний pre-release: видаляємо попередній реліз разом з тегом і створюємо заново на поточному коміті.
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes 2>/dev/null || true
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --prerelease --latest=false --title "dev: ${GITHUB_REF_NAME}" --notes "Ковзна dev-збірка гілки ${GITHUB_REF_NAME}. ${notes}"
+          elif gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+              --title "$TAG" --notes "$notes"
+          fi
+
+      - name: Remove keys
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/ota-manifest.pem" "$RUNNER_TEMP/ota-manifest.pub.pem"
