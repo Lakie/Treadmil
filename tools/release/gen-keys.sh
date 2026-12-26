@@ -37,6 +37,9 @@ done
 for tool in keytool openssl base64; do
   command -v "$tool" >/dev/null 2>&1 || die "немає $tool (keytool — з JDK: brew install --cask temurin@17)"
 done
+# На macOS /usr/bin/keytool — заглушка, яка без встановленого JDK не працює.
+keytool -help >/dev/null 2>&1 || die "keytool є, але не запускається — схоже, не встановлено JDK.
+  Встановіть: brew install --cask temurin@17   (перевірка: java -version)"
 
 # Тека не повинна бути всередині git-репозиторію: ключі не мають потрапити в коміт.
 parent="$DIR"
@@ -64,10 +67,14 @@ export TREADMILL_GEN_STOREPASS="$STORE_PASS"
 info "Генерую keystore (RSA 4096) — це може зайняти до хвилини…"
 # Пароль передається через змінну середовища (:env), а не в аргументах (його не видно в ps).
 # Для PKCS12 пароль ключа збігається з паролем сховища.
-keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias "$ALIAS" \
+# Пароль іде через змінну середовища, тож у виводі keytool його немає — помилку показуємо.
+if ! KT_ERR=$(keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias "$ALIAS" \
   -keyalg RSA -keysize 4096 -validity "$VALIDITY_DAYS" -dname "CN=Treadmil console" \
-  -storepass:env TREADMILL_GEN_STOREPASS -keypass:env TREADMILL_GEN_STOREPASS >/dev/null 2>&1 \
-  || die "keytool не зміг створити keystore"
+  -storepass:env TREADMILL_GEN_STOREPASS -keypass:env TREADMILL_GEN_STOREPASS 2>&1); then
+  rm -f "$KS"
+  echo "$KT_ERR" | grep -v -i 'pass' >&2
+  die "keytool не зміг створити keystore (вивід вище; java -version: $(java -version 2>&1 | head -1))"
+fi
 chmod 600 "$KS"
 {
   echo "SIGNING_KEYSTORE_PASSWORD=$STORE_PASS"
