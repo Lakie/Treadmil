@@ -7,6 +7,7 @@
 де сніфер різав кадри на шматки. Рядок виводу:
     [час] ×N  A5 00 00 ... A5      — кадр, що повторився N разів поспіль
 Байти, які змінилися відносно попереднього кадру, позначені *.
+Для кадрів A5 + 14 + 1 перевіряється контрольна сума: останній байт = XOR перших 15.
 """
 import argparse
 import re
@@ -62,7 +63,13 @@ def main() -> int:
         for i, b in enumerate(prev):
             changed = ref is not None and (i >= len(ref) or ref[i] != b)
             out.append(f"{b:02X}{'*' if changed else ' '}")
-        print(f"[{run_t:10.3f}] ×{run:<5} {' '.join(out)}")
+        chk = ""
+        if len(prev) == 16 and prev[0] == 0xA5:
+            x = 0
+            for b in prev[:15]:
+                x ^= b
+            chk = "  xor ok" if x == prev[15] else f"  xor BAD (очік. {x:02X})"
+        print(f"[{run_t:10.3f}] ×{run:<5} {' '.join(out)}{chk}")
 
     ref = None
     for ev in events:
