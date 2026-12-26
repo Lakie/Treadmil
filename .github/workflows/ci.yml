@@ -64,7 +64,7 @@ jobs:
           TREADMILL_GIT_SHA: ${{ github.sha }}
           TREADMILL_BUILD_NUMBER: ci-${{ github.run_number }}
           TREADMILL_OTA_CHANNEL: ci
-        run: ./gradlew --no-daemon --stacktrace :protocol:test :app:assembleDebug :app:lintDebug
+        run: ./gradlew --no-daemon --stacktrace :protocol:test :link:test :emulator:test :app:assembleDebug :app:lintDebug
 
       # Перевірка шляху підпису релізу без справжніх секретів: одноразовий ключ, який
       # живе лише в $RUNNER_TEMP цього job. Такий APK нікуди не публікується.

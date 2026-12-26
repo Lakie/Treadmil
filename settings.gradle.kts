@@ -21,7 +21,7 @@ dependencyResolutionManagement {
 }
 
 // Чисті JVM-модулі збираються без Android SDK.
-include(":protocol")
+include(":protocol", ":link", ":emulator")
 
 if (!jvmOnly) {
     include(":app")

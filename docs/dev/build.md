@@ -5,6 +5,8 @@
 | Модуль | Що | Потрібен Android SDK |
 |---|---|---|
 | `:protocol` | кодек кадрів лінку клавіатура ⇄ консоль, модель стану, ліміти; золоті тести на `docs/protocol/dumps/` | ні |
+| `:link` | лінк з клавіатурою: стан зв'язку й руху, TX кожні 200 мс, арбітр джерел, послідовність старту; інваріант «жодного автоматичного STOP» | ні |
+| `:emulator` | віртуальна доріжка для тестів і режиму «без доріжки» | ні |
 | `:app` | мінімальний застосунок: домашній екран з назвою, версією і номером збірки | так |
 
 ## Що потрібно (macOS)
@@ -18,7 +20,7 @@
 ## Команди
 
 ```sh
-./gradlew :protocol:test                  # тести протоколу (без Android SDK)
+./gradlew :protocol:test :link:test :emulator:test   # JVM-тести (без Android SDK)
 ./gradlew :app:assembleDebug              # debug-APK: app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:lintDebug                  # lint
 ./gradlew :app:assembleRelease            # release-APK; без ключа — app-release-unsigned.apk
@@ -27,7 +29,7 @@
 Машина без Android SDK (або без доступу до maven.google.com) — лише JVM-модулі:
 
 ```sh
-./gradlew -Ptreadmill.jvmOnly=true :protocol:test
+./gradlew -Ptreadmill.jvmOnly=true :protocol:test :link:test :emulator:test
 ```
 
 Debug-збірка має інший `applicationId` (суфікс `.debug`), тож ставиться поруч із релізною і не конфліктує з її підписом.
