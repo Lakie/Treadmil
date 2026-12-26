@@ -7,7 +7,7 @@
 | Android | **6.0.1, SDK 23** (MOB30J, збірка 2020-05-04) | `minSdk = 23` для застосунку |
 | Тип збірки | **userdebug / test-keys**, `ro.debuggable=1`, `ro.secure=1` | `adb root` має працювати; системні APK підписані відкритими AOSP test-keys → можливий системний застосунок (`android.uid.system`) |
 | su | `/system/xbin/su` є; синтаксис Rockchip: `su 0 <cmd>` (не `su -c`) | доступ root з застосунку для `chmod` порту |
-| Серійний порт | ще не з'ясовано (`ls /dev/ttyS*` не виконався через zsh-глоб) | очікуємо `/dev/ttyS3` для UART3 |
+| Серійний порт | **`/dev/ttyS3` = UART3 (TX3/RX3) — підтверджено 2026-12-26**: 264 байти за 2 с, кадри `a5 … a5` | застосунок читає/пише `/dev/ttyS3` 9600 8N1 |
 | Застосунок доріжки | **у /system немає** — був у /data і стертий скиданням | відновлювати нічого; пишемо свій |
 | Що є в /system | Launcher3, Settings, Chrome, Gmail, Play Market (Phonesky), GMS, RKUpdateService, RkExplorer, StressTest… | Play Market є — можна ставити допоміжні застосунки |
 
