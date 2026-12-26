@@ -23,7 +23,7 @@ def main() -> int:
     ap.add_argument("--gap-ms", type=float, default=20.0)
     ap.add_argument("--channel", default="A")
     ap.add_argument("--decode", action="store_true",
-                    help="додати розшифровку полів (протокол v0.2, docs/protocol/protocol.md)")
+                    help="додати розшифровку полів (протокол v0.3, docs/protocol/protocol.md)")
     args = ap.parse_args()
     gap = args.gap_ms / 1000
 
@@ -74,7 +74,7 @@ def main() -> int:
         dec = ""
         if args.decode and len(prev) == 16 and prev[0] == 0xA5:
             d = prev
-            dec = (f"  | v={d[3] / 10:4.1f} км/год  t={d[11]:02d}:{d[12]:02d}"
+            dec = (f"  | v={d[3] / 10:4.1f} км/год  нахил={d[4]:2d}%  t={d[11]:02d}:{d[12]:02d}"
                    f"  s={d[13] * 100 + d[14]:5d} м  kcal={d[7]:3d}  стан={d[5]:02X}")
         print(f"[{run_t:10.3f}] ×{run:<5} {' '.join(out)}{chk}{dec}")
 
