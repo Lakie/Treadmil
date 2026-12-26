@@ -14,6 +14,7 @@
 //   b <baud>     — задати швидкість вручну (обом каналам)
 //   f 8N1|8E1|8O1 — формат кадру
 //   s            — статистика
+//   p            — перевірка входів (справність пінів)
 
 #include <Arduino.h>
 #include <algorithm>
@@ -165,6 +166,24 @@ static void printStats(Channel &c) {
                 c.bytes, c.frames, c.errors);
 }
 
+// Перевірка входів: з від'єднаними проводами справний пін дає PU=1, PD=0.
+static void pinTest(int pin) {
+  pinMode(pin, INPUT_PULLUP);
+  delay(5);
+  int pu = digitalRead(pin);
+  pinMode(pin, INPUT_PULLDOWN);
+  delay(5);
+  int pd = digitalRead(pin);
+  pinMode(pin, INPUT);
+  delay(5);
+  int fl = digitalRead(pin);
+  const char *verdict = (pu == 1 && pd == 0) ? "вільний, справний"
+                        : (pu == pd)         ? (pu ? "притягнутий до 1 (зовнішня напруга або пошкодження)"
+                                                   : "притягнутий до 0 (GND або пошкодження)")
+                                             : "дивний стан";
+  Serial.printf("# pin %d: PU=%d PD=%d без підтяжки=%d → %s\n", pin, pu, pd, fl, verdict);
+}
+
 static void handleCommand(String cmd) {
   cmd.trim();
   if (cmd == "a") {
@@ -187,13 +206,25 @@ static void handleCommand(String cmd) {
 #if HAS_CH_B
     startUart(chB);
 #endif
+  } else if (cmd == "p") {
+    chA.uart->end();
+    pinTest(chA.pin);
+#if HAS_CH_B
+    chB.uart->end();
+    pinTest(chB.pin);
+#endif
+    pinTest(8);  // контрольний пін (світлодіод на платі з OLED)
+    startUart(chA);
+#if HAS_CH_B
+    startUart(chB);
+#endif
   } else if (cmd == "s") {
     printStats(chA);
 #if HAS_CH_B
     printStats(chB);
 #endif
   } else if (cmd.length()) {
-    Serial.println("# команди: a | b <baud> | f 8N1|8E1|8O1 | s");
+    Serial.println("# команди: a | b <baud> | f 8N1|8E1|8O1 | s | p");
   }
 }
 
