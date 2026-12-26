@@ -9,6 +9,8 @@
 #                       тримати с секунд, потім STOP
 #   incline [н] [с] [v×10] — START, відлік, швидкість v (≤ 4.0), нахил н % командою 22 (≤ 3),
 #                       тримати с, нахил 0, STOP
+#   abandon [v×10]    — контрольний тест П1: START, швидкість v, і скрипт ЗАМОВКАЄ без STOP.
+#                       Полотно має їхати далі; зупиняти кнопкою Стоп або ключем.
 # Змінні: DEV (за замовч. /dev/ttyS3), BB (busybox), DRY=1 — писати в файл замість порту.
 BB=${BB:-/data/local/tmp/busybox}
 DEV=${DEV:-/dev/ttyS3}
@@ -89,5 +91,14 @@ case "$mode" in
     echo "STOP"; send 0 0 2 2; send 0 0 0 10
     echo "готово"
     ;;
-  *) sed -n '2,14p' "$0"; exit 1 ;;
+  abandon)
+    spd=${2:-40}
+    [ "$spd" -le "$MAX_SPEED" ] || die "швидкість $spd > $MAX_SPEED"
+    open_port
+    echo "START"; send "$spd" 0 1 2
+    echo "відлік 3-2-1…"; send "$spd" 0 0 20
+    echo "SPEED $spd"; send "$spd" 0 21 2; send "$spd" 0 0 25
+    echo "ПЕРЕДАЧУ ПРИПИНЕНО без STOP. Спостерігайте 30 с, потім зупиніть кнопкою Стоп або ключем."
+    ;;
+  *) sed -n '2,16p' "$0"; exit 1 ;;
 esac
