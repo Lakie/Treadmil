@@ -44,7 +44,9 @@ case "$mode" in
     [ -x "$BB" ] || die "немає $BB"
     $BB stty -F "$DEV" 9600 cs8 -cstopb -parenb raw -echo || die "stty"
     echo "Читаю $DEV 3 с…"
-    $BB timeout 3 $BB od -An -tx1 -w16 < "$DEV" | $BB head -12
+    $BB timeout 3 $BB cat "$DEV" > /data/local/tmp/rx.bin
+    echo "отримано байтів: $($BB wc -c < /data/local/tmp/rx.bin)"
+    $BB od -An -tx1 -w16 /data/local/tmp/rx.bin | $BB head -12
     ;;
   idle)
     open_port; n=${2:-25}
