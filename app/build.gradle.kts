@@ -24,6 +24,7 @@ val appId = buildParam("applicationId", "io.github.lakie.treadmill")
 val appVersionName = buildParam("versionName", "0.0.0-local")
 val appVersionCode = buildParam("versionCode", "1").toInt()
 val otaRepo = buildParam("otaRepo")
+// Порожній ключ маніфесту = OTA вимкнено: :updater не прийме жодного маніфесту (ADR 0001, Р7.3).
 val otaManifestPubkey = buildParam("otaManifestPubkey")
 val otaChannel = buildParam("otaChannel", "local")
 val gitSha = buildParam("gitSha", "unknown")

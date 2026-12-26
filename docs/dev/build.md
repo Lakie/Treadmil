@@ -40,9 +40,10 @@ Debug-збірка має інший `applicationId` (суфікс `.debug`), т
 |---|---|---|
 | `treadmill.applicationId` | `TREADMILL_APPLICATION_ID` | applicationId (namespace коду не змінюється) |
 | `treadmill.versionName` | `TREADMILL_VERSION_NAME` | базова версія; CI бере версію з тегу `vX.Y.Z` або додає суфікс dev-збірки |
-| `treadmill.versionCode` | `TREADMILL_VERSION_CODE` | CI ставить `1000 + номер запуску` workflow релізу (монотонно) |
+| `treadmill.versionCode` | `TREADMILL_VERSION_CODE` | versionCode локальної збірки. CI ставить `treadmill.versionCodeBase` + номер запуску workflow релізу і відмовляється публікувати код, не більший за поточний у маніфесті каналу |
+| `treadmill.versionCodeBase` | — | база versionCode у CI (лише збільшувати, наприклад після перейменування workflow) |
 | `treadmill.otaRepo` | `TREADMILL_OTA_REPO` | `owner/repo`, з релізів якого планшет братиме OTA; CI підставляє поточний репозиторій |
-| `treadmill.otaManifestPubkey` | `TREADMILL_OTA_MANIFEST_PUBKEY` | публічний ключ маніфесту OTA (base64 DER); CI виводить його з секрету `OTA_MANIFEST_PRIVATE_KEY` |
+| `treadmill.otaManifestPubkey` | `TREADMILL_OTA_MANIFEST_PUBKEY` | публічний ключ маніфесту OTA (base64 DER); CI виводить його з секрету `OTA_MANIFEST_PRIVATE_KEY`. **Порожній — OTA вимкнено**: збірка не прийматиме жодного маніфесту |
 
 Ключ підпису релізу — лише змінними середовища `TREADMILL_KEYSTORE_FILE`, `TREADMILL_KEYSTORE_PASSWORD`, `TREADMILL_KEY_ALIAS`, `TREADMILL_KEY_PASSWORD` (див. `docs/dev/signing.md`). У файли проєкту їх не записувати.
 
@@ -60,7 +61,12 @@ adb shell am start -n io.github.lakie.treadmill/.app.MainActivity            # �
 adb shell am start -n io.github.lakie.treadmill.debug/.app.MainActivity      # debug
 ```
 
-`<гілка>` у тегі — ім'я гілки, де всі символи, крім `A-Z a-z 0-9 . _ -`, замінено на `-` (`claude/foo` → `dev-claude-foo`).
+Тег dev-каналу будується з імені гілки так (так само має робити `:updater`):
+1. усі символи, крім `A-Z a-z 0-9 . _ -`, замінюються на `-`, повтори `-` зливаються, `-` на краях прибираються;
+2. якщо результат відрізняється від імені гілки, додається `-` і перші 6 символів SHA-256 від імені гілки (щоб `a/b` і `a-b` не зійшлися в один тег);
+3. попереду — `dev-`.
+
+Приклад: `main` → `dev-main`; `claude/affectionate-heisenberg-qs33lf` → `dev-claude-affectionate-heisenberg-qs33lf-fdc636`. Точний тег видно в логах job `Plan release` і на сторінці Releases.
 
 - `INSTALL_FAILED_UPDATE_INCOMPATIBLE` — на планшеті та сама програма з іншим підписом (наприклад, debug замість релізу або збірка форку). Видалити: `adb uninstall <applicationId>` (дані програми зникнуть).
 - Застосунок заявляє себе домашнім екраном (HOME). Після встановлення Android спитає, який лаунчер використовувати; призначити за замовчуванням можна там же або пізніше скриптом провізіонування (ADR, Р7.8).
@@ -68,10 +74,14 @@ adb shell am start -n io.github.lakie.treadmill.debug/.app.MainActivity      # d
 
 ## CI і релізи
 
-- `.github/workflows/ci.yml` — на кожен pull request: тести `:protocol`, `:app:assembleDebug`, lint; debug-APK — артефакт запуску.
+- `.github/workflows/ci.yml` — на pull request з форків: тести `:protocol`, `:app:assembleDebug`, lint, перевірка підпису релізу одноразовим ключем; debug-APK — артефакт запуску. PR з гілок самого репозиторію перевіряє запуск на push.
 - `.github/workflows/release.yml` — на push: той самий CI, потім підпис і реліз:
-  - push у гілку → ковзний pre-release `dev-<гілка>` (тег перезаписується на кожен push);
-  - тег `vX.Y.Z` → stable-реліз;
-  - активи: `treadmill-app.apk`, `manifest.json`, `manifest.json.sig`.
-  - Без секретів підпису (свіжий форк) реліз пропускається з повідомленням, workflow зелений.
+  - push у гілку зі списку `RELEASE_BRANCHES` (за замовчуванням `main claude/*`) → ковзний pre-release `dev-<гілка>` (перезаписується на кожен push); інші гілки — лише CI;
+  - тег `vX.Y.Z` на коміті з `main` → stable-реліз;
+  - активи завантажуються в порядку `treadmill-app.apk` → `manifest.json.sig` → `manifest.json`;
+  - без секретів підпису (свіжий форк) реліз пропускається з повідомленням, workflow зелений. Налаштування секретів, environment і rulesets — `docs/dev/signing.md`.
+
+### Перехід планшета з dev на stable — свідомий downgrade
+
+versionCode зростає з кожним запуском workflow, тож dev-збірки, зібрані після останнього stable, мають більший код. Тому перехід пристрою з каналу `dev` на `stable` — це **явний відкат** (ADR 0001, Р7.3 п.4): `:updater` не поставить старіший код автоматично, лише за дією «відкат». Без `:updater` — через adb: `adb install -r -d treadmill-app.apk` (`-d` дозволяє downgrade; для релізних збірок це має працювати, бо на R804 `ro.debuggable=1`, — перевірити при П7). Дані застосунку при цьому зберігаються, але міграції БД мають бути сумісні назад (Р7.7).
 - Власний раннер — `docs/dev/self-hosted-runner.md`.

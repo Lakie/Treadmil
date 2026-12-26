@@ -47,7 +47,7 @@ openssl pkey -in ota-manifest.pem -pubout -out ota-manifest.pub.pem           # 
 chmod 600 ota-manifest.pem
 ```
 
-Публічний ключ CI сам виводить з приватного і вшиває в APK. Якщо хочете збирати локально з тим самим ключем — візьміть рядок для `treadmill.otaManifestPubkey` (не секрет, його можна закомітити в `gradle.properties`):
+Публічний ключ CI сам виводить з приватного і вшиває в APK. Порожній ключ у збірці означає, що OTA вимкнено. Якщо хочете збирати локально з тим самим ключем — візьміть рядок для `treadmill.otaManifestPubkey` (не секрет, його можна закомітити в `gradle.properties`):
 
 ```sh
 openssl pkey -in ota-manifest.pem -pubout -outform DER | base64
@@ -61,9 +61,19 @@ openssl pkey -in ota-manifest.pem -pubout -outform DER | base64
 base64 -i treadmil-release.jks | tr -d '\n' | pbcopy
 ```
 
-## 5. Секрети в GitHub
+## 5. Налаштування GitHub (у такій послідовності)
 
-Репозиторій › **Settings › Secrets and variables › Actions › New repository secret** (або в environment `release`, див. нижче):
+### 5.1. Environment `release` і його секрети
+
+Секрети підпису зберігаються **лише в environment `release`**. Секрети рівня репозиторію (*Repository secrets*) для них **заборонені**: їх отримує будь-який workflow у репозиторії, зокрема pull request з його гілок. Workflow перевіряє це сам: якщо знайде ключі серед секретів репозиторію або організації, job `Plan release` впаде з поясненням.
+
+1. **Settings › Environments › New environment** → назва `release` (якщо GitHub уже створив його під час першого запуску — відкрийте наявний).
+2. **Deployment branches and tags → Selected branches and tags → Add deployment branch or tag rule**:
+   - *Tag*: `v*` — stable-релізи;
+   - *Branch*: `main`;
+   - *Branch*: кожен шаблон гілок dev-каналу, наприклад `claude/**` (`**` — будь-яка вкладеність через `/`).
+   Секрети отримає лише job релізу з цих гілок і тегів.
+3. **Environment secrets › Add environment secret** — усі п'ять:
 
 | Секрет | Значення |
 |---|---|
@@ -73,11 +83,31 @@ base64 -i treadmil-release.jks | tr -d '\n' | pbcopy
 | `SIGNING_KEY_PASSWORD` | пароль ключа (для PKCS12 — той самий) |
 | `OTA_MANIFEST_PRIVATE_KEY` | увесь вміст `ota-manifest.pem` разом з рядками `-----BEGIN PRIVATE KEY-----` / `-----END PRIVATE KEY-----` (`pbcopy < ota-manifest.pem`) |
 
-Після додавання очистіть буфер (`pbcopy < /dev/null`).
+   Після додавання очистіть буфер (`pbcopy < /dev/null`).
+4. *Required reviewers* не вмикайте, якщо потрібні автоматичні dev-збірки на кожен push: кожен запуск чекатиме ручного підтвердження.
+5. Перевірте, що в **Settings › Secrets and variables › Actions › Repository secrets** цих ключів немає.
 
-**Environment `release`.** Job релізу працює в environment `release` (GitHub створює його при першому запуску). Можна перенести секрети туди (Settings › Environments › release › Environment secrets) і обмежити *Deployment branches and tags* — тоді секрети отримає лише job релізу з дозволених гілок/тегів. *Required reviewers* не вмикайте, якщо потрібні автоматичні dev-збірки на кожен push: кожен запуск чекатиме ручного підтвердження.
+**Обидва ключі або жоден.** Немає жодного з п'яти секретів — job `Sign + publish` пише «Реліз пропущено» і завершується успішно (так працює свіжий форк). Є лише частина — job падає: реліз без підпису маніфесту не публікується. Збірка з порожнім `OTA_MANIFEST_PUBKEY` означає **OTA вимкнено**: майбутній `:updater` не прийме жодного маніфесту, оновлення лише через adb.
 
-Перевірка: зробіть push у гілку — у вкладці Actions має пройти `Build & Release`, а в Releases з'явитися pre-release `dev-<гілка>` з `treadmill-app.apk`, `manifest.json`, `manifest.json.sig`. Без секретів job `Sign + publish` пише «Реліз пропущено» і завершується успішно.
+### 5.2. Змінна `RELEASE_BRANCHES` — які гілки публікують dev-збірки
+
+**Settings › Secrets and variables › Actions › Variables › New repository variable** `RELEASE_BRANCHES` — шаблони через пробіл, `*` збігається з будь-якими символами, зокрема `/`. Без змінної діє `main claude/*`. Push в інші гілки проходить лише CI, без релізу.
+
+Тримайте цей список і правила *Deployment branches* з кроку 5.1 узгодженими. Якщо гілка є в `RELEASE_BRANCHES`, але не в правилах environment, GitHub не пустить job релізу до секретів і запуск буде червоним.
+
+### 5.3. Rulesets: захист `main` і тегів `v*`
+
+**Settings › Rules › Rulesets › New ruleset**:
+
+1. **Branch ruleset** `protect-main`: *Enforcement status* = Active; *Target branches* → *Include default branch* (`main`); правила: **Restrict deletions**, **Block force pushes**. За бажанням — *Require a pull request before merging* і *Require status checks to pass* (`ci / Tests + debug APK`).
+2. **Tag ruleset** `release-tags`: *Enforcement status* = Active; *Target tags* → *Include by pattern* `v*`; правила: **Restrict creations**, **Restrict updates**, **Restrict deletions**; *Bypass list* → **Repository admin** (тобто лише власник створює теги `v*`).
+   Теги `dev-*` у ruleset не додавайте: workflow видаляє і створює їх сам на кожен push.
+
+Stable-реліз додатково перевіряє, що тег стоїть на коміті з `main`; інакше job падає.
+
+### 5.4. Перевірка
+
+Зробіть push у гілку зі списку `RELEASE_BRANCHES`. У вкладці Actions має пройти `Build & Release`, а в Releases з'явитися pre-release `dev-<гілка>` з `treadmill-app.apk`, `manifest.json.sig`, `manifest.json`. Stable: `git tag v0.1.0 <коміт з main> && git push origin v0.1.0`.
 
 ## 6. Резервні копії
 
@@ -90,5 +120,5 @@ base64 -i treadmil-release.jks | tr -d '\n' | pbcopy
 
 ## 7. Якщо ключ скомпрометовано
 
-- **Ключ маніфесту:** згенеруйте новий (крок 3), замініть секрет, випустіть збірку і поставте її на планшет вручну (`adb install -r`), бо стара збірка не прийме маніфест з новим підписом.
-- **Keystore:** видаліть секрети в GitHub, згенеруйте новий keystore; на планшеті — `adb uninstall`, потім встановлення нової збірки (дані застосунку зникнуть, перед цим експортуйте історію).
+- **Ключ маніфесту:** згенеруйте новий (крок 3), замініть секрет в environment `release`, випустіть збірку і поставте її на планшет вручну (`adb install -r`), бо стара збірка не прийме маніфест з новим підписом.
+- **Keystore:** видаліть секрети з environment `release`, згенеруйте новий keystore; на планшеті — `adb uninstall`, потім встановлення нової збірки (дані застосунку зникнуть, перед цим експортуйте історію).

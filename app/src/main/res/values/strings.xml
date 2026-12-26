@@ -3,7 +3,7 @@
     <string name="app_name">Treadmil</string>
     <string name="version_format">Версія %1$s (код %2$d)</string>
     <string name="build_format">Збірка %1$s · %2$s · канал %3$s</string>
-    <string name="ota_format">OTA: %1$s · підпис маніфесту: %2$s</string>
-    <string name="ota_key_set">ключ задано</string>
-    <string name="ota_key_missing">ключ не задано</string>
+    <string name="ota_format">OTA: %1$s · %2$s</string>
+    <string name="ota_key_set">ключ маніфесту задано</string>
+    <string name="ota_key_missing">OTA вимкнено (немає ключа маніфесту)</string>
 </resources>
