@@ -107,4 +107,6 @@ kotlin {
 
 dependencies {
     implementation(project(":protocol"))
+    // Також несе діагностику П8 (TlsCheck), яку tools/checks/p8-tls.sh запускає через app_process.
+    implementation(project(":updater-core"))
 }
