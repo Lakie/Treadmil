@@ -168,7 +168,7 @@ canvas.chart{width:100%;height:100%;display:block}
 #wC .sheet .stopbtn{height:auto}
 
 /* Концепція A2 — «Пульт знизу» (рекомендована, A + референс замовника) */
-#wA2 .body{display:grid;grid-template-columns:152px 1fr 600px;grid-template-rows:1fr 120px;gap:var(--sp-3)}
+#wA2 .body{display:grid;grid-template-columns:152px 1fr 320px;grid-template-rows:1fr 120px;gap:var(--sp-3)}
 .navr{background:var(--surface);border-radius:var(--r-m);display:flex;flex-direction:column;padding:12px;gap:8px}
 .navr button{height:104px;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:20px;color:var(--text-2)}
 .navr button svg{width:40px;height:40px}
@@ -185,13 +185,15 @@ canvas.chart{width:100%;height:100%;display:block}
 #wA2 .sec .unit{font-size:26px}
 #wA2 .sec .label{font-size:22px}
 #wA2 .big4{display:grid;grid-template-rows:repeat(4,1fr);gap:var(--sp-2)}
-#wA2 .big4 .tile{padding:14px var(--sp-3) 16px}
-#wA2 .big4 .lrow{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
-#wA2 .big4 .lrow .zname{margin:0;font-size:var(--t-min)}
-#wA2 .big4 .num{font-size:124px}
-#wA2 .big4 .vrow{display:flex;align-items:center;gap:20px}
-#wA2 .big4 .heart{width:80px;height:80px}
-.ctl{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr 200px 200px;gap:var(--sp-2)}
+#wA2 .big4 .tile{padding:14px 20px 16px}
+#wA2 .big4 .lrow{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+#wA2 .big4 .lrow .label{font-size:20px}
+#wA2 .big4 .lrow .u{font-size:20px;color:var(--text-2)}
+#wA2 .big4 .num{font-size:92px}
+#wA2 .big4 .num.long{font-size:70px}
+#wA2 .big4 .vrow{display:flex;align-items:center;gap:12px}
+#wA2 .big4 .heart{width:52px;height:52px}
+.ctl{grid-column:1/-1;display:grid;grid-template-columns:1fr 200px 200px 1fr;gap:var(--sp-2)}
 .cgrp{background:var(--surface);border-radius:var(--r-m);padding:16px;display:flex;align-items:center;gap:12px}
 .cstep{width:88px;height:88px;border-radius:var(--r-s);background:var(--surface-2);display:flex;align-items:center;justify-content:center;flex:none}
 .cstep svg{width:48px;height:48px}
@@ -273,26 +275,18 @@ canvas.chart{width:100%;height:100%;display:block}
 #overlay{background:#000}
 .foreign{position:absolute;inset:0;background:#111}
 .foreign .video{position:absolute;left:0;right:0;top:0;height:1080px;background:linear-gradient(160deg,#2b3d52 0%,#1a2533 45%,#3a2b23 100%)}
-.foreign .vbar{position:absolute;left:0;right:0;bottom:0;height:120px;background:linear-gradient(transparent,rgba(0,0,0,.85));display:flex;align-items:flex-end;padding:0 40px 28px;gap:24px;font-size:28px;color:#ddd}
+.foreign .vbar{position:absolute;left:0;right:0;bottom:0;opacity:.5;height:120px;background:linear-gradient(transparent,rgba(0,0,0,.85));display:flex;align-items:flex-end;padding:0 40px 28px;gap:24px;font-size:28px;color:#ddd}
 .foreign .vbar .track{flex:1;height:8px;background:#555;border-radius:4px;margin-bottom:12px}
 .foreign .vbar .track i{display:block;width:38%;height:100%;background:#e33;border-radius:4px}
 .foreign .tag{position:absolute;left:40px;top:40px;font-size:28px;color:#cfd6df;background:rgba(0,0,0,.45);padding:10px 18px;border-radius:12px}
-.ov{position:absolute;right:32px;top:32px;width:660px;background:rgba(11,15,20,.92);border:2px solid var(--line);border-radius:var(--r-l);padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2);box-shadow:0 10px 40px rgba(0,0,0,.6)}
-.ov .grab{position:absolute;top:10px;left:50%;width:80px;height:6px;margin-left:-40px;border-radius:3px;background:var(--surface-3)}
-.ov .m{display:grid;grid-template-columns:1.2fr 1fr;gap:var(--sp-2) var(--sp-3)}
-.ov .m div{display:flex;flex-direction:column;gap:4px}
-.ov .m .num{font-size:72px}
-.ov .m .label{font-size:20px}
-.ov .acts{display:grid;grid-template-columns:80px 1.25fr 1fr;gap:var(--sp-1)}
-.ov .acts button{height:80px;border-radius:var(--r-s);font-size:30px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:10px}
-.ov .acts svg{width:36px;height:36px}
-.ovpill{position:absolute;right:32px;top:32px;height:88px;border-radius:44px;background:rgba(11,15,20,.92);border:2px solid var(--line);display:none;align-items:center;gap:22px;padding:0 14px 0 30px;font-size:44px}
-.ovpill .num{font-size:48px}
-.ovpill button{width:64px;height:64px;border-radius:32px;background:var(--surface-2);display:flex;align-items:center;justify-content:center}
-.ovpill svg{width:34px;height:34px}
-#overlay.mini .ov{display:none}
-#overlay.mini .ovpill{display:flex}
-.ovnote{position:absolute;left:40px;bottom:150px;width:760px;background:rgba(11,15,20,.88);border-radius:var(--r-m);padding:var(--sp-3);font-size:var(--t-min);color:var(--text-2);line-height:1.4;border:1px dashed var(--line)}
+.ovbar{position:absolute;left:0;right:0;bottom:0;height:104px;background:rgba(11,15,20,.94);border-top:2px solid var(--line);display:flex;align-items:center;gap:48px;padding:0 16px 0 32px}
+.ovm{display:flex;flex-direction:column;gap:2px}
+.ovm .label{font-size:20px}
+.ovm .num{font-size:56px}
+.ovb{height:76px;padding:0 28px;border-radius:var(--r-s);background:var(--surface-2);font-size:30px;font-weight:600;display:flex;align-items:center;gap:12px;margin-left:-32px}
+.ovb svg{width:36px;height:36px}
+.ovb.stop{background:var(--danger);color:#fff;width:220px;justify-content:center}
+.ovnote{position:absolute;left:40px;bottom:160px;width:760px;background:rgba(11,15,20,.88);border-radius:var(--r-m);padding:var(--sp-3);font-size:var(--t-min);color:var(--text-2);line-height:1.4;border:1px dashed var(--line)}
 .ovnote b{color:var(--text)}
 
 /* ===== Історія ===== */
@@ -494,18 +488,12 @@ canvas.chart{width:100%;height:100%;display:block}
       </div>
     </div>
     <div class="big4">
-      <div class="tile c-speed"><div class="lrow"><span class="label">Швидкість</span><span class="muted" style="font-size:var(--t-min)">км/год</span></div><div class="num" data-v="speed">6,0</div></div>
-      <div class="tile"><div class="lrow"><span class="label">Час</span></div><div class="num" data-v="time">18:42</div></div>
-      <div class="tile"><div class="lrow"><span class="label">Дистанція</span><span class="muted" style="font-size:var(--t-min)">км</span></div><div class="num" data-v="dist">1,87</div></div>
-      <div class="tile hr" data-hr><div class="lrow"><span class="label">Пульс</span><span class="zname" data-v="zname">Зона 3 · аеробна</span></div><div class="vrow"><svg class="heart" data-heart><use href="#i-heart"/></svg><span class="num" data-v="hr">128</span></div></div>
+      <div class="tile c-speed"><div class="lrow"><span class="label">Швидкість</span><span class="u">км/год</span></div><div class="num" data-v="speed">6,0</div></div>
+      <div class="tile"><div class="lrow"><span class="label">Час</span></div><div class="num" data-v="time" id="a2time">18:42</div></div>
+      <div class="tile"><div class="lrow"><span class="label">Дистанція</span><span class="u">км</span></div><div class="num" data-v="dist">1,87</div></div>
+      <div class="tile hr" data-hr><div class="lrow"><span class="label">Пульс</span><span class="u" data-v="zshort">зона 3</span></div><div class="vrow"><svg class="heart" data-heart><use href="#i-heart"/></svg><span class="num" data-v="hr">128</span></div></div>
     </div>
     <div class="ctl">
-      <div class="cgrp c-speed">
-        <button class="cstep" data-act="sp-" aria-label="Швидкість мінус 0,1"><svg><use href="#i-minus"/></svg></button>
-        <div class="cval"><span class="num" data-v="speed">6,0</span><span>км/год</span></div>
-        <button class="cstep" data-act="sp+" aria-label="Швидкість плюс 0,1"><svg><use href="#i-plus"/></svg></button>
-        <div class="cpre" data-presets="speed4"></div>
-      </div>
       <div class="cgrp c-incline">
         <button class="cstep" data-act="in-" aria-label="Нахил мінус 1 відсоток"><svg><use href="#i-down"/></svg></button>
         <div class="cval"><span class="num"><span data-v="incl">3</span>%</span><span>нахил</span></div>
@@ -514,6 +502,12 @@ canvas.chart{width:100%;height:100%;display:block}
       </div>
       <button class="bigact pause" data-act="pause" id="pauseBtn"><svg><use href="#i-pause"/></svg><span data-v="pauselbl">Пауза</span></button>
       <button class="bigact stop" data-act="stop"><svg><use href="#i-stop"/></svg>Стоп</button>
+      <div class="cgrp c-speed">
+        <div class="cpre" data-presets="speed4" style="margin:0 auto 0 0"></div>
+        <button class="cstep" data-act="sp-" aria-label="Швидкість мінус 0,1"><svg><use href="#i-minus"/></svg></button>
+        <div class="cval"><span class="num" data-v="speed">6,0</span><span>км/год</span></div>
+        <button class="cstep" data-act="sp+" aria-label="Швидкість плюс 0,1"><svg><use href="#i-plus"/></svg></button>
+      </div>
     </div>
   </div>
 </section>
@@ -703,26 +697,16 @@ canvas.chart{width:100%;height:100%;display:block}
     <div class="tag">Чужий застосунок (відео, Kinomap тощо) — на весь екран</div>
     <div class="vbar"><span>12:04</span><div class="track"><i></i></div><span>31:40</span></div>
   </div>
-  <div class="ov" role="dialog" aria-label="Тренування триває">
-    <div class="grab"></div>
-    <div class="m">
-      <div class="c-speed"><span class="label">Швидкість, км/год</span><span class="num" data-v="speed">6,0</span></div>
-      <div><span class="label">Час</span><span class="num" data-v="time">18:42</span></div>
-      <div><span class="label">Дистанція, км</span><span class="num" data-v="dist">1,87</span></div>
-      <div data-hr><span class="label">Пульс</span><span style="display:flex;align-items:center;gap:12px"><svg class="heart" data-heart style="width:48px;height:48px"><use href="#i-heart"/></svg><span class="num" data-v="hr">128</span></span></div>
-    </div>
-    <div class="acts">
-      <button style="background:var(--surface-2)" data-act="mini" aria-label="Згорнути"><svg><use href="#i-shrink"/></svg></button>
-      <button style="background:var(--surface-2)" data-act="back"><svg><use href="#i-open"/></svg>Повернутися</button>
-      <button style="background:var(--danger);color:#fff" data-act="stop"><svg><use href="#i-stop"/></svg>Стоп</button>
-    </div>
+  <div class="ovbar" role="region" aria-label="Тренування триває">
+    <div class="ovm c-speed"><span class="label">Швидкість, км/год</span><span class="num" data-v="speed">6,0</span></div>
+    <div class="ovm"><span class="label">Час</span><span class="num" data-v="time">18:42</span></div>
+    <div class="ovm"><span class="label">Дистанція, км</span><span class="num" data-v="dist">1,87</span></div>
+    <div class="ovm" data-hr><span class="label">Пульс</span><span style="display:flex;align-items:center;gap:10px"><svg class="heart" data-heart style="width:40px;height:40px"><use href="#i-heart"/></svg><span class="num" data-v="hr">128</span></span></div>
+    <span style="flex:1"></span>
+    <button class="ovb" data-act="back"><svg><use href="#i-open"/></svg>Повернутися</button>
+    <button class="ovb stop" data-act="stop"><svg><use href="#i-stop"/></svg>Стоп</button>
   </div>
-  <div class="ovpill" role="dialog" aria-label="Тренування триває, згорнуто">
-    <span class="num c-speed" data-v="speed">6,0</span><span class="num" data-v="time">18:42</span>
-    <span style="display:flex;align-items:center;gap:8px" data-hr><svg class="heart" data-heart style="width:40px;height:40px"><use href="#i-heart"/></svg><span class="num" data-v="hr">128</span></span>
-    <button data-act="mini" aria-label="Розгорнути"><svg><use href="#i-expand"/></svg></button>
-  </div>
-  <div class="ovnote"><b>Макет оверлею.</b> Панель можна перетягнути в будь-який кут і згорнути до «пігулки» (кнопка «—»). Швидкість і нахил під час фільму — фізичними кнопками під екраном, тому їх тут немає. Стоп, ключ або втрата зв'язку — застосунок-консоль сам виходить на передній план.</div>
+  <div class="ovnote"><b>Макет оверлею.</b> Тонка панель унизу на всю ширину (104 dp): чотири головні числа, «Повернутися» і «Стоп» — одним дотиком. Швидкість і нахил під час фільму — фізичними кнопками під екраном. Стоп, ключ або втрата зв'язку — консоль сама виходить на передній план. Увага: панель перекриває нижні елементи керування відеозастосунку (смуга перемотування) — див. специфікацію, 5.8.</div>
 </section>
 
 <!-- 9. ІСТОРІЯ -->
@@ -986,6 +970,8 @@ function render(){
   const hasHr=S.hr>0;
   setV('hr',hasHr?String(Math.round(S.hr)):'—');
   const z=hasHr?zone(S.hr):0;
+  setV('zshort',hasHr?`зона ${z}`:'—');
+  {const tt=$('#a2time');if(tt)tt.classList.toggle('long',fmtTime(S.t).length>5)}
   setV('zname',hasHr?`Зона ${z} · ${ZN[z].toLowerCase()}`:'Візьміться за ручки');
   $$('[data-heart]').forEach(h=>{h.classList.toggle('off',!hasHr);h.classList.toggle('beat',hasHr&&S.beat);h.style.color=hasHr?`var(--z${z})`:''});
   $$('[data-zonebar] i').forEach((i,k)=>i.classList.toggle('on',k+1===z));
