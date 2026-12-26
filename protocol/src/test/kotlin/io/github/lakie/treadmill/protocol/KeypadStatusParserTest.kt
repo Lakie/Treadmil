@@ -88,8 +88,62 @@ class KeypadStatusParserTest {
         assertNull(KeypadStatus.parse(withChecksum(ok.copyOf().also { it[9] = 1 })), "b9 != 0")
         assertNull(KeypadStatus.parse(withChecksum(ok.copyOf().also { it[12] = 60 })), "секунди > 59")
         assertNull(KeypadStatus.parse(withChecksum(ok.copyOf().also { it[14] = 100 })), "b14 > 99")
-        assertNull(KeypadStatus.parse(withChecksum(ok.copyOf().also { it[5] = 0x42 })), "невідомий код події")
+        val unknownEvent = withChecksum(ok.copyOf().also { it[5] = 0x42 })
+        assertTrue(!KeypadStatus.isValidFrame(unknownEvent), "невідомий код події — не для пошуку синхронізації")
+        assertEquals(KeypadEvent.UNKNOWN, KeypadStatus.parse(unknownEvent)?.event)
     }
+
+    @Test
+    fun `unknown event code is rejected while searching but delivered as UNKNOWN once synchronized`() {
+        val unknown = running.copyOf().also { it[5] = 0x42; it[15] = Protocol.xor(it, 0, 15).toByte() }
+        val synced = KeypadStatusParser().feed(idle + idle + unknown + idle)
+        assertEquals(4, synced.size)
+        assertEquals(KeypadEvent.UNKNOWN, synced[2].event)
+        assertEquals(0x42, synced[2].eventCode)
+
+        val searching = KeypadStatusParser().feed(unknown + idle + idle)
+        assertEquals(listOf(idle, idle).map { KeypadStatus.parse(it) }, searching)
+    }
+
+    @Test
+    fun `first valid frame is kept when the second candidate is corrupted and the phase is confirmed later`() {
+        val corrupted = idle.copyOf().also { it[6] = 0x33 }
+        val frames = KeypadStatusParser().feed(running + corrupted + idle + running)
+        assertEquals(listOf(running, idle, running).map { KeypadStatus.parse(it) }, frames)
+    }
+
+    /** Кадри з реалістичним часом: байти через 5 мс, між кадрами пауза 40 мс; по байту на читання. */
+    private fun feedWithTiming(parser: KeypadStatusParser, frame: ByteArray, shift: Int, repeats: Int): List<KeypadStatus> {
+        val out = ArrayList<KeypadStatus>()
+        var t = 0L
+        val ms = 1_000_000L
+        fun byteAt(b: Byte) {
+            parser.feed(byteArrayOf(b), 0, 1, t) { out += it }
+            t += 5 * ms
+        }
+        for (i in shift until frame.size) byteAt(frame[i])
+        repeat(repeats) {
+            t += 40 * ms
+            frame.forEach(::byteAt)
+        }
+        return out
+    }
+
+    @Test
+    fun `identical frames with pulse 165 and no onGap calls - timestamps alone give zero false frames`() {
+        // Пульс 165 (b8 = A5), дистанція < 2300 м: зсув від b8 проходить XOR і всі інваріанти
+        // (b5 хибної фази = сотні метрів — «відомий» код), тож без часу потік неоднозначний.
+        val f = hex("A5 00 00 50 03 00 00 2A A5 00 07 05 0A 0C 22 00")
+        f[15] = Protocol.xor(f, 0, 15).toByte()
+        assertTrue(KeypadStatus.isValidFrame(f.copyOfRange(8, 16) + f.copyOfRange(0, 8)), "передумова: хибна фаза валідна")
+        val expected = requireNotNull(KeypadStatus.parse(f))
+        for (shift in 0 until Protocol.STATUS_FRAME_LENGTH) {
+            val frames = feedWithTiming(KeypadStatusParser(), f, shift, 40)
+            assertTrue(frames.size >= 39, "зсув $shift: лише ${frames.size} кадрів")
+            frames.forEach { assertEquals(expected, it, "зсув $shift: хибний кадр") }
+        }
+    }
+
 
     /** Кадр, у якого `A5` у b3 (16.5 км/год), b7 (165 ккал), b8 (пульс 165) і b13 (16.5 км). */
     private fun frameWithA5InData(): ByteArray {
