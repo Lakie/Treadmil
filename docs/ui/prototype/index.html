@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Консоль доріжки — прототип Юксі</title>
+<style>
+/* ===== Токени (ті самі, що в docs/ui/yuksi-proposal.md) ===== */
+:root{
+  --bg:#0B0F14; --surface:#141A22; --surface-2:#1C2430; --surface-3:#263142; --line:#2E3A4C;
+  --text:#F2F5F8; --text-2:#B4BFCC; --text-3:#8593A5;
+  --speed:#38D3F2; --incline:#FFB547; --ok:#3DDC84; --danger:#E5484D; --danger-bg:#2A0E10; --warn:#FFB547;
+  --primary:#1FB46A; --primary-text:#04150C;
+  --z1:#8FA3B8; --z2:#4DA3FF; --z3:#3DDC84; --z4:#FFA53D; --z5:#FF5257;
+  --r-s:12px; --r-m:20px; --r-l:28px;
+  --sp-1:8px; --sp-2:16px; --sp-3:24px; --sp-4:32px; --sp-5:48px;
+  --touch:64px;
+  --f-ui: Roboto, Inter, "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
+  --f-num: "Roboto Condensed", Roboto, Inter, "DejaVu Sans", sans-serif;
+  --t-hero:200px; --t-xl:140px; --t-l:96px; --t-m:64px; --t-s:40px; --t-label:26px; --t-body:28px; --t-min:24px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#05070A;color:var(--text);font-family:var(--f-ui)}
+button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button:focus-visible{outline:4px solid #fff;outline-offset:3px}
+.num{font-family:var(--f-num);font-variant-numeric:tabular-nums;font-weight:600;letter-spacing:-0.02em;line-height:1}
+
+/* ===== Панель прототипу (поза полотном) ===== */
+#toolbar{position:sticky;top:0;z-index:50;background:#10151C;border-bottom:1px solid #2a3442;padding:8px 12px;display:flex;flex-direction:column;gap:6px;font-size:14px}
+#toolbar .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#toolbar .lbl{color:#8a97a8;margin-right:4px;min-width:120px}
+#toolbar button{background:#1d2633;border:1px solid #324054;border-radius:8px;padding:6px 10px;font-size:14px}
+#toolbar button[aria-pressed="true"]{background:#38D3F2;color:#04121a;border-color:#38D3F2;font-weight:600}
+#toolbar button.phys{background:#2a2216;border-color:#5a4426}
+#toolbar kbd{font-size:12px;color:#8a97a8}
+#stage{padding:12px;display:flex;justify-content:center}
+#canvasWrap{width:1920px;height:1080px;transform-origin:top left}
+body.bare #toolbar{display:none}
+body.bare #stage{padding:0;display:block}
+
+/* ===== Полотно 1920×1080 ===== */
+#canvas{position:relative;width:1920px;height:1080px;overflow:hidden;background:var(--bg)}
+.screen{position:absolute;inset:0;display:none}
+.screen.on{display:block}
+
+/* Статус-бар застосунку */
+.sbar{position:absolute;left:0;right:0;top:0;height:72px;display:flex;align-items:center;gap:var(--sp-3);padding:0 var(--sp-3);background:var(--bg);border-bottom:1px solid var(--line);font-size:var(--t-body)}
+.sbar .title{font-weight:600}
+.sbar .chip{display:inline-flex;align-items:center;gap:10px;padding:6px 16px;border-radius:999px;background:var(--surface-2);color:var(--text-2);font-size:var(--t-min)}
+.sbar .chip .dot{width:14px;height:14px;border-radius:50%;background:var(--ok)}
+.sbar .chip.bad .dot{background:var(--danger)}
+.sbar .grow{flex:1}
+.sbar .clock{font-variant-numeric:tabular-nums;color:var(--text-2)}
+.sbtn{height:var(--touch);min-width:var(--touch);padding:0 var(--sp-3);border-radius:var(--r-s);background:var(--surface-2);display:inline-flex;align-items:center;gap:12px;font-size:var(--t-body)}
+.sbtn svg{width:32px;height:32px}
+.body{position:absolute;left:0;right:0;top:72px;bottom:0;padding:var(--sp-3)}
+
+.card{background:var(--surface);border-radius:var(--r-m);padding:var(--sp-3);position:relative}
+.label{font-size:var(--t-label);color:var(--text-2);letter-spacing:0.06em;text-transform:uppercase;font-weight:600}
+.unit{font-size:var(--t-s);color:var(--text-2);font-weight:500;margin-left:10px;letter-spacing:0}
+.muted{color:var(--text-2)}
+.hint{font-size:var(--t-min);color:var(--text-3)}
+
+.btn{height:96px;border-radius:var(--r-m);font-size:var(--t-s);font-weight:600;padding:0 var(--sp-4);display:inline-flex;align-items:center;justify-content:center;gap:16px;background:var(--surface-2)}
+.btn.primary{background:var(--primary);color:var(--primary-text)}
+.btn.danger{background:var(--danger);color:#fff}
+.btn.ghost{background:transparent;border:2px solid var(--line)}
+.btn svg{width:44px;height:44px}
+
+/* ===== Лаунчер ===== */
+#home .body{display:grid;grid-template-columns:1fr 680px;gap:var(--sp-3)}
+.hero-start{display:flex;flex-direction:column;gap:var(--sp-3)}
+.greet{font-size:56px;font-weight:600}
+.greet small{display:block;font-size:var(--t-body);color:var(--text-2);font-weight:400;margin-top:8px}
+.bigstart{height:250px;border-radius:var(--r-l);background:var(--primary);color:var(--primary-text);display:flex;align-items:center;gap:var(--sp-4);padding:0 var(--sp-5);text-align:left}
+.bigstart svg{width:110px;height:110px;flex:none}
+.bigstart b{font-size:88px;display:block;line-height:1}
+.bigstart span{font-size:var(--t-body);font-weight:500;opacity:.85}
+.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-2)}
+.qbtn{height:190px;border-radius:var(--r-m);background:var(--surface);text-align:left;padding:var(--sp-3);display:flex;flex-direction:column;justify-content:space-between;border:2px solid transparent}
+.qbtn b{font-size:36px}
+.qbtn span{font-size:var(--t-min);color:var(--text-2)}
+.qbtn .num{font-size:48px;color:var(--speed)}
+.rowlinks{display:flex;gap:var(--sp-2)}
+.side{display:flex;flex-direction:column;gap:var(--sp-3)}
+.last .stats{display:flex;gap:var(--sp-4);margin-top:var(--sp-2)}
+.last .stats div{display:flex;flex-direction:column;gap:6px}
+.last .stats .num{font-size:56px}
+.last .stats span{font-size:var(--t-min);color:var(--text-2)}
+.apps{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-2);margin-top:var(--sp-2)}
+.app{text-align:center;padding:8px;line-height:1.2;height:176px;border-radius:var(--r-m);background:var(--surface-2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font-size:var(--t-min)}
+.app i{width:64px;height:64px;border-radius:16px;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;font-size:30px;color:#fff}
+.safety{display:flex;align-items:center;gap:14px;font-size:var(--t-min);color:var(--text-2)}
+.safety svg{width:36px;height:36px;color:var(--warn);flex:none}
+#drawer{position:absolute;inset:72px 0 0 0;background:var(--bg);display:none;padding:var(--sp-5)}
+#drawer.on{display:block}
+#drawer .apps{grid-template-columns:repeat(6,1fr)}
+
+/* ===== Відлік ===== */
+#countdown .body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-4)}
+.cd-ring{width:520px;height:520px;border-radius:50%;border:16px solid var(--surface-3);display:flex;align-items:center;justify-content:center;position:relative}
+.cd-ring .num{font-size:340px;color:var(--speed)}
+.cd-ring.tick{animation:pop .9s ease-out}
+@keyframes pop{0%{transform:scale(1.08)}100%{transform:scale(1)}}
+.cd-title{font-size:56px;font-weight:600}
+.cd-sub{font-size:36px;color:var(--text-2);text-align:center;max-width:1100px;line-height:1.4}
+
+/* ===== Тренування: спільні елементи ===== */
+.rail{display:flex;flex-direction:column;gap:var(--sp-2)}
+.rail .val{background:var(--surface);border-radius:var(--r-m);padding:var(--sp-3);text-align:center;height:270px;display:flex;flex-direction:column;justify-content:center;gap:10px}
+.rail .val .num{font-size:var(--t-xl)}
+.rail .val .sub{font-size:var(--t-min);color:var(--text-2);min-height:30px}
+.step{height:176px;border-radius:var(--r-m);background:var(--surface-2);display:flex;align-items:center;justify-content:center;gap:12px;font-size:var(--t-s);font-weight:600}
+.step svg{width:64px;height:64px}
+.step:active,.qbtn:active,.preset:active{background:var(--surface-3)}
+.presets{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-1)}
+.preset{height:104px;border-radius:var(--r-s);background:var(--surface);font-size:38px;font-family:var(--f-num);font-weight:600;border:2px solid transparent}
+.preset[aria-pressed="true"]{border-color:currentColor}
+.c-speed{color:var(--speed)} .c-incline{color:var(--incline)}
+.tile{background:var(--surface);border-radius:var(--r-m);padding:var(--sp-3);display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.tile .num{white-space:nowrap}
+.hr .row{display:flex;align-items:center;gap:20px}
+.heart{width:72px;height:72px;color:var(--z3);transition:transform .08s}
+.heart.beat{transform:scale(1.18)}
+.heart.off{color:var(--surface-3)}
+@media (prefers-reduced-motion: reduce){.heart.beat{transform:none;opacity:.55}.cd-ring.tick{animation:none}}
+.zonebar{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:12px}
+.zonebar i{height:14px;border-radius:7px;opacity:.28}
+.zonebar i.on{opacity:1;outline:3px solid #fff;outline-offset:2px}
+.zname{font-size:var(--t-min);color:var(--text-2);margin-top:10px;white-space:nowrap}
+.stopbar{display:flex;align-items:center;gap:var(--sp-3)}
+.stopbtn{height:120px;flex:1;border-radius:var(--r-m);background:var(--danger);color:#fff;font-size:52px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:20px}
+.stopbtn svg{width:56px;height:56px}
+.stophint{font-size:var(--t-min);color:var(--text-2);width:380px;line-height:1.35}
+.stale .num{opacity:.4}
+canvas.chart{width:100%;height:100%;display:block}
+
+/* Концепція A — «Пульт по краях» */
+#wA .body{display:grid;grid-template-columns:400px 1fr 400px;gap:var(--sp-3)}
+#wA .center{display:grid;grid-template-rows:290px 250px 1fr 120px;gap:var(--sp-3);min-width:0}
+#wA .r1{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-3)}
+#wA .r1 .num{font-size:150px}
+#wA .r2{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:var(--sp-3)}
+#wA .r2 .num{font-size:80px}
+#wA .chartcard{padding:var(--sp-2) var(--sp-3)}
+
+/* Концепція B — «Табло» */
+#wB .body{display:grid;grid-template-rows:1fr 1fr 150px;gap:var(--sp-3)}
+#wB .rowt{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-3);min-height:0}
+#wB .tile .num{font-size:150px}
+#wB .ctrl{display:grid;grid-template-columns:1fr 1fr 520px 1fr 1fr;gap:var(--sp-2)}
+#wB .ctrl .step{height:150px;flex-direction:column;gap:4px;font-size:var(--t-min)}
+#wB .ctrl .stopbtn{height:150px}
+
+/* Концепція C — «Фокус» */
+#wC .body{display:flex;flex-direction:column;padding:var(--sp-3) var(--sp-4)}
+#wC .focus{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;border-radius:var(--r-l)}
+#wC .focus .num{font-size:380px}
+#wC .focus .label{font-size:36px}
+#wC .dots{display:flex;gap:14px;margin-top:56px}
+#wC .dots i{width:16px;height:16px;border-radius:50%;background:var(--surface-3)}
+#wC .dots i.on{background:var(--text)}
+#wC .strip{display:grid;grid-template-columns:repeat(5,1fr);gap:var(--sp-3);height:190px}
+#wC .strip .num{font-size:72px}
+#wC .sheet{position:absolute;left:0;right:0;bottom:0;height:300px;background:var(--surface-2);border-radius:var(--r-l) var(--r-l) 0 0;display:none;grid-template-columns:1fr 1fr 460px 1fr 1fr;gap:var(--sp-2);padding:var(--sp-3);box-shadow:0 -8px 40px rgba(0,0,0,.6)}
+#wC .sheet.on{display:grid}
+#wC .sheet .step{height:auto;background:var(--surface-3);flex-direction:column;font-size:var(--t-min)}
+#wC .sheet .stopbtn{height:auto}
+
+/* ===== Гальмування ===== */
+#braking .body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-4)}
+#braking .num.big{font-size:300px;color:var(--speed)}
+.progress{width:900px;height:20px;border-radius:10px;background:var(--surface-3);overflow:hidden}
+.progress i{display:block;height:100%;background:var(--speed);width:0}
+
+/* ===== Підсумок ===== */
+#summary .body{display:grid;grid-template-columns:1fr 600px;gap:var(--sp-3)}
+.sum-head{display:flex;align-items:baseline;gap:var(--sp-3);margin-bottom:var(--sp-3)}
+.sum-head h1{font-size:64px}
+.sum-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-3)}
+.sum-grid .tile{height:220px}
+.sum-grid .num{font-size:96px}
+.sum-side{display:flex;flex-direction:column;gap:var(--sp-3)}
+.zones{display:flex;flex-direction:column;gap:14px;margin-top:var(--sp-2)}
+.zones div{display:grid;grid-template-columns:180px 1fr 90px;align-items:center;gap:14px;font-size:var(--t-min)}
+.zones b{height:22px;border-radius:11px;display:block}
+
+/* ===== Ключ вийнято / немає зв'язку ===== */
+.alarm{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-4);text-align:center}
+#key .alarm{background:var(--danger-bg);border:24px solid var(--danger)}
+.alarm svg.big{width:220px;height:220px}
+.alarm h1{font-size:96px;line-height:1.1}
+.alarm p{font-size:40px;color:#E9D7D8;max-width:1300px;line-height:1.35}
+#nolink .alarm{top:72px;background:var(--bg)}
+#nolink .alarm p{color:var(--text-2);max-width:1500px}
+
+/* ===== Оверлей поверх чужого застосунку ===== */
+#overlay{background:#000}
+.foreign{position:absolute;inset:0;background:#111}
+.foreign .video{position:absolute;left:0;right:0;top:0;height:1080px;background:linear-gradient(160deg,#2b3d52 0%,#1a2533 45%,#3a2b23 100%)}
+.foreign .vbar{position:absolute;left:0;right:0;bottom:0;height:120px;background:linear-gradient(transparent,rgba(0,0,0,.85));display:flex;align-items:flex-end;padding:0 40px 28px;gap:24px;font-size:28px;color:#ddd}
+.foreign .vbar .track{flex:1;height:8px;background:#555;border-radius:4px;margin-bottom:12px}
+.foreign .vbar .track i{display:block;width:38%;height:100%;background:#e33;border-radius:4px}
+.foreign .tag{position:absolute;left:40px;top:40px;font-size:28px;color:#cfd6df;background:rgba(0,0,0,.45);padding:10px 18px;border-radius:12px}
+.ov{position:absolute;right:32px;top:32px;width:660px;background:rgba(11,15,20,.92);border:2px solid var(--line);border-radius:var(--r-l);padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2);box-shadow:0 10px 40px rgba(0,0,0,.6)}
+.ov .grab{position:absolute;top:10px;left:50%;width:80px;height:6px;margin-left:-40px;border-radius:3px;background:var(--surface-3)}
+.ov .m{display:grid;grid-template-columns:1.2fr 1fr;gap:var(--sp-2) var(--sp-3)}
+.ov .m div{display:flex;flex-direction:column;gap:4px}
+.ov .m .num{font-size:72px}
+.ov .m .label{font-size:20px}
+.ov .acts{display:grid;grid-template-columns:80px 1.25fr 1fr;gap:var(--sp-1)}
+.ov .acts button{height:80px;border-radius:var(--r-s);font-size:30px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:10px}
+.ov .acts svg{width:36px;height:36px}
+.ovpill{position:absolute;right:32px;top:32px;height:88px;border-radius:44px;background:rgba(11,15,20,.92);border:2px solid var(--line);display:none;align-items:center;gap:22px;padding:0 14px 0 30px;font-size:44px}
+.ovpill .num{font-size:48px}
+.ovpill button{width:64px;height:64px;border-radius:32px;background:var(--surface-2);display:flex;align-items:center;justify-content:center}
+.ovpill svg{width:34px;height:34px}
+#overlay.mini .ov{display:none}
+#overlay.mini .ovpill{display:flex}
+.ovnote{position:absolute;left:40px;bottom:150px;width:760px;background:rgba(11,15,20,.88);border-radius:var(--r-m);padding:var(--sp-3);font-size:var(--t-min);color:var(--text-2);line-height:1.4;border:1px dashed var(--line)}
+.ovnote b{color:var(--text)}
+
+/* ===== Історія ===== */
+#history .body{display:grid;grid-template-columns:720px 1fr;gap:var(--sp-3)}
+.list{display:flex;flex-direction:column;gap:var(--sp-1);overflow:hidden}
+.li{height:112px;border-radius:var(--r-m);background:var(--surface);display:grid;grid-template-columns:1fr auto;align-items:center;padding:0 var(--sp-3);text-align:left;border:2px solid transparent}
+.li[aria-current="true"]{border-color:var(--speed)}
+.li b{font-size:30px;display:block}
+.li span{font-size:var(--t-min);color:var(--text-2)}
+.li .num{font-size:44px}
+
+/* ===== Налаштування ===== */
+#settings .body{display:grid;grid-template-columns:420px 1fr;gap:var(--sp-3)}
+.nav{display:flex;flex-direction:column;gap:var(--sp-1)}
+.nav button{height:88px;border-radius:var(--r-m);text-align:left;padding:0 var(--sp-3);font-size:30px;background:transparent}
+.nav button[aria-current="true"]{background:var(--surface-2);font-weight:600}
+.set{display:flex;flex-direction:column;gap:var(--sp-2)}
+.srow{min-height:112px;border-radius:var(--r-m);background:var(--surface);display:flex;align-items:center;gap:var(--sp-3);padding:0 var(--sp-3)}
+.srow .t{flex:1;font-size:30px}
+.srow .t span{display:block;font-size:var(--t-min);color:var(--text-2);margin-top:4px}
+.stepper{display:flex;align-items:center;gap:var(--sp-2)}
+.stepper button{width:80px;height:80px;border-radius:var(--r-s);background:var(--surface-2);font-size:44px}
+.stepper .num{font-size:52px;min-width:150px;text-align:center}
+.seg{display:flex;background:var(--surface-2);border-radius:var(--r-s);padding:6px;gap:6px}
+.seg button{height:72px;padding:0 24px;border-radius:10px;font-size:var(--t-body)}
+.seg button[aria-pressed="true"]{background:var(--text);color:var(--bg);font-weight:600}
+
+/* ===== Програми ===== */
+#programs .body{display:grid;grid-template-columns:1fr 720px;gap:var(--sp-3)}
+.pgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:var(--sp-3);align-content:start}
+.prog{height:270px;border-radius:var(--r-m);background:var(--surface);text-align:left;padding:var(--sp-3);display:flex;flex-direction:column;gap:12px;border:2px solid transparent;position:relative}
+.prog[aria-pressed="true"]{border-color:var(--speed)}
+.prog b{font-size:36px}
+.prog span{font-size:var(--t-min);color:var(--text-2)}
+.prog svg{width:100%;height:90px;margin-top:auto}
+.badge{position:absolute;right:20px;top:20px;font-size:20px;padding:4px 12px;border-radius:999px;background:var(--surface-3);color:var(--text-2)}
+.segs{position:absolute;left:0;right:0;bottom:0;height:10px;display:flex}
+</style>
+</head>
+<body>
+
+<div id="toolbar" role="toolbar" aria-label="Панель прототипу">
+  <div class="row" id="tabs"><span class="lbl">Екран:</span></div>
+  <div class="row">
+    <span class="lbl">Фізична панель:</span>
+    <button class="phys" data-phys="start">▶ Старт</button>
+    <button class="phys" data-phys="stop">■ Стоп</button>
+    <button class="phys" data-phys="sp-">Швидк. −</button>
+    <button class="phys" data-phys="sp+">Швидк. +</button>
+    <button class="phys" data-phys="p4">4</button><button class="phys" data-phys="p6">6</button><button class="phys" data-phys="p8">8</button><button class="phys" data-phys="p10">10</button>
+    <button class="phys" data-phys="in-">Нахил ▼</button>
+    <button class="phys" data-phys="in+">Нахил ▲</button>
+    <button class="phys" data-phys="hands" id="handsBtn" aria-pressed="true">Руки на ручках</button>
+    <button class="phys" data-phys="key">Вийняти ключ</button>
+    <button class="phys" data-phys="link" id="linkBtn" aria-pressed="false">Обірвати зв'язок</button>
+    <span style="flex:1"></span>
+    <button id="fitBtn" aria-pressed="true">Вмістити у вікно</button>
+    <kbd>Клавіші: 1–9, 0 — екрани · ↑↓ швидкість · ←→ нахил · пробіл — старт/стоп · H — руки · K — ключ</kbd>
+  </div>
+</div>
+
+<div id="stage"><div id="canvasWrap"><div id="canvas">
+
+<!-- SVG-іконки -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect fill="currentColor" x="5" y="5" width="14" height="14" rx="2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M5 12h14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M5 9l7 7 7-7"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path fill="currentColor" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.3 3 4.5 6.7 4.5c2.1 0 3.6 1.1 4.3 2.4h2c.7-1.3 2.2-2.4 4.3-2.4 3.7 0 5.8 3.8 4.3 7.2C19.5 16.4 12 21 12 21z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><g fill="currentColor"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></g></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM19.4 13.5l1.6 1.2-2 3.4-1.9-.7a7 7 0 0 1-1.7 1l-.3 2h-4l-.3-2a7 7 0 0 1-1.7-1l-1.9.7-2-3.4 1.6-1.2a7 7 0 0 1 0-3L3 9.3l2-3.4 1.9.7a7 7 0 0 1 1.7-1l.3-2h4l.3 2a7 7 0 0 1 1.7 1l1.9-.7 2 3.4-1.6 1.2a7 7 0 0 1 0 3z"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14.5 9.5a4.5 4.5 0 1 1-1.3-3.2M13.2 6.3L21 6.3M18 6.3v3M21 6.3v2.5M3 21l7-7"/><circle cx="10" cy="10" r="1.6" fill="currentColor"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3l10 18H2z"/><path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 10v5M12 18v.01"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-unlink" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M9 15l-2 2a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0M15 9l2-2a3 3 0 0 1 4 4l-3 3a3 3 0 0 1-4 0M4 4l16 16"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-shrink" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M5 12h14"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3 12a9 9 0 1 0 3-6.7M3 4v4h4M12 7v5l3 2"/></symbol>
+</svg>
+
+<!-- Шаблон статус-бару вставляє JS -->
+
+<!-- 1. ЛАУНЧЕР -->
+<section class="screen" id="home" aria-label="Головний екран">
+  <div class="sbar" data-sbar="home"></div>
+  <div class="body">
+    <div class="hero-start">
+      <div class="greet"><span data-v="greet">Добрий вечір</span><small>Доріжка готова. Ключ безпеки на місці.</small></div>
+      <button class="bigstart" data-act="start">
+        <svg><use href="#i-play"/></svg>
+        <div><b>Старт</b><span>Полотно рушить на 0,3 км/год, далі швидкість — кнопками на екрані або на панелі</span></div>
+      </button>
+      <div class="label" style="margin-top:8px">Швидкий старт</div>
+      <div class="quick">
+        <button class="qbtn" data-act="quick" data-speed="4" data-incline="0"><b>Ходьба</b><div><span class="num">4,0</span> <span>км/год · 0 %</span></div></button>
+        <button class="qbtn" data-act="quick" data-speed="5" data-incline="6"><b>Підйом</b><div><span class="num">5,0</span> <span>км/год · 6 %</span></div></button>
+        <button class="qbtn" data-act="quick" data-speed="8" data-incline="1"><b>Біг</b><div><span class="num">8,0</span> <span>км/год · 1 %</span></div></button>
+      </div>
+      <div class="rowlinks">
+        <button class="btn" data-go="programs" style="flex:1">Програми</button>
+        <button class="btn" data-go="history" style="flex:1"><svg><use href="#i-history"/></svg>Історія</button>
+      </div>
+      <div class="safety" style="margin-top:auto"><svg><use href="#i-key"/></svg>Аварійна зупинка — ключ безпеки або кнопка ■ на панелі доріжки.</div>
+    </div>
+    <div class="side">
+      <div class="card last">
+        <div class="label">Останнє тренування · учора, 19:40</div>
+        <div class="stats">
+          <div><span class="num">32:10</span><span>час</span></div>
+          <div><span class="num">4,12</span><span>км</span></div>
+          <div><span class="num">286</span><span>ккал</span></div>
+        </div>
+      </div>
+      <div class="card" style="flex:1">
+        <div class="label">Застосунки</div>
+        <div class="apps">
+          <button class="app" data-go="overlay"><i style="background:#C4302B">▶</i>YouTube</button>
+          <button class="app" data-go="overlay"><i style="background:#8E1015">N</i>Netflix</button>
+          <button class="app" data-go="overlay"><i style="background:#1E6FD9">K</i>Kinomap</button>
+          <button class="app" data-go="overlay"><i style="background:#1AA34A">♫</i>Spotify</button>
+          <button class="app" data-go="overlay"><i style="background:#3B6EC2">C</i>Chrome</button>
+          <button class="app" data-go="overlay"><i style="background:#0F7B5F">▷</i>Play Маркет</button>
+          <button class="app"><i style="background:#555">⚙</i>Налаштування Android</button>
+          <button class="app" data-go="overlay"><i style="background:#0B5CAD">a</i>Prime Video</button>
+          <button class="app" data-act="drawer"><i style="background:var(--surface-3)"><svg style="width:34px;height:34px"><use href="#i-grid"/></svg></i>Усі застосунки</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="drawer" role="dialog" aria-label="Усі застосунки">
+    <div style="display:flex;align-items:center;gap:24px;margin-bottom:32px"><button class="sbtn" data-act="drawer"><svg><use href="#i-back"/></svg>Назад</button><span style="font-size:44px;font-weight:600">Усі застосунки</span></div>
+    <div class="apps">
+      <button class="app"><i style="background:#C4302B">▶</i>YouTube</button><button class="app"><i style="background:#8E1015">N</i>Netflix</button><button class="app"><i style="background:#1E6FD9">K</i>Kinomap</button><button class="app"><i style="background:#1AA34A">♫</i>Spotify</button><button class="app"><i style="background:#3B6EC2">C</i>Chrome</button><button class="app"><i style="background:#0F7B5F">▷</i>Play Маркет</button>
+      <button class="app"><i style="background:#0B5CAD">a</i>Prime Video</button><button class="app"><i style="background:#555">⚙</i>Налаштування Android</button><button class="app"><i style="background:#6B4">F</i>Файли</button><button class="app"><i style="background:#B23">G</i>Gmail</button><button class="app"><i style="background:#444">L</i>Стандартний лаунчер</button>
+    </div>
+  </div>
+</section>
+
+<!-- 2. ВІДЛІК -->
+<section class="screen" id="countdown" aria-label="Відлік старту">
+  <div class="sbar" data-sbar="countdown"></div>
+  <div class="body">
+    <div class="cd-title">Старт через</div>
+    <div class="cd-ring" id="cdRing"><span class="num" data-v="cd" aria-live="assertive">3</span></div>
+    <div class="cd-sub" data-v="cdsub">Полотно рушить повільно — 0,3 км/год.</div>
+    <button class="btn ghost" data-act="stop" style="width:420px">Скасувати</button>
+  </div>
+</section>
+
+<!-- 3A. ТРЕНУВАННЯ — концепція A «Пульт по краях» -->
+<section class="screen" id="wA" aria-label="Тренування, концепція A">
+  <div class="sbar" data-sbar="run"></div>
+  <div class="body">
+    <div class="rail c-speed">
+      <button class="step" data-act="sp+" aria-label="Швидкість плюс 0,1"><svg><use href="#i-plus"/></svg>0,1</button>
+      <div class="val"><div class="label">Швидкість</div><div class="num" data-v="speed">6,0</div><div class="sub">км/год · <span data-v="pace">10:00</span> хв/км</div></div>
+      <button class="step" data-act="sp-" aria-label="Швидкість мінус 0,1"><svg><use href="#i-minus"/></svg>0,1</button>
+      <div class="presets" data-presets="speed"></div>
+    </div>
+    <div class="center">
+      <div class="r1">
+        <div class="tile"><div class="label">Час</div><div class="num" data-v="time">18:42</div></div>
+        <div class="tile"><div class="label">Дистанція</div><div><span class="num" data-v="dist">1,87</span><span class="unit">км</span></div></div>
+      </div>
+      <div class="r2">
+        <div class="tile hr" data-hr>
+          <div class="label">Пульс</div>
+          <div class="row"><svg class="heart" data-heart><use href="#i-heart"/></svg><span class="num" data-v="hr">128</span></div>
+          <div><div class="zonebar" data-zonebar><i style="background:var(--z1)"></i><i style="background:var(--z2)"></i><i style="background:var(--z3)"></i><i style="background:var(--z4)"></i><i style="background:var(--z5)"></i></div><div class="zname" data-v="zname">Зона 3 · аеробна</div></div>
+        </div>
+        <div class="tile"><div class="label">Калорії</div><div><span class="num" data-v="kcal">142</span><span class="unit">ккал</span></div></div>
+        <div class="tile"><div class="label">Набір висоти</div><div><span class="num" data-v="elev">31</span><span class="unit">м</span></div></div>
+      </div>
+      <div class="tile chartcard"><canvas class="chart" data-chart width="1000" height="200"></canvas></div>
+      <div class="stopbar">
+        <button class="stopbtn" data-act="stop"><svg><use href="#i-stop"/></svg>Стоп</button>
+      </div>
+    </div>
+    <div class="rail c-incline">
+      <button class="step" data-act="in+" aria-label="Нахил плюс 1 відсоток"><svg><use href="#i-up"/></svg>1 %</button>
+      <div class="val"><div class="label">Нахил</div><div class="num"><span data-v="incl">3</span><span class="unit">%</span></div><div class="sub" data-v="inclsub">рама на місці</div></div>
+      <button class="step" data-act="in-" aria-label="Нахил мінус 1 відсоток"><svg><use href="#i-down"/></svg>1 %</button>
+      <div class="presets" data-presets="incline"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 3B. ТРЕНУВАННЯ — концепція B «Табло» -->
+<section class="screen" id="wB" aria-label="Тренування, концепція B">
+  <div class="sbar" data-sbar="run"></div>
+  <div class="body">
+    <div class="rowt">
+      <div class="tile c-speed"><div class="label">Швидкість, км/год</div><div class="num" data-v="speed">6,0</div></div>
+      <div class="tile"><div class="label">Час</div><div class="num" data-v="time">18:42</div></div>
+      <div class="tile"><div class="label">Дистанція, км</div><div class="num" data-v="dist">1,87</div></div>
+    </div>
+    <div class="rowt">
+      <div class="tile c-incline"><div class="label">Нахил, %</div><div class="num" data-v="incl">3</div></div>
+      <div class="tile hr" data-hr><div class="label">Пульс</div><div><div class="row"><svg class="heart" data-heart><use href="#i-heart"/></svg><span class="num" data-v="hr">128</span></div><div class="zname" data-v="zname">Зона 3 · аеробна</div></div></div>
+      <div class="tile"><div class="label">Калорії, ккал</div><div class="num" data-v="kcal">142</div></div>
+    </div>
+    <div class="ctrl">
+      <button class="step c-speed" data-act="sp-"><svg><use href="#i-minus"/></svg>Швидкість</button>
+      <button class="step c-speed" data-act="sp+"><svg><use href="#i-plus"/></svg>Швидкість</button>
+      <button class="stopbtn" data-act="stop"><svg><use href="#i-stop"/></svg>Стоп</button>
+      <button class="step c-incline" data-act="in-"><svg><use href="#i-down"/></svg>Нахил</button>
+      <button class="step c-incline" data-act="in+"><svg><use href="#i-up"/></svg>Нахил</button>
+    </div>
+  </div>
+</section>
+
+<!-- 3C. ТРЕНУВАННЯ — концепція C «Фокус» -->
+<section class="screen" id="wC" aria-label="Тренування, концепція C">
+  <div class="sbar" data-sbar="run"></div>
+  <div class="body">
+    <button class="focus" data-act="cycle" aria-label="Змінити головний показник">
+      <div class="label" data-v="focuslabel">Швидкість, км/год</div>
+      <div class="num" data-v="focus">6,0</div>
+      <div class="dots" data-dots><i class="on"></i><i></i><i></i><i></i></div>
+      <div class="hint" style="margin-top:10px">Торкніться числа, щоб змінити показник · торкніться внизу — керування</div>
+    </button>
+    <div class="strip" data-act="sheet" role="button" tabindex="0" aria-label="Показати керування">
+      <div class="tile c-speed"><div class="label">Швидкість</div><div class="num" data-v="speed">6,0</div></div>
+      <div class="tile"><div class="label">Час</div><div class="num" data-v="time">18:42</div></div>
+      <div class="tile"><div class="label">Км</div><div class="num" data-v="dist">1,87</div></div>
+      <div class="tile hr" data-hr><div class="label">Пульс</div><div class="row"><svg class="heart" data-heart style="width:52px;height:52px"><use href="#i-heart"/></svg><span class="num" data-v="hr">128</span></div></div>
+      <div class="tile c-incline"><div class="label">Нахил</div><div class="num"><span data-v="incl">3</span>%</div></div>
+    </div>
+  </div>
+  <div class="sheet" id="cSheet">
+    <button class="step c-speed" data-act="sp-"><svg><use href="#i-minus"/></svg>Швидкість</button>
+    <button class="step c-speed" data-act="sp+"><svg><use href="#i-plus"/></svg>Швидкість</button>
+    <button class="stopbtn" data-act="stop"><svg><use href="#i-stop"/></svg>Стоп</button>
+    <button class="step c-incline" data-act="in-"><svg><use href="#i-down"/></svg>Нахил</button>
+    <button class="step c-incline" data-act="in+"><svg><use href="#i-up"/></svg>Нахил</button>
+  </div>
+</section>
+
+<!-- 4. ГАЛЬМУВАННЯ -->
+<section class="screen" id="braking" aria-label="Гальмування">
+  <div class="sbar" data-sbar="braking"></div>
+  <div class="body">
+    <div class="cd-title">Зупиняємось…</div>
+    <div><span class="num big" data-v="speed">4,3</span><span class="unit" style="font-size:56px">км/год</span></div>
+    <div class="progress"><i data-v-w="brake"></i></div>
+    <div class="cd-sub">Тримайтеся за поручні, доки полотно не зупиниться.</div>
+  </div>
+</section>
+
+<!-- 5. ПІДСУМОК -->
+<section class="screen" id="summary" aria-label="Підсумок">
+  <div class="sbar" data-sbar="summary"></div>
+  <div class="body">
+    <div style="display:flex;flex-direction:column">
+      <div class="sum-head"><h1>Тренування завершено</h1><span class="muted" style="font-size:var(--t-body)">✓ Збережено в історії</span></div>
+      <div class="sum-grid">
+        <div class="tile"><div class="label">Час</div><div class="num" data-v="s-time">32:10</div></div>
+        <div class="tile"><div class="label">Дистанція</div><div><span class="num" data-v="s-dist">4,12</span><span class="unit">км</span></div></div>
+        <div class="tile"><div class="label">Калорії</div><div><span class="num" data-v="s-kcal">286</span><span class="unit">ккал</span></div></div>
+        <div class="tile"><div class="label">Сер. швидкість</div><div><span class="num" data-v="s-avg">7,7</span><span class="unit">км/год</span></div></div>
+        <div class="tile"><div class="label">Сер. пульс</div><div><span class="num" data-v="s-hr">134</span><span class="unit">уд/хв</span></div></div>
+        <div class="tile"><div class="label">Набір висоти</div><div><span class="num" data-v="s-elev">48</span><span class="unit">м</span></div></div>
+      </div>
+      <div class="tile" style="flex:1;margin-top:var(--sp-3)"><canvas class="chart" data-chart width="1200" height="300"></canvas></div>
+    </div>
+    <div class="sum-side">
+      <div class="card">
+        <div class="label">Час у зонах пульсу</div>
+        <div class="zones">
+          <div><span>1 · Відновлення</span><b style="background:var(--z1);width:20%"></b><span class="num" style="font-size:28px">3:10</span></div>
+          <div><span>2 · Легка</span><b style="background:var(--z2);width:45%"></b><span class="num" style="font-size:28px">8:40</span></div>
+          <div><span>3 · Аеробна</span><b style="background:var(--z3);width:80%"></b><span class="num" style="font-size:28px">14:05</span></div>
+          <div><span>4 · Темпова</span><b style="background:var(--z4);width:30%"></b><span class="num" style="font-size:28px">5:20</span></div>
+          <div><span>5 · Максимум</span><b style="background:var(--z5);width:6%"></b><span class="num" style="font-size:28px">0:55</span></div>
+        </div>
+        <div class="hint" style="margin-top:16px">Пульс рахується лише тоді, коли руки на сенсорних ручках.</div>
+      </div>
+      <button class="btn primary" data-act="reset" style="height:120px">Готово</button>
+      <button class="btn" data-act="start" style="height:110px"><svg><use href="#i-play"/></svg>Нове тренування</button>
+      <div class="hint" style="line-height:1.4">Друге натискання ■ на панелі теж закриває підсумок.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 6. КЛЮЧ ВИЙНЯТО -->
+<section class="screen" id="key" aria-label="Ключ безпеки вийнято">
+  <div class="alarm" role="alert">
+    <svg class="big" style="color:var(--danger)"><use href="#i-key"/></svg>
+    <h1>Ключ безпеки вийнято</h1>
+    <p>Доріжку зупинено. Вставте ключ на місце, щоб почати знову.<br>Тренування збережено: <b data-v="keysum">18:42 · 1,87 км</b></p>
+    <button class="btn" data-act="keyback" style="height:110px;width:560px;background:#fff;color:#1a0507">Ключ на місці</button>
+  </div>
+</section>
+
+<!-- 7. НЕМАЄ ЗВ'ЯЗКУ -->
+<section class="screen" id="nolink" aria-label="Немає зв'язку з доріжкою">
+  <div class="sbar" data-sbar="nolink"></div>
+  <div class="alarm" role="alert">
+    <svg class="big" style="color:var(--warn)"><use href="#i-unlink"/></svg>
+    <h1>Немає зв'язку з доріжкою</h1>
+    <p>Кнопки на панелі доріжки працюють як завжди — можна йти чи бігти.<br>Пробуємо з'єднатися знову… <span data-v="retry">спроба 3</span></p>
+    <div style="display:flex;gap:24px"><button class="btn primary" data-act="relink" style="width:460px">Повторити зараз</button><button class="btn" data-act="drawer-home" style="width:460px">Застосунки</button></div>
+  </div>
+</section>
+
+<!-- 8. ОВЕРЛЕЙ -->
+<section class="screen" id="overlay" aria-label="Оверлей поверх іншого застосунку">
+  <div class="foreign">
+    <div class="video"></div>
+    <div class="tag">Чужий застосунок (відео, Kinomap тощо) — на весь екран</div>
+    <div class="vbar"><span>12:04</span><div class="track"><i></i></div><span>31:40</span></div>
+  </div>
+  <div class="ov" role="dialog" aria-label="Тренування триває">
+    <div class="grab"></div>
+    <div class="m">
+      <div class="c-speed"><span class="label">Швидкість, км/год</span><span class="num" data-v="speed">6,0</span></div>
+      <div><span class="label">Час</span><span class="num" data-v="time">18:42</span></div>
+      <div><span class="label">Дистанція, км</span><span class="num" data-v="dist">1,87</span></div>
+      <div data-hr><span class="label">Пульс</span><span style="display:flex;align-items:center;gap:12px"><svg class="heart" data-heart style="width:48px;height:48px"><use href="#i-heart"/></svg><span class="num" data-v="hr">128</span></span></div>
+    </div>
+    <div class="acts">
+      <button style="background:var(--surface-2)" data-act="mini" aria-label="Згорнути"><svg><use href="#i-shrink"/></svg></button>
+      <button style="background:var(--surface-2)" data-act="back"><svg><use href="#i-open"/></svg>Повернутися</button>
+      <button style="background:var(--danger);color:#fff" data-act="stop"><svg><use href="#i-stop"/></svg>Стоп</button>
+    </div>
+  </div>
+  <div class="ovpill" role="dialog" aria-label="Тренування триває, згорнуто">
+    <span class="num c-speed" data-v="speed">6,0</span><span class="num" data-v="time">18:42</span>
+    <span style="display:flex;align-items:center;gap:8px" data-hr><svg class="heart" data-heart style="width:40px;height:40px"><use href="#i-heart"/></svg><span class="num" data-v="hr">128</span></span>
+    <button data-act="mini" aria-label="Розгорнути"><svg><use href="#i-expand"/></svg></button>
+  </div>
+  <div class="ovnote"><b>Макет оверлею.</b> Панель можна перетягнути в будь-який кут і згорнути до «пігулки» (кнопка «—»). Швидкість і нахил під час фільму — фізичними кнопками під екраном, тому їх тут немає. Стоп, ключ або втрата зв'язку — застосунок-консоль сам виходить на передній план.</div>
+</section>
+
+<!-- 9. ІСТОРІЯ -->
+<section class="screen" id="history" aria-label="Історія">
+  <div class="sbar" data-sbar="sub" data-title="Історія тренувань"></div>
+  <div class="body">
+    <div class="list">
+      <div class="label" style="margin:0 0 8px 8px">Грудень 2026 · 9 тренувань · 31,4 км</div>
+      <button class="li" aria-current="true"><div><b>Учора, 19:40</b><span>Ручний режим · сер. пульс 134</span></div><div style="text-align:right"><span class="num">4,12 км</span><br><span>32:10</span></div></button>
+      <button class="li"><div><b>24 грудня, 08:15</b><span>Інтервали 1:1</span></div><div style="text-align:right"><span class="num">3,50 км</span><br><span>28:00</span></div></button>
+      <button class="li"><div><b>22 грудня, 20:02</b><span>Ходьба · нахил до 6 %</span></div><div style="text-align:right"><span class="num">2,95 км</span><br><span>45:12</span></div></button>
+      <button class="li"><div><b>20 грудня, 18:30</b><span>Пагорби</span></div><div style="text-align:right"><span class="num">5,01 км</span><br><span>40:00</span></div></button>
+      <button class="li"><div><b>18 грудня, 07:55</b><span>Ручний режим</span></div><div style="text-align:right"><span class="num">3,20 км</span><br><span>25:41</span></div></button>
+      <button class="li"><div><b>16 грудня, 19:10</b><span>Ходьба</span></div><div style="text-align:right"><span class="num">3,88 км</span><br><span>50:03</span></div></button>
+    </div>
+    <div class="card" style="display:flex;flex-direction:column;gap:24px">
+      <div style="font-size:44px;font-weight:600">Учора, 19:40 · Ручний режим</div>
+      <div class="sum-grid">
+        <div class="tile" style="height:180px;background:var(--surface-2)"><div class="label">Час</div><div class="num" style="font-size:80px">32:10</div></div>
+        <div class="tile" style="height:180px;background:var(--surface-2)"><div class="label">Км</div><div class="num" style="font-size:80px">4,12</div></div>
+        <div class="tile" style="height:180px;background:var(--surface-2)"><div class="label">Ккал</div><div class="num" style="font-size:80px">286</div></div>
+      </div>
+      <div class="tile" style="flex:1;background:var(--surface-2)"><canvas class="chart" data-chart="static" width="1000" height="300"></canvas></div>
+      <div style="display:flex;gap:16px"><button class="btn primary" data-act="start" style="flex:1">Повторити це тренування</button><button class="btn ghost" style="width:300px">Видалити</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- 10. НАЛАШТУВАННЯ -->
+<section class="screen" id="settings" aria-label="Налаштування">
+  <div class="sbar" data-sbar="sub" data-title="Налаштування"></div>
+  <div class="body">
+    <div class="nav">
+      <button aria-current="true">Профіль</button><button>Екран тренування</button><button>Звук</button><button>Мова</button><button>Android і застосунки</button><button>Про доріжку</button>
+    </div>
+    <div class="set">
+      <div class="label" style="margin-left:8px">Профіль — для калорій і зон пульсу</div>
+      <div class="srow"><div class="t">Вага<span>Точніші калорії</span></div><div class="stepper"><button aria-label="Менше">−</button><span class="num">82 кг</span><button aria-label="Більше">+</button></div></div>
+      <div class="srow"><div class="t">Вік<span>Для максимального пульсу</span></div><div class="stepper"><button aria-label="Менше">−</button><span class="num">41</span><button aria-label="Більше">+</button></div></div>
+      <div class="srow"><div class="t">Максимальний пульс<span>Розраховано: 208 − 0,7 × вік. Можна задати свій</span></div><div class="stepper"><button aria-label="Менше">−</button><span class="num">179</span><button aria-label="Більше">+</button></div></div>
+      <div class="label" style="margin:16px 0 0 8px">Екран тренування</div>
+      <div class="srow"><div class="t">Вигляд</div><div class="seg" id="conceptSeg"><button data-concept="A" aria-pressed="true">Пульт</button><button data-concept="B">Табло</button><button data-concept="C">Фокус</button></div></div>
+      <div class="srow"><div class="t">Мова інтерфейсу</div><div class="seg"><button aria-pressed="true">Українська</button><button>English</button></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 11. ПРОГРАМИ -->
+<section class="screen" id="programs" aria-label="Програми">
+  <div class="sbar" data-sbar="sub" data-title="Програми тренувань"></div>
+  <div class="body">
+    <div class="pgrid">
+      <button class="prog" aria-pressed="true"><b>Інтервали 1:1</b><span>8 × (1 хв біг + 1 хв ходьба) · 20 хв</span><svg viewBox="0 0 400 90" preserveAspectRatio="none"><path d="M0 90V60h25v-40h25v40h25v-40h25v40h25v-40h25v40h25v-40h25v40h25v-40h25v40h25v-40h25v40h25v-40h25v40h25v-40h25V90z" fill="#38D3F2" opacity=".35"/></svg></button>
+      <button class="prog"><b>Пагорби</b><span>Нахил 2 → 8 % хвилями · 30 хв</span><svg viewBox="0 0 400 90" preserveAspectRatio="none"><path d="M0 90V70h50V50h50V30h50V50h50V20h50V45h50V65h50V80h50V90z" fill="#FFB547" opacity=".4"/></svg></button>
+      <button class="prog"><b>Ходьба під кіно</b><span>Рівно 4,5 км/год · 45 хв · тихий режим</span><svg viewBox="0 0 400 90" preserveAspectRatio="none"><path d="M0 90V45h400V90z" fill="#38D3F2" opacity=".35"/></svg></button>
+      <button class="prog"><span class="badge">v2</span><b>За пульсом</b><span>Тримає зону 2 — швидкість підлаштовується сама</span><svg viewBox="0 0 400 90" preserveAspectRatio="none"><path d="M0 70 C60 40,120 60,180 45 S300 50,400 42" stroke="#3DDC84" stroke-width="5" fill="none"/></svg></button>
+    </div>
+    <div class="card" style="display:flex;flex-direction:column;gap:24px">
+      <div style="font-size:48px;font-weight:600">Інтервали 1:1</div>
+      <div class="muted" style="font-size:var(--t-body);line-height:1.4">Розминка 3 хв на 4,5 км/год, далі 8 разів по хвилині бігу й хвилині ходьби, заминка 3 хв. Швидкість і нахил можна змінювати в будь-який момент — програма підлаштується.</div>
+      <div class="srow" style="background:var(--surface-2)"><div class="t">Біг</div><div class="stepper"><button>−</button><span class="num">9,0</span><button>+</button></div></div>
+      <div class="srow" style="background:var(--surface-2)"><div class="t">Ходьба</div><div class="stepper"><button>−</button><span class="num">5,0</span><button>+</button></div></div>
+      <div class="srow" style="background:var(--surface-2)"><div class="t">Повторів</div><div class="stepper"><button>−</button><span class="num">8</span><button>+</button></div></div>
+      <button class="btn primary" data-act="start" style="margin-top:auto;height:120px"><svg><use href="#i-play"/></svg>Старт · 22 хв</button>
+    </div>
+  </div>
+</section>
+
+</div></div></div>
+
+<script>
+(function(){
+'use strict';
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
+const VIEWS=[
+  ['home','1 Лаунчер'],['countdown','2 Відлік'],['wA','3 Тренування A · Пульт (реком.)'],['wB','4 B · Табло'],['wC','5 C · Фокус'],
+  ['braking','6 Гальмування'],['summary','7 Підсумок'],['key','8 Ключ вийнято'],['nolink','9 Немає зв\'язку'],['overlay','0 Оверлей'],
+  ['history','Історія'],['settings','Налаштування'],['programs','Програми']];
+const KEYMAP={'1':'home','2':'countdown','3':'wA','4':'wB','5':'wC','6':'braking','7':'summary','8':'key','9':'nolink','0':'overlay'};
+
+// ---------- Стан ----------
+const S={mode:'idle',view:'home',concept:'A',speed:0,target:0,incl:0,inclAct:0,t:0,dist:0,kcal:0,elev:0,
+  hands:true,handT:6,relT:0,hr:0,beatAcc:0,beat:false,cd:3,cdT:0,quick:null,brakeFrom:0,link:true,retry:3,
+  hist:[],hrSum:0,hrN:0,focus:0,summary:null};
+
+function fmtNum(v,d){return v.toFixed(d).replace('.',',')}
+function fmtTime(s){s=Math.floor(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;
+  return h? h+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0') : String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')}
+function pace(sp){if(sp<1)return '—';const p=60/sp;const m=Math.floor(p),s=Math.round((p-m)*60);return m+':'+String(s%60).padStart(2,'0')}
+function maxHr(){return 179}
+function zone(hr){const p=hr/maxHr();return p<.6?1:p<.7?2:p<.8?3:p<.9?4:5}
+const ZN=['','Відновлення','Легка','Аеробна','Темпова','Максимум'];
+
+function seedRun(){
+  Object.assign(S,{mode:'run',speed:6,target:6,incl:3,inclAct:3,t:18*60+42,dist:1873,kcal:142,elev:31,hands:true,handT:10,hr:128});
+  S.hist=[];for(let i=0;i<120;i++){const sp=i<10?0.3+i*0.5:(i<60?6:(i<80?8:6));S.hist.push([sp,i<50?0:(i<90?3:3)])}
+  syncHands();
+}
+function seedSummary(){
+  S.summary={t:32*60+10,dist:4120,kcal:286,avg:7.7,hr:134,elev:48};
+  if(!S.hist.length)seedRun();
+}
+
+// ---------- Дії ----------
+function clampSp(v){return Math.max(1,Math.min(22,Math.round(v*10)/10))}
+function act(a,el){
+  switch(a){
+    case 'start': if(!S.link)return; if(S.mode==='run'||S.mode==='countdown')return; startCountdown(null); break;
+    case 'quick': startCountdown({sp:+el.dataset.speed,inc:+el.dataset.incline}); break;
+    case 'stop': pressStop(); break;
+    case 'sp+': if(S.mode==='run')S.target=clampSp(S.target+0.1); break;
+    case 'sp-': if(S.mode==='run')S.target=clampSp(S.target-0.1); break;
+    case 'in+': if(S.mode==='run')S.incl=Math.min(15,S.incl+1); break;
+    case 'in-': if(S.mode==='run')S.incl=Math.max(0,S.incl-1); break;
+    case 'psp': if(S.mode==='run')S.target=+el.dataset.v; break;
+    case 'pin': if(S.mode==='run')S.incl=+el.dataset.v; break;
+    case 'reset': resetAll(); break;
+    case 'keyback': S.mode='idle'; resetAll(); break;
+    case 'relink': S.link=true; $('#linkBtn').setAttribute('aria-pressed','false'); go('home'); break;
+    case 'drawer': $('#drawer').classList.toggle('on'); break;
+    case 'drawer-home': go('home'); $('#drawer').classList.add('on'); break;
+    case 'mini': $('#overlay').classList.toggle('mini'); break;
+    case 'back': go(runView()); break;
+    case 'apps': if(S.mode==='run'){go('overlay')}else{go('home');$('#drawer').classList.add('on')} break;
+    case 'cycle': S.focus=(S.focus+1)%4; break;
+    case 'sheet': { const sh=$('#cSheet'); sh.classList.add('on'); clearTimeout(act._t); act._t=setTimeout(()=>sh.classList.remove('on'),5000); } break;
+    case 'settings': go('settings'); break;
+    case 'home': go('home'); break;
+  }
+  render();
+}
+function runView(){return 'w'+S.concept}
+function startCountdown(q){S.mode='countdown';S.cd=3;S.cdT=0;S.quick=q;S.t=0;S.dist=0;S.kcal=0;S.elev=0;S.speed=0;S.target=0;S.incl=0;S.inclAct=0;S.hist=[];S.hrSum=0;S.hrN=0;
+  $('[data-v=cdsub]').textContent= q? `Полотно рушить повільно — 0,3 км/год, потім саме вийде на ${fmtNum(q.sp,1)} км/год${q.inc?` і нахил ${q.inc} %`:''}.` : 'Полотно рушить повільно — 0,3 км/год. Далі задайте швидкість.';
+  go('countdown')}
+function pressStop(){
+  if(S.mode==='run'){S.mode='braking';S.brakeFrom=S.speed;go('braking')}
+  else if(S.mode==='countdown'){S.mode='idle';go('home')}
+  else if(S.mode==='summary'){resetAll()}
+}
+function finishRun(){S.mode='summary';
+  S.summary={t:S.t,dist:S.dist,kcal:S.kcal,avg:S.t?S.dist/S.t*3.6:0,hr:S.hrN?Math.round(S.hrSum/S.hrN):0,elev:S.elev};
+  go('summary')}
+function resetAll(){if(S.mode!=='key')S.mode='idle';S.speed=0;S.target=0;S.incl=0;S.inclAct=0;S.t=0;S.dist=0;S.kcal=0;S.mode='idle';go('home')}
+
+function phys(p){
+  switch(p){
+    case 'start': act('start'); return;
+    case 'stop': pressStop(); break;
+    case 'sp+': case 'sp-': case 'in+': case 'in-': act(p); return;
+    case 'p4': case 'p6': case 'p8': case 'p10': if(S.mode==='run')S.target=+p.slice(1); break;
+    case 'hands': S.hands=!S.hands; if(S.hands){S.handT=0}else{S.relT=0} syncHands(); break;
+    case 'key': if(S.mode==='run'||S.mode==='braking'||S.mode==='countdown'){S.keysum=fmtTime(S.t)+' · '+fmtNum(S.dist/1000,2)+' км'} else S.keysum=null;
+      S.mode='key';S.speed=0;S.target=0; go('key'); break;
+    case 'link': S.link=!S.link; $('#linkBtn').setAttribute('aria-pressed',String(!S.link)); if(!S.link){go('nolink')} else go(S.mode==='run'?runView():'home'); break;
+  }
+  render();
+}
+function syncHands(){$('#handsBtn').setAttribute('aria-pressed',String(S.hands))}
+
+// ---------- Навігація ----------
+function go(v){S.view=v;
+  $$('.screen').forEach(s=>s.classList.toggle('on',s.id===v));
+  $$('#tabs button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===v)));
+  if(v!=='home')$('#drawer').classList.remove('on');
+  if(location.hash.slice(1).split('&')[0]!==v){const bare=document.body.classList.contains('bare');history.replaceState(null,'','#'+v+(bare?'&bare':''))}
+  drawCharts(); render();
+}
+function tabGo(v){
+  // Перехід з вкладки прототипу: підставляємо правдоподібні дані
+  if(v==='wA'||v==='wB'||v==='wC'){S.concept=v.slice(1);syncConcept(); if(S.mode!=='run')seedRun();}
+  if(v==='overlay'&&S.mode!=='run')seedRun();
+  if(v==='countdown'){startCountdown({sp:6,inc:0});return}
+  if(v==='braking'){if(S.mode!=='run')seedRun();S.speed=4.3;S.target=4.3;S.mode='braking';S.brakeFrom=6}
+  if(v==='summary'){seedSummary();S.mode='summary'}
+  if(v==='key'){if(S.mode!=='run')seedRun();S.keysum=fmtTime(S.t)+' · '+fmtNum(S.dist/1000,2)+' км';S.mode='key'}
+  if(v==='nolink'){S.link=false;$('#linkBtn').setAttribute('aria-pressed','true')}
+  else if(!S.link){S.link=true;$('#linkBtn').setAttribute('aria-pressed','false')}
+  if(v==='home'&&(S.mode==='key'||S.mode==='summary'))resetAll();
+  go(v);
+}
+function syncConcept(){$$('#conceptSeg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.concept===S.concept)))}
+
+// ---------- Статус-бари ----------
+function sbarHTML(kind,title){
+  const link=S.link?'<span class="chip"><span class="dot"></span>Доріжка на зв\'язку</span>':'<span class="chip bad"><span class="dot"></span>Немає зв\'язку</span>';
+  const clock='<span class="clock" data-v="clock">21:47</span>';
+  if(kind==='sub') return `<button class="sbtn" data-act="home"><svg><use href="#i-back"/></svg>Назад</button><span class="title" style="font-size:36px">${title}</span><span class="grow"></span>${link}${clock}`;
+  if(kind==='run') return `<span class="title">Тренування</span><span class="chip">Ручний режим</span><span class="grow"></span>${link}${clock}<button class="sbtn" data-act="apps"><svg><use href="#i-grid"/></svg>Застосунки</button>`;
+  if(kind==='countdown'||kind==='braking') return `<span class="title">${kind==='countdown'?'Старт':'Зупинка'}</span><span class="grow"></span>${link}${clock}`;
+  if(kind==='summary') return `<span class="title">Підсумок</span><span class="grow"></span>${link}${clock}<button class="sbtn" data-act="apps"><svg><use href="#i-grid"/></svg>Застосунки</button>`;
+  return `<span class="title">Q.Vadis 10.0</span><span class="grow"></span>${link}${clock}<button class="sbtn" data-act="settings" aria-label="Налаштування"><svg><use href="#i-gear"/></svg></button>`;
+}
+function renderSbars(){ $$('[data-sbar]').forEach(el=>{const k=el.dataset.sbar;const key=k+S.link;if(el._k!==key){el.innerHTML=sbarHTML(k,el.dataset.title);el._k=key}}) }
+
+// ---------- Пресети ----------
+function buildPresets(){
+  const sp=[4,5,6,8,10,12], inc=[0,3,6,9,12,15];
+  $$('[data-presets=speed]').forEach(c=>c.innerHTML=sp.map(v=>`<button class="preset" data-act="psp" data-v="${v}" aria-pressed="false">${v}</button>`).join(''));
+  $$('[data-presets=incline]').forEach(c=>c.innerHTML=inc.map(v=>`<button class="preset" data-act="pin" data-v="${v}" aria-pressed="false">${v}</button>`).join(''));
+}
+
+// ---------- Рендер ----------
+function setV(name,txt){$$('[data-v="'+name+'"]').forEach(e=>{if(e.textContent!==txt)e.textContent=txt})}
+function render(){
+  renderSbars();
+  const sp=S.mode==='run'||S.mode==='braking'?S.speed:S.speed;
+  setV('speed',fmtNum(sp,1)); setV('pace',pace(sp)); setV('time',fmtTime(S.t)); setV('dist',fmtNum(S.dist/1000,2));
+  setV('kcal',String(Math.round(S.kcal))); setV('elev',String(Math.round(S.elev))); setV('incl',String(S.incl));
+  const mv=S.inclAct<S.incl-0.05?'↑':S.inclAct>S.incl+0.05?'↓':'';
+  setV('inclsub', mv?`рама рухається ${mv} ${Math.round(S.inclAct)} %`:'рама на місці');
+  const hasHr=S.hr>0;
+  setV('hr',hasHr?String(Math.round(S.hr)):'—');
+  const z=hasHr?zone(S.hr):0;
+  setV('zname',hasHr?`Зона ${z} · ${ZN[z].toLowerCase()}`:'Візьміться за ручки');
+  $$('[data-heart]').forEach(h=>{h.classList.toggle('off',!hasHr);h.classList.toggle('beat',hasHr&&S.beat);h.style.color=hasHr?`var(--z${z})`:''});
+  $$('[data-zonebar] i').forEach((i,k)=>i.classList.toggle('on',k+1===z));
+  $$('[data-hr]').forEach(el=>el.setAttribute('aria-label',hasHr?`Пульс ${Math.round(S.hr)}, зона ${z}`:'Пульс невідомий'));
+  setV('cd',String(S.cd));
+  // фокус-концепція
+  const F=[['Швидкість, км/год',fmtNum(sp,1)],['Час',fmtTime(S.t)],['Дистанція, км',fmtNum(S.dist/1000,2)],['Пульс',hasHr?String(Math.round(S.hr)):'—']];
+  setV('focuslabel',F[S.focus][0]); setV('focus',F[S.focus][1]);
+  $$('[data-dots] i').forEach((d,k)=>d.classList.toggle('on',k===S.focus));
+  // пресети
+  $$('[data-act=psp]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.v===S.target)));
+  $$('[data-act=pin]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.v===S.incl)));
+  // гальмування
+  const bw=$('[data-v-w=brake]'); if(bw){bw.style.width=(S.brakeFrom?Math.min(100,(1-S.speed/S.brakeFrom)*100):0)+'%'}
+  // підсумок
+  if(S.summary){const s=S.summary;setV('s-time',fmtTime(s.t));setV('s-dist',fmtNum(s.dist/1000,2));setV('s-kcal',String(Math.round(s.kcal)));setV('s-avg',fmtNum(s.avg,1));setV('s-hr',s.hr?String(s.hr):'—');setV('s-elev',String(Math.round(s.elev)))}
+  setV('keysum',S.keysum||'—');
+  setV('retry','спроба '+S.retry);
+  const d=new Date();setV('clock',String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'));
+  const h=d.getHours();setV('greet',h<5?'Доброї ночі':h<12?'Доброго ранку':h<18?'Добрий день':'Добрий вечір');
+}
+
+// ---------- Графік ----------
+function drawChart(c){
+  const ctx=c.getContext('2d'),W=c.width,H=c.height;ctx.clearRect(0,0,W,H);
+  let data=S.hist;
+  if(c.dataset.chart==='static'||data.length<2){data=[];for(let i=0;i<160;i++){data.push([i<8?1+i*0.6:(i%40<20?8:6),i>60&&i<120?4:1])}}
+  const n=data.length,pad=6,maxS=Math.max(10,...data.map(d=>d[0]));
+  // сітка
+  ctx.strokeStyle='#2E3A4C';ctx.lineWidth=1;for(let k=1;k<4;k++){const y=Math.round(H*k/4)+.5;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+  // швидкість — площа
+  ctx.beginPath();ctx.moveTo(0,H);data.forEach((d,i)=>ctx.lineTo(i/(n-1)*W,H-pad-(d[0]/maxS)*(H-2*pad)));ctx.lineTo(W,H);ctx.closePath();
+  ctx.fillStyle='rgba(56,211,242,.28)';ctx.fill();
+  ctx.beginPath();data.forEach((d,i)=>{const x=i/(n-1)*W,y=H-pad-(d[0]/maxS)*(H-2*pad);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.strokeStyle='#38D3F2';ctx.lineWidth=3;ctx.stroke();
+  // нахил — лінія
+  ctx.beginPath();data.forEach((d,i)=>{const x=i/(n-1)*W,y=H-pad-(d[1]/15)*(H-2*pad);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.strokeStyle='#FFB547';ctx.lineWidth=3;ctx.setLineDash([10,8]);ctx.stroke();ctx.setLineDash([]);
+  ctx.font='22px Roboto, Inter, sans-serif';ctx.fillStyle='#B4BFCC';ctx.fillText('швидкість',12,28);ctx.fillStyle='#FFB547';ctx.fillText('- - нахил',140,28);
+}
+function drawCharts(){ $$('.screen.on canvas[data-chart]').forEach(drawChart) }
+
+// ---------- Імітація даних (~8 кадрів/с, як від доріжки) ----------
+const DT=0.12; let histAcc=0;
+function tick(){
+  if(S.mode==='countdown'){S.cdT+=DT;if(S.cdT>=1){S.cdT=0;S.cd--;const r=$('#cdRing');r.classList.remove('tick');void r.offsetWidth;r.classList.add('tick');
+      if(S.cd<=0){S.mode='run';S.speed=0.3;S.target=0.3;if(S.quick){const q=S.quick;setTimeout(()=>{if(S.mode==='run'){S.target=q.sp;S.incl=q.inc}},1200)}go(runView())}}}
+  if(S.mode==='run'){
+    S.speed=S.target; // доріжка повідомляє задану швидкість — стрибком
+    if(Math.abs(S.inclAct-S.incl)>0.01){const st=DT/1.5;S.inclAct+=Math.sign(S.incl-S.inclAct)*Math.min(st,Math.abs(S.incl-S.inclAct))}
+    S.t+=DT;const dm=S.speed/3.6*DT;S.dist+=dm;S.elev+=dm*S.inclAct/100;S.kcal+=(0.0175*82*(1+S.speed*0.6+S.inclAct*0.4))/60*DT*0.9;
+    histAcc+=DT;if(histAcc>=2){histAcc=0;S.hist.push([S.speed,S.inclAct]);if(S.hist.length>600)S.hist.shift();drawCharts()}
+  }
+  if(S.mode==='braking'){S.speed=Math.max(0,Math.round((S.speed-0.1)*10)/10);S.target=S.speed;if(S.speed<=0)finishRun()}
+  // пульс з ручок: через ~4 с після хвату, тримається ~10 с після відпускання
+  if(S.mode==='run'||S.mode==='braking'){
+    if(S.hands){S.handT+=DT;if(S.handT>4){const goal=78+S.speed*8+S.inclAct*2.2;S.hr=S.hr?S.hr+(goal-S.hr)*0.02+(Math.random()-.5)*0.8:goal}}
+    else{S.relT+=DT;if(S.relT>10)S.hr=0}
+    if(S.hr){S.hrSum+=S.hr;S.hrN++;S.beatAcc+=DT;const per=60/S.hr;if(S.beatAcc>=per/2){S.beatAcc=0;S.beat=!S.beat}}
+  } else if(S.mode!=='summary'){S.hr=0}
+  if(!S.link&&S.view==='nolink'){S._r=(S._r||0)+DT;if(S._r>4){S._r=0;S.retry++}}
+  render();
+}
+
+// ---------- Події ----------
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-act],[data-go],[data-phys],[data-view],[data-concept]');if(!t)return;
+  if(t.dataset.view){tabGo(t.dataset.view);return}
+  if(t.dataset.phys){phys(t.dataset.phys);return}
+  if(t.dataset.concept){S.concept=t.dataset.concept;syncConcept();return}
+  if(t.dataset.go){const g=t.dataset.go;if(g==='overlay'&&S.mode!=='run'){seedRun()}go(g);return}
+  act(t.dataset.act,t);
+});
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT')return;
+  if(KEYMAP[e.key]){tabGo(KEYMAP[e.key]);return}
+  const m={ArrowUp:'sp+',ArrowDown:'sp-',ArrowRight:'in+',ArrowLeft:'in-'};
+  if(m[e.key]){e.preventDefault();phys(m[e.key]);return}
+  if(e.key===' '){e.preventDefault();if(S.mode==='run'||S.mode==='summary'||S.mode==='countdown')pressStop();else act('start');render();return}
+  if(e.key==='h'||e.key==='H'||e.key==='р'||e.key==='Р')phys('hands');
+  if(e.key==='k'||e.key==='K'||e.key==='л'||e.key==='Л')phys('key');
+});
+
+// ---------- Масштаб ----------
+function fit(){
+  const w=$('#canvasWrap'),on=$('#fitBtn').getAttribute('aria-pressed')==='true'&&!document.body.classList.contains('bare');
+  if(!on){w.style.transform='';$('#stage').style.height='';return}
+  const avW=window.innerWidth-24, avH=window.innerHeight-$('#toolbar').offsetHeight-24;
+  const s=Math.min(1,avW/1920,avH/1080);w.style.transform=`scale(${s})`;$('#stage').style.height=(1080*s+24)+'px';
+}
+$('#fitBtn').addEventListener('click',()=>{const b=$('#fitBtn');b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));fit()});
+window.addEventListener('resize',fit);
+
+// ---------- Старт ----------
+const tabs=$('#tabs');VIEWS.forEach(([id,l])=>{const b=document.createElement('button');b.textContent=l;b.dataset.view=id;b.setAttribute('aria-pressed','false');tabs.appendChild(b)});
+buildPresets();
+const parts=location.hash.slice(1).split('&');
+if(parts.includes('bare')||new URLSearchParams(location.search).has('bare'))document.body.classList.add('bare');
+if(parts.includes('mini'))$('#overlay').classList.add('mini');
+const conceptP=parts.find(p=>p.startsWith('c='));if(conceptP){S.concept=conceptP.slice(2);syncConcept()}
+const startV=VIEWS.some(v=>v[0]===parts[0])?parts[0]:'home';
+tabGo(startV); fit();
+if(parts.includes('sheet'))act('sheet');
+if(parts.includes('drawer'))$('#drawer').classList.add('on');
+if(parts.includes('nohands')){S.hands=false;S.hr=0;S.relT=99;syncHands()}
+if(!parts.includes('freeze'))setInterval(tick,DT*1000);
+else {tick();}
+})();
+</script>
+</body>
+</html>
