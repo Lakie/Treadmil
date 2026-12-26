@@ -7,6 +7,7 @@
 #   stop              — команда STOP (2)
 #   start [v×10] [с]  — START, чекати відлік (4 с), задати швидкість v командою 21 (≤ 2.0 км/год),
 #                       тримати с секунд, потім STOP
+#   incline [н] [с]   — START, відлік, 1.0 км/год, нахил н % командою 22 (≤ 3), тримати с, нахил 0, STOP
 # Змінні: DEV (за замовч. /dev/ttyS3), BB (busybox), DRY=1 — писати в файл замість порту.
 BB=${BB:-/data/local/tmp/busybox}
 DEV=${DEV:-/dev/ttyS3}
@@ -74,5 +75,17 @@ case "$mode" in
     send 0 0 0 10
     echo "готово"
     ;;
-  *) sed -n '2,11p' "$0"; exit 1 ;;
+  incline)
+    n=${2:-2}; t=${3:-15}
+    [ "$n" -le 3 ] || die "нахил $n > 3 (обмеження тесту)"
+    open_port
+    echo "START"; send 10 0 1 2
+    echo "відлік 3-2-1…"; send 10 0 0 20
+    echo "SPEED 10"; send 10 0 21 2; send 10 0 0 10
+    echo "INCLINE $n (команда 22), $t с"; send 10 "$n" 22 2; send 10 "$n" 0 $(( t * 5 ))
+    echo "INCLINE 0, 10 с"; send 10 0 22 2; send 10 0 0 50
+    echo "STOP"; send 0 0 2 2; send 0 0 0 10
+    echo "готово"
+    ;;
+  *) sed -n '2,13p' "$0"; exit 1 ;;
 esac
