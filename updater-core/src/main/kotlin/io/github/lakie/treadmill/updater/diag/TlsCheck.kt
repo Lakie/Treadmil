@@ -6,6 +6,7 @@ import java.security.KeyStore
 import java.security.cert.X509Certificate
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
+import io.github.lakie.treadmill.updater.BundledTrust
 
 /**
  * Перевірка П8 (ADR 0001, Р7.2): чи платформний TLS-стек планшета (Android 6, сховище CA 2020 р.)
@@ -16,6 +17,7 @@ import javax.net.ssl.SSLContext
  * adb shell 'CLASSPATH=$(pm path io.github.lakie.treadmill.debug | cut -d: -f2) \
  *   app_process /system/bin io.github.lakie.treadmill.updater.diag.TlsCheck'
  * ```
+ * Два проходи: лише системне сховище, потім система + вбудовані корені ([BundledTrust]).
  * Див. `tools/checks/p8-tls.sh`. Виводить лише публічні дані (імена хостів, сертифікати, коди HTTP).
  */
 public object TlsCheck {
@@ -37,10 +39,16 @@ public object TlsCheck {
 
     @JvmStatic
     public fun main(args: Array<String>) {
-        val ok = run(if (args.isEmpty()) DEFAULT_HOSTS else args.toList(), if (args.isEmpty()) DEFAULT_REDIRECTS else emptyList()) {
-            println(it)
-        }
-        System.exit(if (ok) 0 else 1)
+        val hosts = if (args.isEmpty()) DEFAULT_HOSTS else args.toList()
+        val redirects = if (args.isEmpty()) DEFAULT_REDIRECTS else emptyList()
+        println("--- 1. Лише системне сховище CA ---")
+        val platformOk = run(hosts, redirects) { println(it) }
+        println("--- 2. Системне + вбудовані корені :updater (BundledTrust) ---")
+        val tm = BundledTrust.composite(BundledTrust.systemTrustManager())
+        HttpsURLConnection.setDefaultSSLSocketFactory(BundledTrust.sslContext(tm).socketFactory)
+        val bundledOk = run(hosts, redirects) { println(it) }
+        println("== ПІДСУМОК П8: система ${if (platformOk) "OK" else "НЕ OK"}; система+вбудовані ${if (bundledOk) "OK" else "НЕ OK"} ==")
+        System.exit(if (bundledOk) 0 else 1)
     }
 
     public fun run(hosts: List<String>, redirects: List<String>, log: (String) -> Unit): Boolean {
