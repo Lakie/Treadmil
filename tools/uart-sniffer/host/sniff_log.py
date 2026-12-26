@@ -7,6 +7,7 @@
 Під час запису:
     будь-який текст + Enter  → у лог іде мітка "# MARK <текст>" (напр. "ключ вийнято")
     !<команда> + Enter       → команда сніферу (напр. "!a", "!b 9600", "!f 8E1", "!s")
+    На екрані — лише кадри, що змінились (у файл пишеться все). --all — показувати всі.
     Ctrl+C                   → вихід
 """
 import argparse
@@ -23,6 +24,8 @@ def main() -> int:
     ap.add_argument("port")
     ap.add_argument("--baud", type=int, default=921600)
     ap.add_argument("--out", default="logs")
+    ap.add_argument("--all", action="store_true",
+                    help="виводити на екран усі кадри (за замовчуванням — лише ті, що змінились)")
     args = ap.parse_args()
 
     out_dir = pathlib.Path(args.out)
@@ -33,12 +36,27 @@ def main() -> int:
 
     port = serial.Serial(args.port, args.baud, timeout=0.2)
     lock = threading.Lock()
+    last_payload = {}  # канал → байти останнього показаного кадру
+
+    def show(line: str) -> bool:
+        """У файл іде все; на екран — службові рядки й лише змінені кадри."""
+        if args.all or line.startswith("#"):
+            return True
+        parts = line.split(" ", 3)  # канал, час, кількість, "| байти |ascii|"
+        if len(parts) < 4 or parts[0] not in ("A", "B"):
+            return True
+        payload = parts[3].split("|")[1].strip() if "|" in parts[3] else parts[3]
+        if last_payload.get(parts[0]) == payload:
+            return False
+        last_payload[parts[0]] = payload
+        return True
 
     def write(line: str) -> None:
         stamp = dt.datetime.now().strftime("%H:%M:%S.%f")[:-3]
         with lock:
             log.write(f"{stamp} {line}\n")
-            print(f"{stamp} {line}", flush=True)
+            if show(line):
+                print(f"{stamp} {line}", flush=True)
 
     def stdin_loop() -> None:
         for raw in sys.stdin:
