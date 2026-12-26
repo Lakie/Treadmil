@@ -13,6 +13,7 @@
 //   a            — заново визначити швидкість обох каналів
 //   b <baud>     — задати швидкість вручну (обом каналам)
 //   f 8N1|8E1|8O1 — формат кадру
+//   g <мс>       — пауза між кадрами (за замовчуванням 20 мс, 0 = авто)
 //   s            — статистика
 //   p            — перевірка входів (справність пінів)
 
@@ -61,6 +62,9 @@ static Channel chA{'A', PIN_A, &Serial1};
 #if HAS_CH_B
 static Channel chB{'B', PIN_B, &CH_B_UART};
 #endif
+// Пауза, після якої починається новий кадр. Плата клавіатури шле байти з кроком ~5 мс,
+// а між кадрами ~45 мс, тому за замовчуванням 20 мс. 0 — авто (3 символи).
+static int64_t gGapUs = 20000;
 static uint32_t gConfig = SERIAL_8N1;
 static const char *gConfigName = "8N1";
 
@@ -137,7 +141,7 @@ static void pollChannel(Channel &c) {
   if (c.baud == 0) return;
   int64_t now = esp_timer_get_time();
   // Пауза > 3 символів (по 10–11 біт) — кінець кадру.
-  int64_t gapUs = (int64_t)(3 * 11 * 1e6 / c.baud) + 200;
+  int64_t gapUs = gGapUs ? gGapUs : (int64_t)(3 * 11 * 1e6 / c.baud) + 200;
   while (c.uart->available()) {
     int ch = c.uart->read();
     now = esp_timer_get_time();
@@ -206,6 +210,9 @@ static void handleCommand(String cmd) {
 #if HAS_CH_B
     startUart(chB);
 #endif
+  } else if (cmd.startsWith("g ")) {
+    gGapUs = (int64_t)cmd.substring(2).toInt() * 1000;
+    Serial.printf("# пауза між кадрами: %lld мс (0 = авто)\n", gGapUs / 1000);
   } else if (cmd == "p") {
     chA.uart->end();
     pinTest(chA.pin);
@@ -223,7 +230,7 @@ static void handleCommand(String cmd) {
     printStats(chB);
 #endif
   } else if (cmd.length()) {
-    Serial.println("# команди: a | b <baud> | f 8N1|8E1|8O1 | s | p");
+    Serial.println("# команди: a | b <baud> | f 8N1|8E1|8O1 | g <мс> | s | p");
   }
 }
 
