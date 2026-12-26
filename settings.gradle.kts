@@ -24,5 +24,5 @@ dependencyResolutionManagement {
 include(":protocol", ":link", ":emulator", ":updater-core")
 
 if (!jvmOnly) {
-    include(":app", ":serial")
+    include(":app", ":serial", ":updater")
 }

@@ -18,6 +18,8 @@ public class SerialPort private constructor(
     private var fd: Int,
     private val wakeRead: Int,
     private val wakeWrite: Int,
+    /** Відкрито лише на читання ([openReadOnly]): [write] кидає виняток. */
+    public val readOnly: Boolean,
 ) : Transport {
     private val ioLock = ReentrantLock()
 
@@ -42,6 +44,7 @@ public class SerialPort private constructor(
 
     override fun write(frame: ByteArray) {
         if (closed) throw IOException("порт закрито")
+        if (readOnly) throw IOException("порт відкрито лише на читання")
         nativeWrite(fd, frame)
     }
 
@@ -66,19 +69,28 @@ public class SerialPort private constructor(
         }
 
         @Throws(IOException::class)
-        public fun open(path: String = DEFAULT_PATH, baud: Int = DEFAULT_BAUD): SerialPort {
+        public fun open(path: String = DEFAULT_PATH, baud: Int = DEFAULT_BAUD): SerialPort = open(path, baud, readOnly = false)
+
+        /**
+         * Лише читання (ADR 0001, Р7.1: `:updater`, коли сервіс недоступний). Вхідний буфер не
+         * скидається. Увага: два читачі одного tty ділять між собою байти — не тримати відкритим довго.
+         */
+        @Throws(IOException::class)
+        public fun openReadOnly(path: String = DEFAULT_PATH, baud: Int = DEFAULT_BAUD): SerialPort = open(path, baud, readOnly = true)
+
+        private fun open(path: String, baud: Int, readOnly: Boolean): SerialPort {
             val pipe = nativeWakePipe()
             val fd = try {
-                nativeOpen(path, baud)
+                nativeOpen(path, baud, readOnly)
             } catch (e: IOException) {
                 nativeClose(pipe[0])
                 nativeClose(pipe[1])
                 throw e
             }
-            return SerialPort(fd, pipe[0], pipe[1])
+            return SerialPort(fd, pipe[0], pipe[1], readOnly)
         }
 
-        @JvmStatic private external fun nativeOpen(path: String, baud: Int): Int
+        @JvmStatic private external fun nativeOpen(path: String, baud: Int, readOnly: Boolean): Int
 
         @JvmStatic private external fun nativeRead(fd: Int, wakeFd: Int, buffer: ByteArray, timeoutMs: Int, outNanos: LongArray): Int
 

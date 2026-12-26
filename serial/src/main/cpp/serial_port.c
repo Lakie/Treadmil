@@ -32,7 +32,8 @@ static speed_t baud_constant(jint baud) {
 
 // Відкриває порт: raw, 8N1, без ехо, без апаратного й програмного керування потоком.
 // Повертає fd або -1 (з винятком IOException).
-static jint native_open(JNIEnv *env, jclass clazz, jstring jpath, jint baud) {
+// read_only: O_RDONLY і без скидання вхідного буфера (порт може читати й сервіс — Р7.1).
+static jint native_open(JNIEnv *env, jclass clazz, jstring jpath, jint baud, jboolean read_only) {
     (void) clazz;
     speed_t speed = baud_constant(baud);
     if (speed == 0) {
@@ -41,7 +42,7 @@ static jint native_open(JNIEnv *env, jclass clazz, jstring jpath, jint baud) {
     }
     const char *path = (*env)->GetStringUTFChars(env, jpath, NULL);
     if (path == NULL) return -1;
-    int fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
+    int fd = open(path, (read_only ? O_RDONLY : O_RDWR) | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
     int open_errno = errno;
     (*env)->ReleaseStringUTFChars(env, jpath, path);
     if (fd < 0) {
@@ -70,7 +71,7 @@ static jint native_open(JNIEnv *env, jclass clazz, jstring jpath, jint baud) {
         return -1;
     }
     // Скидаємо лише вхідний буфер (старі байти); вихідний не чіпаємо.
-    tcflush(fd, TCIFLUSH);
+    if (!read_only) tcflush(fd, TCIFLUSH);
     return fd;
 }
 
@@ -182,7 +183,7 @@ static void native_close(JNIEnv *env, jclass clazz, jint fd) {
 }
 
 static const JNINativeMethod METHODS[] = {
-    {"nativeOpen", "(Ljava/lang/String;I)I", (void *) native_open},
+    {"nativeOpen", "(Ljava/lang/String;IZ)I", (void *) native_open},
     {"nativeRead", "(II[BI[J)I", (void *) native_read},
     {"nativeWrite", "(I[B)V", (void *) native_write},
     {"nativeWakePipe", "()[I", (void *) native_wake_pipe},
