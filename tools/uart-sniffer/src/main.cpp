@@ -213,7 +213,6 @@ static void handleCommand(String cmd) {
     chB.uart->end();
     pinTest(chB.pin);
 #endif
-    pinTest(8);  // контрольний пін (світлодіод на платі з OLED)
     startUart(chA);
 #if HAS_CH_B
     startUart(chB);
