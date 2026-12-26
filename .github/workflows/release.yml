@@ -90,7 +90,11 @@ jobs:
           else
             branch="$GITHUB_REF_NAME"
             allowed=false
-            for pattern in $RELEASE_BRANCHES; do
+            # Шаблони ділимо за пробілами без розкриття glob щодо файлів у робочій теці.
+            set -f
+            read -r -a patterns <<< "$RELEASE_BRANCHES"
+            set +f
+            for pattern in "${patterns[@]}"; do
               # shellcheck disable=SC2053  # навмисне зіставлення з glob; * збігається і з '/'
               if [[ "$branch" == $pattern ]]; then allowed=true; break; fi
             done
@@ -117,7 +121,10 @@ jobs:
           status=$(curl -sSL --max-time 30 -o "$RUNNER_TEMP/current-manifest.json" -w '%{http_code}' "$manifest_url" || echo "000")
           case "$status" in
             200)
-              read -r cur_code cur_sha < <(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(int(m["versionCode"]), m.get("gitSha",""))' "$RUNNER_TEMP/current-manifest.json")
+              read -r cur_code cur_sha < <(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m.get("versionCode",""), m.get("gitSha","-"))' "$RUNNER_TEMP/current-manifest.json") || true
+              if ! [[ "${cur_code:-}" =~ ^[0-9]+$ ]]; then
+                echo "::error::Маніфест $manifest_url не містить числового versionCode ('${cur_code:-}')."; exit 1
+              fi
               if [ "$code" -le "$cur_code" ] && ! { [ "$code" -eq "$cur_code" ] && [ "$cur_sha" = "$GITHUB_SHA" ]; }; then
                 echo "::error::versionCode $code не більший за поточний $cur_code у $manifest_url. Збільште treadmill.versionCodeBase у gradle.properties."
                 exit 1
