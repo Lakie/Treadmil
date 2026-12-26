@@ -97,9 +97,9 @@ body.bare #stage{padding:0;display:block}
 #drawer .apps{grid-template-columns:repeat(6,1fr)}
 
 /* ===== Відлік ===== */
-#countdown .body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-4)}
-.cd-ring{width:520px;height:520px;border-radius:50%;border:16px solid var(--surface-3);display:flex;align-items:center;justify-content:center;position:relative}
-.cd-ring .num{font-size:340px;color:var(--speed)}
+#countdown .body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-3)}
+.cd-ring{width:440px;height:440px;border-radius:50%;border:16px solid var(--surface-3);display:flex;align-items:center;justify-content:center;position:relative}
+.cd-ring .num{font-size:290px;color:var(--speed)}
 .cd-ring.tick{animation:pop .9s ease-out}
 @keyframes pop{0%{transform:scale(1.08)}100%{transform:scale(1)}}
 .cd-title{font-size:56px;font-weight:600}
@@ -166,6 +166,81 @@ canvas.chart{width:100%;height:100%;display:block}
 #wC .sheet.on{display:grid}
 #wC .sheet .step{height:auto;background:var(--surface-3);flex-direction:column;font-size:var(--t-min)}
 #wC .sheet .stopbtn{height:auto}
+
+/* Концепція A2 — «Пульт знизу» (рекомендована, A + референс замовника) */
+#wA2 .body{display:grid;grid-template-columns:152px 1fr 600px;grid-template-rows:1fr 120px;gap:var(--sp-3)}
+.navr{background:var(--surface);border-radius:var(--r-m);display:flex;flex-direction:column;padding:12px;gap:8px}
+.navr button{height:104px;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:20px;color:var(--text-2)}
+.navr button svg{width:40px;height:40px}
+.navr button[aria-current="true"]{background:var(--surface-3);color:var(--text)}
+.navr .sp{flex:1}
+#wA2 .mid{display:grid;grid-template-rows:1fr 150px;gap:var(--sp-3);min-width:0}
+#wA2 .panel{background:var(--surface);border-radius:var(--r-m);padding:var(--sp-2) var(--sp-3) var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2);position:relative;min-height:0}
+#wA2 .panel .head{display:flex;align-items:center;gap:var(--sp-2)}
+#wA2 .panel .seg button{height:64px;font-size:var(--t-min)}
+#wA2 .panel canvas{flex:1;min-height:0}
+#wA2 .sec{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--sp-2)}
+#wA2 .sec .tile{padding:var(--sp-2) var(--sp-3)}
+#wA2 .sec .num{font-size:60px}
+#wA2 .sec .unit{font-size:26px}
+#wA2 .sec .label{font-size:22px}
+#wA2 .big4{display:grid;grid-template-rows:repeat(4,1fr);gap:var(--sp-2)}
+#wA2 .big4 .tile{padding:14px var(--sp-3) 16px}
+#wA2 .big4 .lrow{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+#wA2 .big4 .lrow .zname{margin:0;font-size:var(--t-min)}
+#wA2 .big4 .num{font-size:124px}
+#wA2 .big4 .vrow{display:flex;align-items:center;gap:20px}
+#wA2 .big4 .heart{width:80px;height:80px}
+.ctl{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr 200px 200px;gap:var(--sp-2)}
+.cgrp{background:var(--surface);border-radius:var(--r-m);padding:16px;display:flex;align-items:center;gap:12px}
+.cstep{width:88px;height:88px;border-radius:var(--r-s);background:var(--surface-2);display:flex;align-items:center;justify-content:center;flex:none}
+.cstep svg{width:48px;height:48px}
+.cval{width:130px;text-align:center;flex:none;display:flex;flex-direction:column;gap:4px}
+.cval .num{font-size:60px}
+.cval > span:last-child{font-size:20px;color:var(--text-2)}
+.cpre{display:grid;grid-template-columns:repeat(4,76px);gap:8px;margin-left:auto}
+.cpre .preset{height:88px;font-size:34px;background:var(--surface-2)}
+.bigact{border-radius:var(--r-m);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:30px;font-weight:700}
+.bigact svg{width:44px;height:44px}
+.bigact.pause{background:var(--surface-3);color:var(--text)}
+.bigact.pause.resume{background:var(--primary);color:var(--primary-text)}
+.bigact.stop{background:var(--danger);color:#fff}
+.pausedbadge{position:absolute;inset:80px 24px 24px;border-radius:var(--r-m);background:rgba(11,15,20,.86);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+.pausedbadge b{font-size:96px}
+.pausedbadge span{font-size:var(--t-body);color:var(--text-2)}
+.paused .pausedbadge{display:flex}
+.mediagrid{flex:1;display:grid;grid-template-columns:repeat(4,1fr);gap:var(--sp-2);align-content:center}
+.mediagrid .app{height:200px}
+.profchip{display:inline-flex;align-items:center;gap:12px;height:56px;padding:0 20px 0 8px;border-radius:28px;background:var(--surface-2);font-size:var(--t-min)}
+.ava{width:40px;height:40px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:20px;color:#0B0F14;flex:none}
+.updchip{display:inline-flex;align-items:center;gap:10px;height:56px;padding:0 20px;border-radius:28px;background:#123326;color:#7FF0B4;font-size:var(--t-min)}
+.updchip svg{width:28px;height:28px}
+
+/* ===== Профілі ===== */
+#profiles .body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-5)}
+#profiles h1{font-size:72px}
+.profs{display:flex;gap:var(--sp-4)}
+.prof{width:300px;height:340px;border-radius:var(--r-l);background:var(--surface);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;border:3px solid transparent}
+.prof[aria-pressed="true"]{border-color:var(--speed)}
+.prof .ava{width:150px;height:150px;font-size:64px}
+.prof b{font-size:40px}
+.prof > span:last-child{font-size:var(--t-min);color:var(--text-2)}
+.cdprof{display:flex;align-items:center;gap:var(--sp-2);background:var(--surface);border-radius:var(--r-m);padding:12px 16px 12px 28px;font-size:var(--t-body)}
+.cdprof button{height:80px;padding:0 24px 0 12px;border-radius:40px;background:var(--surface-2);display:flex;align-items:center;gap:12px;font-size:var(--t-body);border:3px solid transparent}
+.cdprof button[aria-pressed="true"]{border-color:var(--speed)}
+.cdprof .ava{width:56px;height:56px;font-size:26px}
+
+/* ===== Оновлення ===== */
+#updating .body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-4);text-align:center}
+#updating svg.big{width:160px;height:160px;color:var(--ok)}
+#updating h1{font-size:80px}
+#updating p{font-size:36px;color:var(--text-2);max-width:1300px;line-height:1.4}
+.notice{border-radius:var(--r-m);padding:var(--sp-3);font-size:var(--t-body);line-height:1.4;display:flex;gap:16px;align-items:flex-start}
+.notice svg{width:40px;height:40px;flex:none}
+.notice.warn{background:#2B2210;color:#FFD9A0}
+.notice.info{background:var(--surface-2);color:var(--text-2)}
+.set.setpanel{display:none}
+.set.setpanel.on{display:flex}
 
 /* ===== Гальмування ===== */
 #braking .body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-4)}
@@ -299,6 +374,12 @@ canvas.chart{width:100%;height:100%;display:block}
   <symbol id="i-open" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
   <symbol id="i-shrink" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M5 12h14"/></symbol>
   <symbol id="i-expand" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-media" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path fill="currentColor" d="M10 9v6l5-3z"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="17.5" cy="16" r="2.5" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><g fill="currentColor"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></g></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
   <symbol id="i-history" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3 12a9 9 0 1 0 3-6.7M3 4v4h4M12 7v5l3 2"/></symbol>
 </svg>
 
@@ -367,7 +448,95 @@ canvas.chart{width:100%;height:100%;display:block}
     <div class="cd-title">Старт через</div>
     <div class="cd-ring" id="cdRing"><span class="num" data-v="cd" aria-live="assertive">3</span></div>
     <div class="cd-sub" data-v="cdsub">Полотно рушить повільно — 0,3 км/год.</div>
+    <div class="cdprof" id="cdprof"></div>
     <button class="btn ghost" data-act="stop" style="width:420px">Скасувати</button>
+  </div>
+</section>
+
+<!-- 3. ТРЕНУВАННЯ — концепція A2 «Пульт знизу» (рекомендована) -->
+<section class="screen" id="wA2" aria-label="Тренування, концепція A2">
+  <div class="sbar" data-sbar="run"></div>
+  <div class="body" id="a2body">
+    <nav class="navr" aria-label="Розділи">
+      <button data-go="home" aria-label="Головний екран"><svg><use href="#i-home"/></svg>Дім</button>
+      <button data-go="profiles"><svg><use href="#i-user"/></svg>Профіль</button>
+      <button data-act="tab" data-tab="media"><svg><use href="#i-media"/></svg>Медіа</button>
+      <button data-go="overlay"><svg><use href="#i-music"/></svg>Музика</button>
+      <button data-go="history"><svg><use href="#i-history"/></svg>Історія</button>
+      <span class="sp"></span>
+      <button data-go="settings"><svg><use href="#i-gear"/></svg>Налаштування</button>
+    </nav>
+    <div class="mid">
+      <div class="panel">
+        <div class="head">
+          <div class="seg" id="a2seg"><button data-act="tab" data-tab="chart" aria-pressed="true">Графік</button><button data-act="tab" data-tab="prog" aria-pressed="false">Програма</button><button data-act="tab" data-tab="media" aria-pressed="false">Медіа</button></div>
+          <span class="grow" style="flex:1"></span><span class="hint">усе тренування</span>
+        </div>
+        <canvas class="chart" data-chart width="1060" height="420" data-tabpane="chart"></canvas>
+        <div class="mediagrid" data-tabpane="media" style="display:none">
+          <button class="app" data-go="overlay"><i style="background:#C4302B">▶</i>YouTube</button>
+          <button class="app" data-go="overlay"><i style="background:#8E1015">N</i>Netflix</button>
+          <button class="app" data-go="overlay"><i style="background:#1E6FD9">K</i>Kinomap</button>
+          <button class="app" data-go="overlay"><i style="background:#1AA34A">♫</i>Spotify</button>
+        </div>
+        <div data-tabpane="prog" style="display:none;flex:1;flex-direction:column;justify-content:center;gap:24px;padding:0 8px">
+          <div style="font-size:40px;font-weight:600">Ручний режим — програми немає</div>
+          <div class="muted" style="font-size:var(--t-body);line-height:1.4">Під час програми тут смуга сегментів: поточний сегмент, «Далі: ходьба 5,0 через 0:23».</div>
+          <button class="btn" data-go="programs" style="width:420px">Обрати програму</button>
+        </div>
+        <div class="pausedbadge" aria-live="polite"><b>Пауза</b><span>Полотно стоїть. Час і дистанція збережені.</span></div>
+      </div>
+      <div class="sec">
+        <div class="tile c-incline"><div class="label" style="display:flex;justify-content:space-between">Нахил <span data-v="inclmv" style="text-transform:none;letter-spacing:0;font-weight:500"></span></div><div><span class="num" data-v="incl">3</span><span class="unit">%</span></div></div>
+        <div class="tile"><div class="label">Калорії</div><div><span class="num" data-v="kcal">142</span><span class="unit">ккал</span></div></div>
+        <div class="tile"><div class="label">Набір висоти</div><div><span class="num" data-v="elev">31</span><span class="unit">м</span></div></div>
+        <div class="tile"><div class="label">Темп, хв/км</div><div><span class="num" data-v="pace">10:00</span></div></div>
+      </div>
+    </div>
+    <div class="big4">
+      <div class="tile c-speed"><div class="lrow"><span class="label">Швидкість</span><span class="muted" style="font-size:var(--t-min)">км/год</span></div><div class="num" data-v="speed">6,0</div></div>
+      <div class="tile"><div class="lrow"><span class="label">Час</span></div><div class="num" data-v="time">18:42</div></div>
+      <div class="tile"><div class="lrow"><span class="label">Дистанція</span><span class="muted" style="font-size:var(--t-min)">км</span></div><div class="num" data-v="dist">1,87</div></div>
+      <div class="tile hr" data-hr><div class="lrow"><span class="label">Пульс</span><span class="zname" data-v="zname">Зона 3 · аеробна</span></div><div class="vrow"><svg class="heart" data-heart><use href="#i-heart"/></svg><span class="num" data-v="hr">128</span></div></div>
+    </div>
+    <div class="ctl">
+      <div class="cgrp c-speed">
+        <button class="cstep" data-act="sp-" aria-label="Швидкість мінус 0,1"><svg><use href="#i-minus"/></svg></button>
+        <div class="cval"><span class="num" data-v="speed">6,0</span><span>км/год</span></div>
+        <button class="cstep" data-act="sp+" aria-label="Швидкість плюс 0,1"><svg><use href="#i-plus"/></svg></button>
+        <div class="cpre" data-presets="speed4"></div>
+      </div>
+      <div class="cgrp c-incline">
+        <button class="cstep" data-act="in-" aria-label="Нахил мінус 1 відсоток"><svg><use href="#i-down"/></svg></button>
+        <div class="cval"><span class="num"><span data-v="incl">3</span>%</span><span>нахил</span></div>
+        <button class="cstep" data-act="in+" aria-label="Нахил плюс 1 відсоток"><svg><use href="#i-up"/></svg></button>
+        <div class="cpre" data-presets="incline4"></div>
+      </div>
+      <button class="bigact pause" data-act="pause" id="pauseBtn"><svg><use href="#i-pause"/></svg><span data-v="pauselbl">Пауза</span></button>
+      <button class="bigact stop" data-act="stop"><svg><use href="#i-stop"/></svg>Стоп</button>
+    </div>
+  </div>
+</section>
+
+<!-- ПРОФІЛІ -->
+<section class="screen" id="profiles" aria-label="Вибір профілю">
+  <div class="sbar" data-sbar="sub" data-title="Профіль"></div>
+  <div class="body">
+    <h1>Хто тренується?</h1>
+    <div class="profs" id="profs"></div>
+    <div class="hint" style="font-size:var(--t-body)">Профіль можна змінити будь-коли — кнопка з ім'ям угорі екрана. Тренування запишеться тому, хто обраний на момент стопу.</div>
+  </div>
+</section>
+
+<!-- ОНОВЛЕННЯ -->
+<section class="screen" id="updating" aria-label="Оновлення застосунку">
+  <div class="sbar" data-sbar="upd"></div>
+  <div class="body">
+    <svg class="big"><use href="#i-download"/></svg>
+    <h1>Оновлюємо застосунок</h1>
+    <div class="progress"><i data-v-w="upd"></i></div>
+    <div class="num" style="font-size:56px" data-v="updpct">0 %</div>
+    <p>Версія 1.3.0. Не запускайте доріжку, поки триває оновлення, — це приблизно хвилина. Консоль перезапуститься сама.</p>
   </div>
 </section>
 
@@ -586,17 +755,45 @@ canvas.chart{width:100%;height:100%;display:block}
 <section class="screen" id="settings" aria-label="Налаштування">
   <div class="sbar" data-sbar="sub" data-title="Налаштування"></div>
   <div class="body">
-    <div class="nav">
-      <button aria-current="true">Профіль</button><button>Екран тренування</button><button>Звук</button><button>Мова</button><button>Android і застосунки</button><button>Про доріжку</button>
+    <div class="nav" id="setnav">
+      <button data-act="panel" data-panel="prof" aria-current="true">Профіль</button><button data-act="panel" data-panel="screen">Екран тренування</button><button data-act="panel" data-panel="upd">Оновлення</button><button data-act="panel" data-panel="sync">Історія і синхронізація</button><button data-act="panel" data-panel="android">Android і застосунки</button><button data-act="panel" data-panel="about">Про доріжку</button>
     </div>
-    <div class="set">
-      <div class="label" style="margin-left:8px">Профіль — для калорій і зон пульсу</div>
+    <div>
+    <div class="set setpanel on" data-setpanel="prof">
+      <div class="label" style="margin-left:8px">Профіль «<span data-v="pname">Олег</span>» — для калорій і зон пульсу</div>
       <div class="srow"><div class="t">Вага<span>Точніші калорії</span></div><div class="stepper"><button aria-label="Менше">−</button><span class="num">82 кг</span><button aria-label="Більше">+</button></div></div>
       <div class="srow"><div class="t">Вік<span>Для максимального пульсу</span></div><div class="stepper"><button aria-label="Менше">−</button><span class="num">41</span><button aria-label="Більше">+</button></div></div>
       <div class="srow"><div class="t">Максимальний пульс<span>Розраховано: 208 − 0,7 × вік. Можна задати свій</span></div><div class="stepper"><button aria-label="Менше">−</button><span class="num">179</span><button aria-label="Більше">+</button></div></div>
-      <div class="label" style="margin:16px 0 0 8px">Екран тренування</div>
-      <div class="srow"><div class="t">Вигляд</div><div class="seg" id="conceptSeg"><button data-concept="A" aria-pressed="true">Пульт</button><button data-concept="B">Табло</button><button data-concept="C">Фокус</button></div></div>
+      <div class="srow"><div class="t">Усі профілі<span>Олег, Марина, Гість · додати, перейменувати, видалити</span></div><button class="btn" data-go="profiles" style="height:80px">Керувати</button></div>
+    </div>
+    <div class="set setpanel" data-setpanel="screen">
+      <div class="label" style="margin-left:8px">Екран тренування</div>
+      <div class="srow"><div class="t">Вигляд<span>Для кожного профілю свій</span></div><div class="seg" id="conceptSeg"><button data-concept="A2" aria-pressed="true">Пульт знизу</button><button data-concept="A">По краях</button><button data-concept="B">Табло</button><button data-concept="C">Фокус</button></div></div>
       <div class="srow"><div class="t">Мова інтерфейсу</div><div class="seg"><button aria-pressed="true">Українська</button><button>English</button></div></div>
+    </div>
+    <div class="set setpanel" data-setpanel="upd">
+      <div class="label" style="margin-left:8px">Оновлення застосунку</div>
+      <div class="srow"><div class="t">Встановлено<span>Перевіряємо щодня через Wi-Fi</span></div><span class="num" style="font-size:44px">1.2.4</span></div>
+      <div class="srow"><div class="t">Доступна версія 1.3.0 · 12 МБ<span>Що нового: профілі, програма «Пагорби», виправлення</span></div><button class="btn primary" data-act="update" id="updBtn" style="height:88px">Встановити</button></div>
+      <div class="notice info" id="updNoteIdle"><svg><use href="#i-download"/></svg><div>Оновлення встановлюється лише тоді, коли доріжка стоїть. Під час установлення (≈ 1 хв) доріжку не запускайте — консоль перезапуститься сама.</div></div>
+      <div class="notice warn" id="updNoteRun" style="display:none"><svg><use href="#i-warn"/></svg><div><b>Зараз іде тренування.</b> Оновлення завантажиться у фоні, а встановити його можна буде після стопу.</div></div>
+      <div class="srow"><div class="t">Встановлювати автоматично<span>Уночі, коли доріжка стоїть понад 30 хв</span></div><div class="seg"><button aria-pressed="true">Так</button><button>Ні</button></div></div>
+    </div>
+    <div class="set setpanel" data-setpanel="sync">
+      <div class="label" style="margin-left:8px">Історія і синхронізація</div>
+      <div class="srow"><div class="t">Зберігається на консолі<span>42 тренування · 3 профілі · без акаунта й інтернету</span></div><span class="chip" style="font-size:var(--t-min);padding:8px 16px;border-radius:999px;background:var(--surface-2)">Увімкнено</span></div>
+      <div class="srow" style="opacity:.6"><div class="t">Google Fit<span>Надсилати тренування профілю у Google Fit — у наступних версіях</span></div><span class="chip" style="font-size:var(--t-min);padding:8px 16px;border-radius:999px;background:var(--surface-2)">Скоро</span></div>
+    </div>
+    <div class="set setpanel" data-setpanel="android">
+      <div class="label" style="margin-left:8px">Android і застосунки</div>
+      <div class="srow"><div class="t">Застосунки на головному екрані<span>YouTube, Netflix, Kinomap, Spotify, Chrome, Play Маркет</span></div><button class="btn" style="height:80px">Змінити</button></div>
+      <div class="srow"><div class="t">Налаштування Android<span>Wi-Fi, Bluetooth, яскравість, звук</span></div><button class="btn" style="height:80px">Відкрити</button></div>
+      <div class="srow"><div class="t">Стандартний лаунчер<span>Аварійний вихід до звичайного Android</span></div><button class="btn" style="height:80px">Відкрити</button></div>
+    </div>
+    <div class="set setpanel" data-setpanel="about">
+      <div class="label" style="margin-left:8px">Про доріжку</div>
+      <div class="srow"><div class="t">Hammer Q.Vadis 10.0<span>Консоль R804 · лінк /dev/ttyS3 · на зв'язку</span></div></div>
+    </div>
     </div>
   </div>
 </section>
@@ -629,13 +826,14 @@ canvas.chart{width:100%;height:100%;display:block}
 'use strict';
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
 const VIEWS=[
-  ['home','1 Лаунчер'],['countdown','2 Відлік'],['wA','3 Тренування A · Пульт (реком.)'],['wB','4 B · Табло'],['wC','5 C · Фокус'],
-  ['braking','6 Гальмування'],['summary','7 Підсумок'],['key','8 Ключ вийнято'],['nolink','9 Немає зв\'язку'],['overlay','0 Оверлей'],
-  ['history','Історія'],['settings','Налаштування'],['programs','Програми']];
-const KEYMAP={'1':'home','2':'countdown','3':'wA','4':'wB','5':'wC','6':'braking','7':'summary','8':'key','9':'nolink','0':'overlay'};
+  ['home','1 Лаунчер'],['profiles','Профілі'],['countdown','2 Відлік'],['wA2','3 Тренування A2 · Пульт знизу (реком.)'],['wA','4 A · По краях'],['wB','5 B · Табло'],['wC','6 C · Фокус'],
+  ['braking','Гальмування'],['summary','7 Підсумок'],['key','8 Ключ вийнято'],['nolink','9 Немає зв\'язку'],['overlay','0 Оверлей'],
+  ['history','Історія'],['settings','Налаштування'],['programs','Програми'],['updating','Оновлення']];
+const KEYMAP={'1':'home','2':'countdown','3':'wA2','4':'wA','5':'wB','6':'wC','7':'summary','8':'key','9':'nolink','0':'overlay'};
+const PROFILES=[{n:'Олег',c:'#38D3F2',l:'учора, 4,12 км'},{n:'Марина',c:'#FFB547',l:'24 грудня, 3,50 км'},{n:'Гість',c:'#B4BFCC',l:'без історії'}];
 
 // ---------- Стан ----------
-const S={mode:'idle',view:'home',concept:'A',speed:0,target:0,incl:0,inclAct:0,t:0,dist:0,kcal:0,elev:0,
+const S={mode:'idle',view:'home',concept:'A2',prof:0,upd:true,updPct:0,tab:'chart',resume:0,speed:0,target:0,incl:0,inclAct:0,t:0,dist:0,kcal:0,elev:0,
   hands:true,handT:6,relT:0,hr:0,beatAcc:0,beat:false,cd:3,cdT:0,quick:null,brakeFrom:0,link:true,retry:3,
   hist:[],hrSum:0,hrN:0,focus:0,summary:null};
 
@@ -677,20 +875,33 @@ function act(a,el){
     case 'drawer-home': go('home'); $('#drawer').classList.add('on'); break;
     case 'mini': $('#overlay').classList.toggle('mini'); break;
     case 'back': go(runView()); break;
-    case 'apps': if(S.mode==='run'){go('overlay')}else{go('home');$('#drawer').classList.add('on')} break;
+    case 'apps': if(S.mode==='run'||S.mode==='paused'){go('overlay')}else{go('home');$('#drawer').classList.add('on')} break;
     case 'cycle': S.focus=(S.focus+1)%4; break;
     case 'sheet': { const sh=$('#cSheet'); sh.classList.add('on'); clearTimeout(act._t); act._t=setTimeout(()=>sh.classList.remove('on'),5000); } break;
     case 'settings': go('settings'); break;
-    case 'home': go('home'); break;
+    case 'updopen': go('settings'); setPanel('upd'); break;
+    case 'home': go((S.mode==='run'||S.mode==='paused')&&S.view!=='home'?runView():'home'); break;
+    case 'pause': if(S.mode==='run'){S.resume=S.target;S.mode='paused';S.speed=0}else if(S.mode==='paused'){S.mode='run';S.target=S.resume||0.3} break;
+    case 'tab': S.tab=el.dataset.tab; if(S.view!=='wA2')go('wA2'); syncTab(); break;
+    case 'prof': S.prof=+el.dataset.i; if(S.view==='profiles')go(S.mode==='run'||S.mode==='paused'?runView():'home'); break;
+    case 'panel': setPanel(el.dataset.panel); break;
+    case 'update': if(S.mode==='idle'&&S.upd){S.updPct=0;go('updating')} break;
   }
   render();
 }
 function runView(){return 'w'+S.concept}
+function syncTab(){$$('#a2seg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===S.tab)));$$('#wA2 [data-tabpane]').forEach(p=>p.style.display=p.dataset.tabpane===S.tab?(p.tagName==='CANVAS'?'block':p.classList.contains('mediagrid')?'grid':'flex'):'none');drawCharts()}
+function setPanel(k){$$('#setnav button').forEach(b=>b.setAttribute('aria-current',String(b.dataset.panel===k)));$$('[data-setpanel]').forEach(p=>p.classList.toggle('on',p.dataset.setpanel===k))}
+function buildProfiles(){
+  $('#profs').innerHTML=PROFILES.map((p,i)=>`<button class="prof" data-act="prof" data-i="${i}" aria-pressed="${i===S.prof}"><span class="ava" style="background:${p.c}">${p.n[0]}</span><b>${p.n}</b><span>${p.l}</span></button>`).join('')+`<button class="prof"><span class="ava" style="background:var(--surface-3);color:var(--text)">+</span><b>Додати</b><span>новий профіль</span></button>`;
+  $('#cdprof').innerHTML='<span class="muted">Хто біжить?</span>'+PROFILES.map((p,i)=>`<button data-act="prof" data-i="${i}" aria-pressed="${i===S.prof}"><span class="ava" style="background:${p.c}">${p.n[0]}</span>${p.n}</button>`).join('');
+}
 function startCountdown(q){S.mode='countdown';S.cd=3;S.cdT=0;S.quick=q;S.t=0;S.dist=0;S.kcal=0;S.elev=0;S.speed=0;S.target=0;S.incl=0;S.inclAct=0;S.hist=[];S.hrSum=0;S.hrN=0;
   $('[data-v=cdsub]').textContent= q? `Полотно рушить повільно — 0,3 км/год, потім саме вийде на ${fmtNum(q.sp,1)} км/год${q.inc?` і нахил ${q.inc} %`:''}.` : 'Полотно рушить повільно — 0,3 км/год. Далі задайте швидкість.';
   go('countdown')}
 function pressStop(){
   if(S.mode==='run'){S.mode='braking';S.brakeFrom=S.speed;go('braking')}
+  else if(S.mode==='paused'){finishRun()}
   else if(S.mode==='countdown'){S.mode='idle';go('home')}
   else if(S.mode==='summary'){resetAll()}
 }
@@ -724,7 +935,8 @@ function go(v){S.view=v;
 }
 function tabGo(v){
   // Перехід з вкладки прототипу: підставляємо правдоподібні дані
-  if(v==='wA'||v==='wB'||v==='wC'){S.concept=v.slice(1);syncConcept(); if(S.mode!=='run')seedRun();}
+  if(v==='wA'||v==='wB'||v==='wC'||v==='wA2'){S.concept=v.slice(1);syncConcept(); if(S.mode!=='run'&&S.mode!=='paused')seedRun();}
+  if(v==='updating'){S.mode='idle';S.updPct=0}
   if(v==='overlay'&&S.mode!=='run')seedRun();
   if(v==='countdown'){startCountdown({sp:6,inc:0});return}
   if(v==='braking'){if(S.mode!=='run')seedRun();S.speed=4.3;S.target=4.3;S.mode='braking';S.brakeFrom=6}
@@ -738,22 +950,27 @@ function tabGo(v){
 function syncConcept(){$$('#conceptSeg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.concept===S.concept)))}
 
 // ---------- Статус-бари ----------
+function profChip(){const p=PROFILES[S.prof];return `<button class="profchip" data-go="profiles" aria-label="Змінити профіль, зараз ${p.n}"><span class="ava" style="background:${p.c}">${p.n[0]}</span>${p.n}</button>`}
 function sbarHTML(kind,title){
   const link=S.link?'<span class="chip"><span class="dot"></span>Доріжка на зв\'язку</span>':'<span class="chip bad"><span class="dot"></span>Немає зв\'язку</span>';
   const clock='<span class="clock" data-v="clock">21:47</span>';
   if(kind==='sub') return `<button class="sbtn" data-act="home"><svg><use href="#i-back"/></svg>Назад</button><span class="title" style="font-size:36px">${title}</span><span class="grow"></span>${link}${clock}`;
-  if(kind==='run') return `<span class="title">Тренування</span><span class="chip">Ручний режим</span><span class="grow"></span>${link}${clock}<button class="sbtn" data-act="apps"><svg><use href="#i-grid"/></svg>Застосунки</button>`;
+  if(kind==='upd') return `<span class="title">Q.Vadis 10.0</span><span class="grow"></span>${clock}`;
+  if(kind==='run') return `<span class="title">${S.mode==='paused'?'Пауза':'Тренування'}</span>${profChip()}<span class="chip">Ручний режим</span><span class="grow"></span>${link}${clock}<button class="sbtn" data-act="apps"><svg><use href="#i-grid"/></svg>Застосунки</button>`;
   if(kind==='countdown'||kind==='braking') return `<span class="title">${kind==='countdown'?'Старт':'Зупинка'}</span><span class="grow"></span>${link}${clock}`;
   if(kind==='summary') return `<span class="title">Підсумок</span><span class="grow"></span>${link}${clock}<button class="sbtn" data-act="apps"><svg><use href="#i-grid"/></svg>Застосунки</button>`;
-  return `<span class="title">Q.Vadis 10.0</span><span class="grow"></span>${link}${clock}<button class="sbtn" data-act="settings" aria-label="Налаштування"><svg><use href="#i-gear"/></svg></button>`;
+  const upd=S.upd&&S.mode==='idle'?`<button class="updchip" data-act="updopen"><svg><use href="#i-download"/></svg>Оновлення 1.3.0</button>`:'';
+  return `<span class="title">Q.Vadis 10.0</span>${profChip()}<span class="grow"></span>${upd}${link}${clock}<button class="sbtn" data-act="settings" aria-label="Налаштування"><svg><use href="#i-gear"/></svg></button>`;
 }
-function renderSbars(){ $$('[data-sbar]').forEach(el=>{const k=el.dataset.sbar;const key=k+S.link;if(el._k!==key){el.innerHTML=sbarHTML(k,el.dataset.title);el._k=key}}) }
+function renderSbars(){ $$('[data-sbar]').forEach(el=>{const k=el.dataset.sbar;const key=k+S.link+S.prof+S.mode+S.upd;if(el._k!==key){el.innerHTML=sbarHTML(k,el.dataset.title);el._k=key}}) }
 
 // ---------- Пресети ----------
 function buildPresets(){
   const sp=[4,5,6,8,10,12], inc=[0,3,6,9,12,15];
   $$('[data-presets=speed]').forEach(c=>c.innerHTML=sp.map(v=>`<button class="preset" data-act="psp" data-v="${v}" aria-pressed="false">${v}</button>`).join(''));
   $$('[data-presets=incline]').forEach(c=>c.innerHTML=inc.map(v=>`<button class="preset" data-act="pin" data-v="${v}" aria-pressed="false">${v}</button>`).join(''));
+  $$('[data-presets=speed4]').forEach(c=>c.innerHTML=[4,6,8,10].map(v=>`<button class="preset" data-act="psp" data-v="${v}" aria-pressed="false">${v}</button>`).join(''));
+  $$('[data-presets=incline4]').forEach(c=>c.innerHTML=[0,3,6,9].map(v=>`<button class="preset" data-act="pin" data-v="${v}" aria-pressed="false">${v}</button>`).join(''));
 }
 
 // ---------- Рендер ----------
@@ -765,6 +982,7 @@ function render(){
   setV('kcal',String(Math.round(S.kcal))); setV('elev',String(Math.round(S.elev))); setV('incl',String(S.incl));
   const mv=S.inclAct<S.incl-0.05?'↑':S.inclAct>S.incl+0.05?'↓':'';
   setV('inclsub', mv?`рама рухається ${mv} ${Math.round(S.inclAct)} %`:'рама на місці');
+  setV('inclmv', mv?`рама ${mv} ${Math.round(S.inclAct)} %`:'');
   const hasHr=S.hr>0;
   setV('hr',hasHr?String(Math.round(S.hr)):'—');
   const z=hasHr?zone(S.hr):0;
@@ -786,6 +1004,14 @@ function render(){
   if(S.summary){const s=S.summary;setV('s-time',fmtTime(s.t));setV('s-dist',fmtNum(s.dist/1000,2));setV('s-kcal',String(Math.round(s.kcal)));setV('s-avg',fmtNum(s.avg,1));setV('s-hr',s.hr?String(s.hr):'—');setV('s-elev',String(Math.round(s.elev)))}
   setV('keysum',S.keysum||'—');
   setV('retry','спроба '+S.retry);
+  setV('pauselbl',S.mode==='paused'?'Далі':'Пауза'); $('#pauseBtn').classList.toggle('resume',S.mode==='paused');
+  $('#a2body').classList.toggle('paused',S.mode==='paused');
+  setV('pname',PROFILES[S.prof].n);
+  const running=S.mode!=='idle'&&S.mode!=='summary'&&S.mode!=='key';
+  $('#updBtn').disabled=running; $('#updBtn').style.opacity=running?.4:1; $('#updBtn').textContent=running?'Після тренування':'Встановити';
+  $('#updNoteIdle').style.display=running?'none':'flex'; $('#updNoteRun').style.display=running?'flex':'none';
+  const uw=$('[data-v-w=upd]'); if(uw)uw.style.width=S.updPct+'%'; setV('updpct',Math.round(S.updPct)+' %');
+  $$('#profs .prof,#cdprof button').forEach(b=>{if(b.dataset.i!==undefined)b.setAttribute('aria-pressed',String(+b.dataset.i===S.prof))});
   const d=new Date();setV('clock',String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'));
   const h=d.getHours();setV('greet',h<5?'Доброї ночі':h<12?'Доброго ранку':h<18?'Добрий день':'Добрий вечір');
 }
@@ -809,7 +1035,7 @@ function drawChart(c){
 function drawCharts(){ $$('.screen.on canvas[data-chart]').forEach(drawChart) }
 
 // ---------- Імітація даних (~8 кадрів/с, як від доріжки) ----------
-const DT=0.12; let histAcc=0;
+const DT=0.12; let histAcc=0; let FREEZE=false;
 function tick(){
   if(S.mode==='countdown'){S.cdT+=DT;if(S.cdT>=1){S.cdT=0;S.cd--;const r=$('#cdRing');r.classList.remove('tick');void r.offsetWidth;r.classList.add('tick');
       if(S.cd<=0){S.mode='run';S.speed=0.3;S.target=0.3;if(S.quick){const q=S.quick;setTimeout(()=>{if(S.mode==='run'){S.target=q.sp;S.incl=q.inc}},1200)}go(runView())}}}
@@ -821,11 +1047,12 @@ function tick(){
   }
   if(S.mode==='braking'){S.speed=Math.max(0,Math.round((S.speed-0.1)*10)/10);S.target=S.speed;if(S.speed<=0)finishRun()}
   // пульс з ручок: через ~4 с після хвату, тримається ~10 с після відпускання
-  if(S.mode==='run'||S.mode==='braking'){
+  if(S.mode==='run'||S.mode==='braking'||S.mode==='paused'){
     if(S.hands){S.handT+=DT;if(S.handT>4){const goal=78+S.speed*8+S.inclAct*2.2;S.hr=S.hr?S.hr+(goal-S.hr)*0.02+(Math.random()-.5)*0.8:goal}}
     else{S.relT+=DT;if(S.relT>10)S.hr=0}
     if(S.hr){S.hrSum+=S.hr;S.hrN++;S.beatAcc+=DT;const per=60/S.hr;if(S.beatAcc>=per/2){S.beatAcc=0;S.beat=!S.beat}}
   } else if(S.mode!=='summary'){S.hr=0}
+  if(S.view==='updating'&&!FREEZE){S.updPct=Math.min(100,S.updPct+0.9);if(S.updPct>=100){S.upd=false;go('home')}}
   if(!S.link&&S.view==='nolink'){S._r=(S._r||0)+DT;if(S._r>4){S._r=0;S.retry++}}
   render();
 }
@@ -861,7 +1088,7 @@ window.addEventListener('resize',fit);
 
 // ---------- Старт ----------
 const tabs=$('#tabs');VIEWS.forEach(([id,l])=>{const b=document.createElement('button');b.textContent=l;b.dataset.view=id;b.setAttribute('aria-pressed','false');tabs.appendChild(b)});
-buildPresets();
+buildPresets(); buildProfiles(); syncTab();
 const parts=location.hash.slice(1).split('&');
 if(parts.includes('bare')||new URLSearchParams(location.search).has('bare'))document.body.classList.add('bare');
 if(parts.includes('mini'))$('#overlay').classList.add('mini');
@@ -869,6 +1096,10 @@ const conceptP=parts.find(p=>p.startsWith('c='));if(conceptP){S.concept=conceptP
 const startV=VIEWS.some(v=>v[0]===parts[0])?parts[0]:'home';
 tabGo(startV); fit();
 if(parts.includes('sheet'))act('sheet');
+if(parts.includes('paused'))act('pause');
+if(parts.includes('media')){S.tab='media';syncTab()}
+const pp=parts.find(x=>x.startsWith('panel='));if(pp)setPanel(pp.slice(6));
+const up=parts.find(x=>x.startsWith('upd='));if(up){S.updPct=+up.slice(4);FREEZE=true}
 if(parts.includes('drawer'))$('#drawer').classList.add('on');
 if(parts.includes('nohands')){S.hands=false;S.hr=0;S.relT=99;syncHands()}
 if(!parts.includes('freeze'))setInterval(tick,DT*1000);
