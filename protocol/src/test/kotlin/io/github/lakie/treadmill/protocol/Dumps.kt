@@ -27,14 +27,26 @@ object Dumps {
 
     fun file(name: String): File = File(dir, name).also { check(it.isFile) { "немає дампу $name" } }
 
-    fun stream(file: File, channel: Channel): ByteArray {
-        val out = java.io.ByteArrayOutputStream()
+    /** Шматок потоку; [gapBefore] — перед ним на лінії була пауза понад [Protocol.FRAME_GAP_MS]. */
+    class Chunk(val gapBefore: Boolean, val bytes: ByteArray)
+
+    /**
+     * Потік каналу шматками з ознакою паузи. У `*.log` час — момент першого байта рядка
+     * (як у frames.py); у `*.frames.txt` кожен кадр ×N — окремий шматок після паузи.
+     */
+    fun chunks(file: File, channel: Channel): List<Chunk> {
+        val out = ArrayList<Chunk>()
+        var lastT: Double? = null
         file.useLines(Charsets.UTF_8) { lines ->
             for (line in lines) {
                 if (file.name.endsWith(".log")) {
                     val m = logLine.find(line) ?: continue
                     if (m.groupValues[1] != channel.name) continue
-                    m.groupValues[3].trim().split(' ').filter { it.isNotEmpty() }.forEach { out.write(it.toInt(16)) }
+                    val t = m.groupValues[2].toDouble()
+                    val gap = lastT == null || t - lastT!! > Protocol.FRAME_GAP_MS / 1000.0
+                    lastT = t
+                    val bytes = m.groupValues[3].trim().split(' ').filter { it.isNotEmpty() }.map { it.toInt(16).toByte() }
+                    out += Chunk(gap, bytes.toByteArray())
                 } else {
                     if (channel != Channel.A) continue
                     val m = framesLine.find(line) ?: continue
@@ -42,13 +54,27 @@ object Dumps {
                     val body = m.groupValues[2].split("xor", "|").first()
                     val bytes = body.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.map {
                         val t = hexToken.find(it) ?: error("${file.name}: незрозумілий токен '$it' у рядку: $line")
-                        t.groupValues[1].toInt(16)
-                    }
-                    repeat(repeat) { bytes.forEach(out::write) }
+                        t.groupValues[1].toInt(16).toByte()
+                    }.toByteArray()
+                    repeat(repeat) { out += Chunk(true, bytes) }
                 }
             }
         }
-        return out.toByteArray()
+        return out
+    }
+
+    fun stream(file: File, channel: Channel): ByteArray =
+        chunks(file, channel).fold(java.io.ByteArrayOutputStream()) { acc, c -> acc.apply { write(c.bytes) } }.toByteArray()
+
+    /** Кадри стану з урахуванням пауз ([KeypadStatusParser.onGap]) — як читатиме сервіс. */
+    fun keypadFramesWithGaps(file: File): Pair<List<KeypadStatus>, KeypadStatusParser> {
+        val parser = KeypadStatusParser()
+        val out = ArrayList<KeypadStatus>()
+        for (c in chunks(file, Channel.A)) {
+            if (c.gapBefore) parser.onGap()
+            parser.feed(c.bytes, 0, c.bytes.size) { out += it }
+        }
+        return out to parser
     }
 
     fun keypadFrames(name: String): List<KeypadStatus> = KeypadStatusParser().feed(stream(file(name), Channel.A))

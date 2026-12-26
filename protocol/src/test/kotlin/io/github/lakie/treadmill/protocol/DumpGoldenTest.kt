@@ -23,6 +23,10 @@ class DumpGoldenTest {
             // На каналі A бувають помилки кадру UART, але переважна більшість байтів — у валідних кадрах.
             val coverage = frames.size * Protocol.STATUS_FRAME_LENGTH.toDouble() / bytes.size
             assertTrue(coverage >= 0.75, "${file.name}: у валідних кадрах лише ${"%.2f".format(coverage)} байтів (${parser.stats})")
+            // З паузами (як читатиме сервіс) — ті самі кадри, не менше 95 % від читання без пауз.
+            val (withGaps, _) = Dumps.keypadFramesWithGaps(file)
+            assertTrue(withGaps.size >= frames.size * 0.95, "${file.name}: з паузами ${withGaps.size} кадрів проти ${frames.size}")
+            assertTrue(withGaps.toSet().all { it in frames.toSet() }, "${file.name}: з паузами з'явились кадри, яких немає без пауз")
             for (s in frames) {
                 assertEquals(0, s.reservedB1, "${file.name}: b1 ≠ 0 у $s")
                 assertEquals(0, s.reservedB9, "${file.name}: b9 ≠ 0 у $s")

@@ -20,6 +20,12 @@ public object Protocol {
     /** `TREADMILL_STATUS2` — є в штатному застосунку, але не використовується. */
     public const val COMMAND_TYPE_STATUS2: Int = 0xAA
 
+    /**
+     * Пауза між байтами, яка вважається межею кадру. Байти всередині кадру йдуть з кроком
+     * ~5 мс, між кадрами клавіатура мовчить ~40 мс (кадр — кожні ~120 мс).
+     */
+    public const val FRAME_GAP_MS: Long = 20
+
     /** Період передачі кадрів команд штатним застосунком. */
     public const val COMMAND_PERIOD_MS: Long = 200
 

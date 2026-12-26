@@ -17,9 +17,8 @@ public class KeypadStatusParser {
     public fun feed(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset, onFrame: (KeypadStatus) -> Unit) {
         require(offset >= 0 && length >= 0 && offset + length <= bytes.size) { "некоректний діапазон" }
         for (i in offset until offset + length) {
-            val frame = sync.push(bytes[i]) ?: continue
             // Кадр уже перевірено синхронізатором — parse не поверне null.
-            onFrame(requireNotNull(KeypadStatus.parse(frame)))
+            sync.push(bytes[i]) { onFrame(requireNotNull(KeypadStatus.parse(it))) }
         }
     }
 
@@ -29,6 +28,14 @@ public class KeypadStatusParser {
         return out
     }
 
+    /**
+     * Викликати, коли між байтами на лінії минуло понад [Protocol.FRAME_GAP_MS]: це межа
+     * кадру, тож частково зібраний кадр відкидається. Без цього парсер теж пересинхронізується,
+     * але потік однакових кадрів з `A5` у даних може тримати його в хибній фазі.
+     */
+    public fun onGap(): Unit = sync.onGap()
+
+    /** Скинути стан, наприклад після перевідкриття порту. */
     public fun reset(): Unit = sync.reset()
 
     public val stats: ParserStats
@@ -42,11 +49,13 @@ public class CommandFrameParser {
     public fun feed(bytes: ByteArray): List<CommandFrame> {
         val out = ArrayList<CommandFrame>()
         for (b in bytes) {
-            val frame = sync.push(b) ?: continue
-            out += requireNotNull(CommandFrame.decode(frame))
+            sync.push(b) { out += requireNotNull(CommandFrame.decode(it)) }
         }
         return out
     }
+
+    /** Див. [KeypadStatusParser.onGap]. */
+    public fun onGap(): Unit = sync.onGap()
 
     public val stats: ParserStats
         get() = ParserStats(sync.framesAccepted, sync.candidatesRejected, sync.bytesDiscarded)

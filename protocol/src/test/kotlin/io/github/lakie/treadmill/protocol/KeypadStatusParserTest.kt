@@ -50,7 +50,7 @@ class KeypadStatusParserTest {
 
     @Test
     fun `idle stream does not lock onto the phase that starts at the A5 checksum`() {
-        // Хибна фаза: A5(CHK) A5(заголовок) 00×14 — XOR = 0 збігається з останнім байтом.
+        // Хибна фаза: A5(CHK) A5(заголовок) 00×14 — XOR = 0 збігається з останнім байтом; відсікає b1 == 0.
         val stream = idle.copyOfRange(15, 16) + idle + idle + idle
         val parser = KeypadStatusParser()
         val frames = parser.feed(stream)
@@ -61,31 +61,79 @@ class KeypadStatusParserTest {
     @Test
     fun `resynchronises after garbage, truncated and corrupted frames`() {
         val corrupted = running.copyOf().also { it[7] = 0x11 }
-        val stream = hex("00 A5 A5 13") + running.copyOf(9) + idle + corrupted + running + hex("A5 00") + running + idle
+        val stream = hex("00 A5 A5 13") + running.copyOf(9) + corrupted + idle + running + idle
         val parser = KeypadStatusParser()
         val frames = parser.feed(stream)
-        assertEquals(listOf(idle, running, running, idle).map { KeypadStatus.parse(it) }, frames)
+        assertEquals(listOf(idle, running, idle).map { KeypadStatus.parse(it) }, frames)
         assertTrue(parser.stats.candidatesRejected > 0)
         assertTrue(parser.stats.bytesDiscarded > 0)
     }
 
     @Test
-    fun `first frame after loss of sync waits for the next header, then frames flow without delay`() {
+    fun `after loss of sync two frames in the same phase are required, then frames flow one by one`() {
         val parser = KeypadStatusParser()
         assertEquals(emptyList(), parser.feed(running))
-        assertEquals(listOf(running, idle).map { KeypadStatus.parse(it) }, parser.feed(idle + hex("A5")))
+        assertEquals(listOf(running, idle).map { KeypadStatus.parse(it) }, parser.feed(idle))
+        assertEquals(listOf(KeypadStatus.parse(running)), parser.feed(running))
         parser.reset()
-        assertEquals(emptyList(), parser.feed(running.copyOfRange(1, 16) + running))
+        assertEquals(emptyList(), parser.feed(running))
     }
 
     @Test
-    fun `A5 inside data (16_5 km per h) is parsed`() {
-        val f = hex("A5 00 00 A5 00 00 00 A5 00 00 00 00 00 00 00 00")
+    fun `format invariants reject frames with a valid checksum`() {
+        fun withChecksum(f: ByteArray) = f.also { it[15] = Protocol.xor(it, 0, 15).toByte() }
+        val ok = running.copyOf()
+        assertTrue(KeypadStatus.isValidFrame(ok))
+        assertNull(KeypadStatus.parse(withChecksum(ok.copyOf().also { it[1] = 1 })), "b1 != 0")
+        assertNull(KeypadStatus.parse(withChecksum(ok.copyOf().also { it[9] = 1 })), "b9 != 0")
+        assertNull(KeypadStatus.parse(withChecksum(ok.copyOf().also { it[12] = 60 })), "секунди > 59")
+        assertNull(KeypadStatus.parse(withChecksum(ok.copyOf().also { it[14] = 100 })), "b14 > 99")
+        assertNull(KeypadStatus.parse(withChecksum(ok.copyOf().also { it[5] = 0x42 })), "невідомий код події")
+    }
+
+    /** Кадр, у якого `A5` у b3 (16.5 км/год), b7 (165 ккал), b8 (пульс 165) і b13 (16.5 км). */
+    private fun frameWithA5InData(): ByteArray {
+        val f = hex("A5 00 00 A5 05 00 00 A5 A5 00 07 0C 22 A5 32 00")
         f[15] = Protocol.xor(f, 0, 15).toByte()
-        val frames = KeypadStatusParser().feed(idle + f + idle)
-        assertEquals(3, frames.size)
-        assertEquals(165, frames[1].speedTenthsKmh)
-        assertEquals(165, frames[1].caloriesKcal)
+        return f
+    }
+
+    @Test
+    fun `identical frames with A5 in data - only the true phase for every start offset`() {
+        val f = frameWithA5InData()
+        val expected = requireNotNull(KeypadStatus.parse(f))
+        for (shift in 0 until Protocol.STATUS_FRAME_LENGTH) {
+            val stream = f.copyOfRange(shift, f.size) + (1..50).fold(ByteArray(0)) { acc, _ -> acc + f }
+            val frames = KeypadStatusParser().feed(stream)
+            assertTrue(frames.size >= 49, "зсув $shift: лише ${frames.size} кадрів")
+            frames.forEach { assertEquals(expected, it, "зсув $shift: хибна фаза") }
+        }
+    }
+
+    @Test
+    fun `gap at the frame boundary pulls the parser out of a phase the invariants cannot reject`() {
+        // 16.5 км/год, нахил 0, секунди 0, без пульсу: зсув від b3 проходить і XOR, і всі
+        // інваріанти, а в потоці однакових кадрів — і вимогу двох кадрів поспіль.
+        val f = hex("A5 00 00 A5 00 00 00 10 00 00 00 0A 00 01 02 00")
+        f[15] = Protocol.xor(f, 0, 15).toByte()
+        val falsePhase = f.copyOfRange(3, 16) + f.copyOfRange(0, 3)
+        assertTrue(KeypadStatus.isValidFrame(falsePhase), "передумова тесту: хибна фаза валідна")
+        val expected = requireNotNull(KeypadStatus.parse(f))
+
+        // Без пауз парсер може захопити хибну фазу...
+        val noGaps = KeypadStatusParser().feed(f.copyOfRange(3, 16) + (1..20).fold(ByteArray(0)) { acc, _ -> acc + f })
+        assertTrue(noGaps.any { it != expected }, "очікувався захоплений хибний зсув без пауз")
+
+        // ...а пауза між кадрами (як на справжньому лінку) його виправляє.
+        val parser = KeypadStatusParser()
+        val frames = ArrayList<KeypadStatus>()
+        parser.feed(f, 3, 13) { frames += it }
+        repeat(20) {
+            parser.onGap()
+            parser.feed(f, 0, f.size) { frames += it }
+        }
+        assertEquals(20, frames.size)
+        frames.forEach { assertEquals(expected, it) }
     }
 
     @Test

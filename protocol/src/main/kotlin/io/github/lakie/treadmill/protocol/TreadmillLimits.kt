@@ -45,9 +45,20 @@ public data class TreadmillLimits(
 
 /** Фабрика кадрів команд з обрізанням значень за [TreadmillLimits]. */
 public object Commands {
-    /** Порожній кадр (`CMD = 0`) — тримає лінк, клавіатура на нього не реагує. */
-    public fun idle(speedTenthsKmh: Int = 0, inclinePercent: Int = 0): CommandFrame =
-        CommandFrame(speedTenthsKmh, inclinePercent, CommandCode.NONE)
+    /**
+     * Порожній кадр (`CMD = 0`) — тримає лінк, клавіатура на нього не реагує. Штатний
+     * застосунок у ньому повторює поточну задану швидкість і нахил; 0 — «не задано».
+     * Ненульові значення обрізаються за [limits], як і в командах.
+     */
+    public fun idle(
+        speedTenthsKmh: Int = 0,
+        inclinePercent: Int = 0,
+        limits: TreadmillLimits = TreadmillLimits.DEFAULT,
+    ): CommandFrame = CommandFrame(
+        if (speedTenthsKmh <= 0) 0 else limits.clampSpeed(speedTenthsKmh),
+        if (inclinePercent <= 0) 0 else limits.clampIncline(inclinePercent),
+        CommandCode.NONE,
+    )
 
     public fun stop(): CommandFrame = CommandFrame(0, 0, CommandCode.STOP)
 

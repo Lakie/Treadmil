@@ -56,6 +56,9 @@ class CommandFrameTest {
         assertEquals(0, Commands.setIncline(40, -3, limits).inclinePercent)
         assertEquals(220, Commands.setSpeed(5000, 0).speedTenthsKmh)
         assertEquals(15, Commands.setIncline(40, 99).inclinePercent)
+        assertEquals(Commands.idle(220, 15), Commands.idle(5000, 99))
+        assertEquals(Commands.idle(), Commands.idle(-5, -1))
+        assertEquals(10, Commands.idle(3).speedTenthsKmh)
     }
 
     @Test
@@ -71,8 +74,9 @@ class CommandFrameTest {
     fun `command parser resyncs on a stream with garbage`() {
         val idle = Commands.idle().encode()
         val start = Commands.start(10).encode()
-        val stream = hex("07 A5 A8 00") + idle + start.copyOf(5) + start + idle
+        // Без синхронізації потрібні два кадри поспіль: idle перед обрізаним start губиться.
+        val stream = hex("07 A5 A8 00") + idle + start.copyOf(5) + start + idle + idle
         val frames = CommandFrameParser().feed(stream)
-        assertEquals(listOf(Commands.idle(), Commands.start(10), Commands.idle()), frames)
+        assertEquals(listOf(Commands.start(10), Commands.idle(), Commands.idle()), frames)
     }
 }
