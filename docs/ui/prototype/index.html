@@ -65,7 +65,7 @@ body.bare #stage{padding:0;display:block}
 .btn.primary{background:var(--primary);color:var(--primary-text)}
 .btn.danger{background:var(--danger);color:#fff}
 .btn.ghost{background:transparent;border:2px solid var(--line)}
-.btn svg{width:44px;height:44px}
+.btn svg{width:44px;height:44px;flex:none}
 
 /* ===== Лаунчер ===== */
 #home .body{display:grid;grid-template-columns:1fr 680px;gap:var(--sp-3)}
@@ -197,10 +197,11 @@ canvas.chart{width:100%;height:100%;display:block}
 .cgrp{background:var(--surface);border-radius:var(--r-m);padding:16px;display:flex;align-items:center;gap:12px}
 .cstep{width:88px;height:88px;border-radius:var(--r-s);background:var(--surface-2);display:flex;align-items:center;justify-content:center;flex:none}
 .cstep svg{width:48px;height:48px}
-.cval{width:130px;text-align:center;flex:none;display:flex;flex-direction:column;gap:4px}
+.cval{width:110px;text-align:center;flex:none;display:flex;flex-direction:column;gap:4px}
 .cval .num{font-size:60px}
 .cval > span:last-child{font-size:20px;color:var(--text-2)}
-.cpre{display:grid;grid-template-columns:repeat(4,76px);gap:8px;margin-left:auto}
+.cpre{display:grid;grid-auto-flow:column;grid-auto-columns:64px;gap:8px;margin-left:auto}
+.cpre .preset.zero{background:transparent;border:2px dashed var(--line);font-size:30px}
 .cpre .preset{height:88px;font-size:34px;background:var(--surface-2)}
 .bigact{border-radius:var(--r-m);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:30px;font-weight:700}
 .bigact svg{width:44px;height:44px}
@@ -240,6 +241,8 @@ canvas.chart{width:100%;height:100%;display:block}
 .appcd .num{font-size:260px;color:rgba(56,211,242,.92)}
 .appcd small{font-size:22px;color:#E6EDF3;text-align:center;max-width:300px}
 .counting .appcd{display:flex}
+.vpaused{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.6);padding:16px 28px;border-radius:16px;font-size:26px;color:#eee;display:none}
+.vp .vpaused{display:block}
 .appbrake{position:absolute;left:50%;top:96px;transform:translateX(-50%);background:rgba(11,15,20,.88);border-radius:999px;padding:16px 32px;font-size:28px;display:none;white-space:nowrap}
 .appbrake .num{color:var(--speed);font-size:36px}
 .braking .appbrake{display:block}
@@ -514,7 +517,8 @@ canvas.chart{width:100%;height:100%;display:block}
         <div class="fakeapp">
           <div class="fa-top"><b data-v="appname">YouTube</b><span>Чужий застосунок у центральному вікні консолі</span></div>
           <div class="fa-video"></div>
-          <div class="fa-bar"><span>12:04</span><div class="track"><i></i></div><span>31:40</span><span>⏸</span><span>⚙</span></div>
+          <div class="fa-bar"><span>12:04</span><div class="track"><i></i></div><span>31:40</span><span data-v="vstate">⏸</span><span>⚙</span></div>
+          <div class="vpaused">Відео на паузі — торкніться ▶ у застосунку</div>
         </div>
         <div class="appcd" aria-live="assertive"><span class="num" data-v="cd">3</span><small>Полотно рушить повільно — 0,3 км/год</small></div>
         <div class="appbrake"><b>Зупиняємось…</b> <span class="num" data-v="speed">4,1</span> км/год · тримайтеся за поручні</div>
@@ -696,7 +700,8 @@ canvas.chart{width:100%;height:100%;display:block}
         <div class="hint" style="margin-top:16px">Пульс рахується лише тоді, коли руки на сенсорних ручках.</div>
       </div>
       <button class="btn primary" data-act="reset" style="height:120px">Готово</button>
-      <button class="btn" data-act="backapp" id="backAppBtn" style="height:110px;display:none"><svg><use href="#i-media"/></svg>Повернутися до <span data-v="appname">YouTube</span></button>
+      <button class="btn" data-act="backapp" id="backAppBtn" style="height:110px;display:none"><svg><use href="#i-media"/></svg><span style="white-space:nowrap">Повернутися до <span data-v="appname">YouTube</span></span></button>
+      <div class="hint" id="vpHint" style="display:none;line-height:1.4"><span data-v="appname">YouTube</span> поставлено на паузу на час підсумку.</div>
       <button class="btn" data-act="start" style="height:110px"><svg><use href="#i-play"/></svg>Нове тренування</button>
       <div class="hint" style="line-height:1.4">Друге натискання ■ на панелі теж закриває підсумок.</div>
     </div>
@@ -877,7 +882,7 @@ function seedSummary(){
 function clampSp(v){return Math.max(1,Math.min(22,Math.round(v*10)/10))}
 function act(a,el){
   switch(a){
-    case 'start': if(!S.link)return; if(S.mode==='run'||S.mode==='countdown')return; startCountdown(null); break;
+    case 'start': S.vp=false; if(!S.link)return; if(S.mode==='run'||S.mode==='countdown')return; startCountdown(null); break;
     case 'quick': startCountdown({sp:+el.dataset.speed,inc:+el.dataset.incline}); break;
     case 'stop': pressStop(); break;
     case 'sp+': if(S.mode==='run')S.target=clampSp(S.target+0.1); break;
@@ -899,7 +904,7 @@ function act(a,el){
     case 'settings': go('settings'); break;
     case 'updopen': go('settings'); setPanel('upd'); break;
     case 'home': go((S.mode==='run'||S.mode==='paused')&&S.view!=='home'?runView():'home'); break;
-    case 'openapp': S.app=el.dataset.app; S.tab='app'; S.concept='A2'; syncConcept(); go('wA2'); syncTab(); break;
+    case 'openapp': S.vp=false; S.app=el.dataset.app; S.tab='app'; S.concept='A2'; syncConcept(); go('wA2'); syncTab(); break;
     case 'backapp': S.mode='idle';S.speed=0;S.target=0;S.incl=0;S.inclAct=0;S.t=0;S.dist=0;S.kcal=0;S.elev=0;S.hr=0; S.tab='app'; go('wA2'); syncTab(); break;
     case 'pause': if(S.mode==='idle'){act('start');return} if(S.mode==='run'){S.resume=S.target;S.mode='paused';S.speed=0}else if(S.mode==='paused'){S.mode='run';S.target=S.resume||0.3} break;
     case 'tab': S.tab=el.dataset.tab; if(S.view!=='wA2')go('wA2'); syncTab(); break;
@@ -928,7 +933,7 @@ function pressStop(){
 }
 function finishRun(){S.mode='summary';
   S.summary={t:S.t,dist:S.dist,kcal:S.kcal,avg:S.t?S.dist/S.t*3.6:0,hr:S.hrN?Math.round(S.hrSum/S.hrN):0,elev:S.elev};
-  $('#backAppBtn').style.display=S.tab==='app'?'flex':'none';
+  $('#backAppBtn').style.display=S.tab==='app'?'flex':'none'; S.vp=S.tab==='app'; $('#vpHint').style.display=S.vp?'block':'none';
   go('summary')}
 function resetAll(){if(S.mode!=='key')S.mode='idle';S.speed=0;S.target=0;S.incl=0;S.inclAct=0;S.t=0;S.dist=0;S.kcal=0;S.mode='idle';go('home')}
 
@@ -992,11 +997,11 @@ function renderSbars(){ $$('[data-sbar]').forEach(el=>{const k=el.dataset.sbar;c
 
 // ---------- Пресети ----------
 function buildPresets(){
-  const sp=[4,5,6,8,10,12], inc=[0,3,6,9,12,15];
+  const sp=[4,5,6,8,10], inc=[0,3,6,9];
   $$('[data-presets=speed]').forEach(c=>c.innerHTML=sp.map(v=>`<button class="preset" data-act="psp" data-v="${v}" aria-pressed="false">${v}</button>`).join(''));
   $$('[data-presets=incline]').forEach(c=>c.innerHTML=inc.map(v=>`<button class="preset" data-act="pin" data-v="${v}" aria-pressed="false">${v}</button>`).join(''));
-  $$('[data-presets=speed4]').forEach(c=>c.innerHTML=[4,6,8,10].map(v=>`<button class="preset" data-act="psp" data-v="${v}" aria-pressed="false">${v}</button>`).join(''));
-  $$('[data-presets=incline4]').forEach(c=>c.innerHTML=[0,3,6,9].map(v=>`<button class="preset" data-act="pin" data-v="${v}" aria-pressed="false">${v}</button>`).join(''));
+  $$('[data-presets=speed4]').forEach(c=>c.innerHTML=[4,5,6,8,10].map(v=>`<button class="preset" data-act="psp" data-v="${v}" aria-pressed="false">${v}</button>`).join(''));
+  $$('[data-presets=incline4]').forEach(c=>c.innerHTML=`<button class="preset zero" data-act="pin" data-v="0" aria-pressed="false" aria-label="Нахил у нуль">0</button>`+[3,6,9].map(v=>`<button class="preset" data-act="pin" data-v="${v}" aria-pressed="false">${v}</button>`).join(''));
 }
 
 // ---------- Рендер ----------
@@ -1035,7 +1040,7 @@ function render(){
   setV('pauselbl',S.mode==='paused'?'Далі':S.mode==='idle'?'Старт':'Пауза'); $('#pauseBtn').classList.toggle('resume',S.mode==='paused'||S.mode==='idle');
   $('#pauseIco').setAttribute('href',S.mode==='idle'||S.mode==='paused'?'#i-play':'#i-pause');
   $('#a2body').classList.toggle('counting',S.mode==='countdown'); $('#a2body').classList.toggle('braking',S.mode==='braking');
-  setV('appname',S.app);
+  setV('appname',S.app); setV('vstate',S.vp?'▶':'⏸'); $('.fakeapp').classList.toggle('vp',!!S.vp);
   $('#a2body').classList.toggle('paused',S.mode==='paused');
   setV('pname',PROFILES[S.prof].n);
   const running=S.mode!=='idle'&&S.mode!=='summary'&&S.mode!=='key';
@@ -1130,6 +1135,7 @@ if(parts.includes('sheet'))act('sheet');
 if(parts.includes('paused'))act('pause');
 if(parts.includes('appidle')){S.mode='idle';S.speed=0;S.target=0;S.t=0;S.dist=0;S.kcal=0;S.hr=0;S.incl=0;render()}
 if(parts.includes('appcd')){S.mode='idle';act('start')}
+if(parts.includes('appstop')){S.tab='app';finishRun()}
 if(parts.includes('appbrake')){S.speed=5.2;S.target=5.2;S.mode='braking';S.brakeFrom=8}
 if(parts.includes('media')){S.tab='media';syncTab()}
 const pp=parts.find(x=>x.startsWith('panel='));if(pp)setPanel(pp.slice(6));
