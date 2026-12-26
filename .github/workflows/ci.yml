@@ -55,6 +55,23 @@ jobs:
         if: steps.sdk.outputs.install == 'true'
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
+      # Версії — з gradle.properties (treadmill.ndkVersion / treadmill.cmakeVersion).
+      - name: Install NDK and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          ndk=$(sed -n 's/^treadmill\.ndkVersion=//p' gradle.properties)
+          cmake=$(sed -n 's/^treadmill\.cmakeVersion=//p' gradle.properties)
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -d "$sdk/ndk/$ndk" ] && [ -d "$sdk/cmake/$cmake" ]; then
+            echo "NDK $ndk і CMake $cmake уже встановлені."
+            exit 0
+          fi
+          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$sdkmanager" ] || sdkmanager=$(command -v sdkmanager)
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" --install "ndk;$ndk" "cmake;$cmake" > /dev/null
+
       # Також перевіряє контрольну суму gradle-wrapper.jar.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
@@ -64,7 +81,7 @@ jobs:
           TREADMILL_GIT_SHA: ${{ github.sha }}
           TREADMILL_BUILD_NUMBER: ci-${{ github.run_number }}
           TREADMILL_OTA_CHANNEL: ci
-        run: ./gradlew --no-daemon --stacktrace :protocol:test :link:test :emulator:test :app:assembleDebug :app:lintDebug
+        run: ./gradlew --no-daemon --stacktrace :protocol:test :link:test :emulator:test :serial:assembleDebug :serial:lintDebug :app:assembleDebug :app:lintDebug
 
       # Перевірка шляху підпису релізу без справжніх секретів: одноразовий ключ, який
       # живе лише в $RUNNER_TEMP цього job. Такий APK нікуди не публікується.
@@ -95,6 +112,10 @@ jobs:
           name: reports
           path: |
             protocol/build/reports/
+            link/build/reports/
+            emulator/build/reports/
+            serial/build/reports/
+            serial/build/intermediates/cxx/
             app/build/reports/
           retention-days: 7
 
