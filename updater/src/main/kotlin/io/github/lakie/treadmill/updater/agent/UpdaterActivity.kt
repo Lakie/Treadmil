@@ -119,7 +119,11 @@ class UpdaterActivity : Activity() {
         AlertDialog.Builder(this)
             .setMessage("Полотно доріжки стоїть і на ньому нікого немає?")
             .setPositiveButton("Так, встановити") { _, _ ->
-                if (gateFresh()) UpdateService.start(this, UpdateService.ACTION_CHECK_CONFIRMED)
+                if (gateFresh()) {
+                    Agent.installProgress = Agent.PROGRESS_CHECKING
+                    UpdateService.start(this, UpdateService.ACTION_CHECK_CONFIRMED)
+                    refresh()
+                }
             }
             .setNegativeButton("Ні", null)
             .show()
@@ -145,12 +149,14 @@ class UpdaterActivity : Activity() {
                 needsProbe = false
             }
         }
-        installButton.isEnabled = gateFresh()
+        val progress = Agent.installProgress
+        installButton.isEnabled = gateFresh() && progress == null
         val store = Agent.store(this)
         val app = AndroidPackages(this).versionCode(BuildConfig.APP_PACKAGE)
         val channel = store.channel
         val key = if (BuildConfig.OTA_MANIFEST_PUBKEY.isBlank()) "OTA ВИМКНЕНО (немає ключа маніфесту)" else "ключ маніфесту задано"
         status.text = buildString {
+            progress?.let { appendLine("⏳ $it") }
             appendLine("Агент ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.GIT_SHA.take(SHORT_SHA)} · $key")
             appendLine("Консоль ${BuildConfig.APP_PACKAGE}: ${app ?: "не встановлена"}")
             appendLine(
@@ -164,11 +170,12 @@ class UpdaterActivity : Activity() {
             if (store.badVersions.isNotEmpty()) append("\nПогані версії: ${store.badVersions.sorted().joinToString()}")
             if (channel is OtaChannel.Dev) append("\nТег: ${channel.tag}")
         }
-        logView.text = Agent.log(this).tail(LOG_LINES)
+        // Найновіші записи зверху: журнал відкривається на останньому, а не на найстарішому.
+        logView.text = Agent.log(this).tail(LOG_LINES).lines().asReversed().joinToString("\n")
     }
 
     private companion object {
-        const val REFRESH_MS = 2_000L
+        const val REFRESH_MS = 1_000L
         const val GATE_FRESH_MS = 5_000L
         const val LOG_LINES = 200
         const val SHORT_SHA = 7

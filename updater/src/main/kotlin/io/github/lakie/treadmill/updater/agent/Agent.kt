@@ -17,6 +17,16 @@ import java.io.File
 
 /** Складання агента з адаптерів Android і розклад перевірок. */
 object Agent {
+    /**
+     * Що зараз робить «Встановити» — для екрана агента й вікна перед системним діалогом.
+     * `null` — нічого не відбувається. Лише в процесі агента.
+     */
+    @Volatile
+    var installProgress: String? = null
+
+    const val PROGRESS_CHECKING = "Перевіряємо доріжку…"
+    const val PROGRESS_PREPARING = "Готуємо встановлення…"
+
     const val ACTION_APP_STARTED = "io.github.lakie.treadmill.action.APP_STARTED"
     const val ACTION_APP_HEALTHY = "io.github.lakie.treadmill.action.APP_HEALTHY"
     const val EXTRA_VERSION_CODE = "versionCode"

@@ -25,8 +25,14 @@ class UpdateService : IntentService("treadmill-updater") {
             // Кнопка «Встановити (доріжка стоїть)»: людина підтвердила; лише тут дозволено
             // системний діалог, якщо su недоступний.
             ACTION_CHECK_CONFIRMED -> {
-                rescheduleIfWaiting(engine.evaluateHealth())
-                engine.check(userConfirmed = true, allowInteractive = true)
+                Agent.installProgress = Agent.PROGRESS_CHECKING
+                try {
+                    rescheduleIfWaiting(engine.evaluateHealth())
+                    engine.check(userConfirmed = true, allowInteractive = true)
+                } finally {
+                    // Діалог не відкрився (доріжка не в спокої, немає збірки) — прогрес знімаємо.
+                    if (Agent.installProgress == Agent.PROGRESS_CHECKING) Agent.installProgress = null
+                }
             }
             ACTION_HEALTH -> rescheduleIfWaiting(engine.evaluateHealth())
             ACTION_APP_STARTED -> engine.onAppStartedWithoutHealth()

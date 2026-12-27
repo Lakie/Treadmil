@@ -120,6 +120,7 @@ class SystemInstaller(private val context: Context) : Installer {
         // кожен каталог від files/ до файла потребує права проходу (x) для всіх, а сам файл —
         // читання. Без цього інсталятор бачить Permission denied і показує «Parse error»
         // (R804, 27.12.2026: files/ota мав 0700). Вміст каталогів не перелічується (без r).
+        Agent.installProgress = Agent.PROGRESS_PREPARING
         apk.setReadable(true, false)
         val files = context.filesDir.canonicalFile
         val stop = files.parentFile

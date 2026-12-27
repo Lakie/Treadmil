@@ -4,6 +4,10 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.graphics.Color
+import android.view.Gravity
+import android.widget.FrameLayout
+import android.widget.TextView
 import io.github.lakie.treadmill.updater.TreadmillGate
 import java.io.File
 
@@ -22,6 +26,7 @@ class InstallPromptActivity : Activity() {
         super.onCreate(savedInstanceState)
         prompted = savedInstanceState?.getBoolean(KEY_PROMPTED) ?: false
         if (prompted) return
+        showProgress()
         val apk = intent.getStringExtra(EXTRA_APK)?.let(::File)?.takeIf { it.isFile }
         if (apk == null) {
             done(false, "немає файлу")
@@ -42,6 +47,7 @@ class InstallPromptActivity : Activity() {
                         .putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, packageName)
                     try {
                         startActivityForResult(i, REQUEST_INSTALL)
+                        Agent.installProgress = null
                         watchWhileDialog()
                     } catch (e: RuntimeException) {
                         done(false, "діалог не відкрився: ${e.message}")
@@ -100,9 +106,25 @@ class InstallPromptActivity : Activity() {
 
     @Volatile private var resolved = false
 
+    /** Поки йде гейт перед діалогом (кілька секунд) — людина бачить, що відбувається. */
+    private fun showProgress() {
+        val pad = (32 * resources.displayMetrics.density).toInt()
+        val text = TextView(this).apply {
+            text = Agent.PROGRESS_PREPARING
+            textSize = 24f
+            setTextColor(Color.WHITE)
+            setPadding(pad, pad, pad, pad)
+            setBackgroundColor(0xE0141A22.toInt())
+        }
+        setContentView(FrameLayout(this).apply {
+            addView(text, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        })
+    }
+
     private fun done(installed: Boolean, detail: String) {
         if (resolved) return
         resolved = true
+        Agent.installProgress = null
         Agent.engine(this).onInteractiveResult(installed, detail)
         finish()
     }
