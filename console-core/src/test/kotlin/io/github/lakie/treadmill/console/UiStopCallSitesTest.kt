@@ -11,7 +11,8 @@ import kotlin.test.assertTrue
  * Перша лінія — компіляція: `ConsoleRuntime.stop` вимагає `HumanTap`, а той має приватний
  * конструктор і з'являється лише в обробнику натискання (`View.onHumanTap`). Цей тест — друга:
  * 1. будь-який виклик чи посилання `stop(` / `::stop` в усьому `app/` має стояти на рядку з
- *    маркером `// STOP-ALLOWED:`, і кількість таких рядків по файлах зафіксована;
+ *    маркером `// STOP-ALLOWED:`, **рівно одне входження на рядок** (другий `stop(` у вже
+ *    позначеному рядку інакше пройшов би непоміченим), і кількість входжень по файлах зафіксована;
  * 2. тіла всіх `override fun on…` в `app/` (колбеки життєвого циклу, сервісів, слухачів) не
  *    містять `stop(` / `::stop` взагалі, навіть з маркером.
  */
@@ -20,6 +21,7 @@ class UiStopCallSitesTest {
     // Зокрема назва в зворотних лапках: s.`stop`(t), ::`stop` (BUG-19).
     private val use = Regex("""\b`?stop`?\s*\(|::\s*`?stop\b""")
     private val marker = "// STOP-ALLOWED:"
+    private val declaration = Regex("""\bfun\s+`?stop`?\s*\(""")
 
     private val allowed = mapOf(
         "console/ConsoleRuntime.kt" to 1, // stop(tap: HumanTap) → ITreadmill.stop
@@ -43,8 +45,17 @@ class UiStopCallSitesTest {
         val marked = HashMap<String, Int>()
         for ((file, lines) in sources()) {
             lines.forEachIndexed { i, line ->
-                if (isComment(line) || !use.containsMatchIn(line.substringBefore("//"))) return@forEachIndexed
-                if (line.contains(marker)) marked.merge(file, 1, Int::plus) else unmarked += "$file:${i + 1}: ${line.trim()}"
+                if (isComment(line)) return@forEachIndexed
+                // Кожне входження, не рядок; рядок коментаря після коду теж рахуємо, якщо там є код.
+                // Оголошення `fun stop(` — не виклик: на рядку з ним рахуємо лише виклики.
+                val n = use.findAll(line.substringBefore("//").replace(declaration, "")).count()
+                if (n == 0) return@forEachIndexed
+                if (!line.contains(marker)) {
+                    unmarked += "$file:${i + 1}: ${line.trim()}"
+                    return@forEachIndexed
+                }
+                if (n != 1) unmarked += "$file:${i + 1}: $n входження stop в одному рядку STOP-ALLOWED"
+                marked.merge(file, n, Int::plus)
             }
         }
         assertEquals(emptyList(), unmarked, "stop без маркера")

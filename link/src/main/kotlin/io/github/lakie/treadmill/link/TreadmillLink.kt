@@ -185,8 +185,8 @@ public class TreadmillLink(
         if (motion() != Motion.MOVING) return@command CommandResult.REJECTED_NOT_MOVING
         val decision = arbiter.authorize(source, Arbiter.Action.CONTROL)
         if (decision != CommandResult.ACCEPTED) return@command decision
-        val speed = limits.clampSpeed(speedTenthsKmh)
-        if (cutByLimit(speedTenthsKmh, speed, lastStatus?.speedTenthsKmh)) return@command CommandResult.REJECTED_PROFILE_LIMIT
+        val speed = limitedTarget(speedTenthsKmh, limits.clampSpeed(speedTenthsKmh), lastStatus?.speedTenthsKmh)
+            ?: return@command CommandResult.REJECTED_PROFILE_LIMIT
         acceptControl(source)
         pendingSpeed = Pending(speed, source)
         if (inflight?.code == CommandCode.SET_SPEED) inflight = null
@@ -199,8 +199,8 @@ public class TreadmillLink(
         if (motion() != Motion.MOVING) return@command CommandResult.REJECTED_NOT_MOVING
         val decision = arbiter.authorize(source, Arbiter.Action.CONTROL)
         if (decision != CommandResult.ACCEPTED) return@command decision
-        val incline = limits.clampIncline(inclinePercent)
-        if (cutByLimit(inclinePercent, incline, lastStatus?.inclinePercent)) return@command CommandResult.REJECTED_PROFILE_LIMIT
+        val incline = limitedTarget(inclinePercent, limits.clampIncline(inclinePercent), lastStatus?.inclinePercent)
+            ?: return@command CommandResult.REJECTED_PROFILE_LIMIT
         acceptControl(source)
         pendingIncline = Pending(incline, source)
         if (inflight?.code == CommandCode.SET_INCLINE) inflight = null
@@ -302,14 +302,23 @@ public class TreadmillLink(
     }
 
     /**
-     * Ліміт профілю обрізав запит ([clamped] < [requested]) і обрізане значення не вище за поточне
-     * фізичне ([current]) — команди не шлемо (R804: ліміт нахилу 0, пресет «3» при фізичних 6 %
-     * опускав доріжку в 0). Ліміт не знижує те, що людина виставила кнопками доріжки, і дотик
-     * «вгору» не стає зниженням. Обрізане значення вище за поточне — ставимо його (до ліміту).
-     * Запит у межах ліміту, зокрема явне зниження, — як є.
+     * Що слати з урахуванням ліміту профілю ([clamped] — запит, обрізаний лімітом); `null` — нічого
+     * не шлемо, `REJECTED_PROFILE_LIMIT`. R804: ліміт нахилу 0, фізичні 6 %, пресет «3» опускав
+     * доріжку в 0 — дотик давав не те значення і не в той бік.
+     * - Запит у межах ліміту — як є (зокрема підняте до мінімуму швидкості).
+     * - Запит вище ліміту, нижчий за поточне фізичне ([current]), — **запитане значення**: людина
+     *   сама знижує, і доріжка стає ближчою до ліміту; ні відмови, ні стрибка нижче запитаного
+     *   (пресет «3» з 6 % при ліміті 0 → 3, «▼» з 6 при ліміті 3 → 5).
+     * - Запит вище ліміту, не нижчий за поточне: ліміт вищий за поточне — ставимо ліміт; інакше
+     *   нічого не шлемо: ліміт не знижує те, що людина виставила кнопками доріжки.
      */
-    private fun cutByLimit(requested: Int, clamped: Int, current: Int?): Boolean =
-        clamped < requested && (current == null || clamped <= current)
+    private fun limitedTarget(requested: Int, clamped: Int, current: Int?): Int? = when {
+        clamped >= requested -> clamped
+        current == null -> null
+        requested < current -> requested
+        clamped > current -> clamped
+        else -> null
+    }
 
     private fun precheck(): CommandResult? = when {
         closed -> CommandResult.REJECTED_CLOSED

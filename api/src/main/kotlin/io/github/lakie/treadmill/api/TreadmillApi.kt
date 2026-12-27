@@ -7,8 +7,8 @@ package io.github.lakie.treadmill.api
  * Дозвіл на читання — `<пакет консолі>` + [READ_PERMISSION_SUFFIX].
  */
 object TreadmillApi {
-    /** 2: `requestHistoryAccess()`. */
-    const val API_VERSION = 2
+    /** 2: `requestHistoryAccess()`. 3: код `RESULT_PROFILE_LIMIT` (15) у setSpeed / setIncline. */
+    const val API_VERSION = 3
 
     const val ACTION_BIND = "io.github.lakie.treadmill.action.TREADMILL"
 

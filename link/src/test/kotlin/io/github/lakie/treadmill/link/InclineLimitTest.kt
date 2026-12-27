@@ -38,12 +38,21 @@ class InclineLimitTest {
     }
 
     @Test
-    fun `profile incline limit 0, preset 3 is refused and no frame with 0 goes out`() {
+    fun `profile incline limit 0 - presets 6 and 9 are refused, no frame with 0 ever goes out`() {
         val sim = runningAtIncline(TreadmillLimits(10, 220, 0, 0))
-        listOf(3, 6, 9).forEach { assertEquals(CommandResult.REJECTED_PROFILE_LIMIT, sim.link.setIncline(ControlSource.LocalUi, it)) }
+        listOf(6, 9).forEach { assertEquals(CommandResult.REJECTED_PROFILE_LIMIT, sim.link.setIncline(ControlSource.LocalUi, it)) }
         sim.run(1_500)
         assertEquals(emptyList(), sim.inclineFrames())
         assertEquals(6, sim.treadmill.inclinePercent, "фізичний нахил лишився")
+    }
+
+    @Test
+    fun `profile incline limit 0 - preset 3 from physical 6 lowers to exactly 3, not to 0`() {
+        val sim = runningAtIncline(TreadmillLimits(10, 220, 0, 0))
+        assertEquals(CommandResult.ACCEPTED, sim.link.setIncline(ControlSource.LocalUi, 3))
+        sim.run(1_500)
+        assertEquals(listOf(3), sim.inclineFrames().distinct(), "дотик «3» дає 3")
+        assertEquals(3, sim.treadmill.inclinePercent)
     }
 
     @Test
@@ -88,5 +97,27 @@ class InclineLimitTest {
         sim.run(1_000)
         assertEquals(emptyList(), sim.speedFrames())
         assertEquals(80, sim.treadmill.speedTenthsKmh)
+    }
+
+    @Test
+    fun `a downward step above the limit is honoured, not refused`() {
+        val sim = runningAtIncline(TreadmillLimits(10, 220, 0, 3), incline = 6)
+        assertEquals(CommandResult.ACCEPTED, sim.link.setIncline(ControlSource.LocalUi, 5), "«▼» з 6 при ліміті 3")
+        sim.run(1_500)
+        assertEquals(listOf(5), sim.inclineFrames().distinct())
+        assertEquals(5, sim.treadmill.inclinePercent)
+    }
+
+    @Test
+    fun `a downward speed step above the limit is honoured`() {
+        val sim = runningAtIncline()
+        sim.treadmill.pressSpeedPreset(80)
+        sim.run(1_000)
+        sim.link.setLimits(TreadmillLimits(10, 60, 0, 15))
+        sim.sent.clear()
+        assertEquals(CommandResult.ACCEPTED, sim.link.setSpeed(ControlSource.LocalUi, 79), "«−» з 8,0 при ліміті 6,0")
+        sim.run(1_500)
+        assertEquals(listOf(79), sim.speedFrames().map { it.speedTenthsKmh }.distinct())
+        assertEquals(79, sim.treadmill.speedTenthsKmh)
     }
 }

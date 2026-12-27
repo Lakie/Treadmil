@@ -267,7 +267,9 @@ class ConsoleRuntime private constructor(private val context: Context) {
      * («Стоп», «Скасувати»). Інших шляхів до `ITreadmill.stop` у консолі немає (інваріант Р1).
      */
     @Suppress("UNUSED_PARAMETER")
-    fun stop(tap: HumanTap): Int = call { s, t -> s.stop(t) }.also { diag.log("ui", "Стоп → $it") } // STOP-ALLOWED: єдиний шлях до ITreadmill.stop
+    // Журнал — наступним рядком: у рядку STOP-ALLOWED лише один виклик stop (UiStopCallSitesTest).
+    fun stop(tap: HumanTap): Int = call { s, t -> s.stop(t) } // STOP-ALLOWED: єдиний шлях до ITreadmill.stop
+        .also { diag.log("ui", "Стоп → $it") }
 
     /** «Продовжити» після ручного втручання — повернути керування програмі/застосунку. */
     fun resumeAutomatic(): Int = call { s, t -> s.resume(t) }

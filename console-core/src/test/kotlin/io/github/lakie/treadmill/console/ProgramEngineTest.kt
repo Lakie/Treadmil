@@ -363,6 +363,20 @@ class ProgramEngineTest {
     }
 
     @Test
+    fun `a profile limit refusal pauses the program with an explanation instead of retrying`() {
+        started()
+        run(1, 9)
+        port.result = ProgramEngine.RESULT_PROFILE_LIMIT
+        run(10, 10)
+        assertEquals(ProgramPhase.PAUSED, engine.status.phase)
+        assertEquals(ProgramPause.LIMIT, engine.status.pause)
+        assertTrue(engine.status.message.orEmpty().contains("Ліміт профілю"))
+        port.calls.clear()
+        run(11, 30)
+        assertEquals(emptyList(), port.calls, "без повторів, доки людина не натисне «Продовжити»")
+    }
+
+    @Test
     fun `a transient failure is retried at most once a second while running`() {
         started()
         run(1, 9)

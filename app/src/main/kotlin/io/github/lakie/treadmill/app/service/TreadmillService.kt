@@ -179,7 +179,9 @@ class TreadmillService : Service() {
         }
 
         // STOP від клієнта (людина в нашому UI, сторонній застосунок з дозволом) — сервіс сам не шле.
-        override fun stop(token: Long): Int = caller().let { c -> runtime.core.stop(c, token).also { cmd(c, "STOP", "", it) } } // STOP-ALLOWED: AIDL ITreadmill.stop
+        // Журнал — наступним рядком: у рядку STOP-ALLOWED лише один виклик stop (UiStopCallSitesTest).
+        override fun stop(token: Long): Int = caller().let { c -> runtime.core.stop(c, token) to c } // STOP-ALLOWED: AIDL ITreadmill.stop
+            .let { (code, c) -> cmd(c, "STOP", "", code); code }
 
         override fun resume(token: Long): Int = caller().let { c -> runtime.core.resume(c, token).also { cmd(c, "RESUME", "", it) } }
 
