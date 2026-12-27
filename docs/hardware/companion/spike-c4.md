@@ -55,7 +55,18 @@ cd companion && sudo ./install.sh
 sudo reboot
 ```
 
-`install.sh` можна запускати повторно (після `git pull`): він змінює лише те, що відрізняється. Налаштування лежать у `/etc/companion/companion.conf`. Для спайку `COMPANION_LISTEN=0.0.0.0` лишаємо, щоб працював Wi-Fi.
+`install.sh` можна запускати повторно (після `git pull`): він змінює лише те, що відрізняється. Налаштування лежать у `/etc/companion/companion.conf`.
+
+**Для спайку через Wi-Fi** (типово сервіси слухають лише прямий лінк):
+
+```sh
+sudo sed -i -e 's/^COMPANION_LISTEN=.*/COMPANION_LISTEN=0.0.0.0/' \
+            -e 's/^COMPANION_MDNS_IFACES=.*/COMPANION_MDNS_IFACES=eth0,wlan0/' /etc/companion/companion.conf
+sudo ./install.sh          # застосувати mDNS; попередить про 0.0.0.0 — для спайку це очікувано
+sudo grep COMPANION_TOKEN /etc/companion/companion.conf     # токен — ввести в застосунку на R804
+```
+
+Після спайку повернути `COMPANION_LISTEN=192.168.77.2` і `COMPANION_MDNS_IFACES=eth0`.
 
 **Після перезавантаження:**
 
@@ -81,7 +92,7 @@ ffplay -fflags nobuffer -flags low_delay -framedrop tcp://treadmill-companion.lo
 
 ```sh
 nc treadmill-companion.local 5601
-{"t":"hello","v":1}
+{"t":"hello","v":1,"token":"<COMPANION_TOKEN>"}
 {"t":"ping","id":1}
 {"t":"key","id":2,"key":"home"}
 ```
@@ -96,7 +107,8 @@ nc treadmill-companion.local 5601
    adb install -r companion-demo-debug.apk
    adb shell am start -n io.github.lakie.treadmill.companion.demo/.MainActivity
    ```
-3. Ввести **IP** Pi: Android 6 не розв'язує `.local`, IP видно в `hostname -I` на Pi. Натиснути «Під'єднати».
+3. Ввести **IP** Pi (Android 6 не розв'язує `.local`, IP видно в `hostname -I` на Pi) і **токен**. Натиснути «Під'єднати».
+   - Позначка «Процес :companion» вмикає продуктовий шлях: приймач в окремому процесі, вікно поверх області відео. Спершу видати дозвіл: `adb shell appops set io.github.lakie.treadmill.companion.demo SYSTEM_ALERT_WINDOW allow`. Варто перевірити обидва режими.
 4. Позначка «Центр. вікно» показує стрім у прямокутнику 1520×868 — так він виглядатиме в оболонці. Без позначки стрім іде на весь екран.
 5. Угорі видно стан (`CONNECTED`, розмір, режим звуку) і діагностику: к/с, кбіт/с, RTT, буфер звуку, відкинуті кадри.
 

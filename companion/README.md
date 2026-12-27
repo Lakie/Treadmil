@@ -48,7 +48,7 @@ sudo reboot                  # перший раз: cmdline.txt і watchdog
 | `--skip-apt` | без apt |
 | `--no-network` | не чіпає мережу й hostname |
 | `--no-hdmi-force` | не змінює `cmdline.txt` |
-| `--hostname NAME` | інше ім'я хоста (типово `treadmill-companion`) |
+| `--hostname NAME` | інше ім'я хоста (типово `treadmill-companion`; лише `a-z0-9-`) |
 | `--keep-hostname` | не змінювати ім'я хоста |
 | `--overlay` | read-only корінь (див. нижче) |
 
@@ -74,9 +74,12 @@ printf '{"t":"hello","v":1}\n{"t":"ping","id":1}\n' | nc -q1 treadmill-companion
 - **Домашній Wi-Fi** — лише для спайку С4. Адресу задає роутер, ім'я — `treadmill-companion.local` (mDNS).
   - Android 6 не розв'язує `.local`, тож на R804 вводимо IP.
 - **Безпека.**
-  - Порти 5600/5601 без автентифікації. Для продукту обмеж прослуховування прямим лінком: `COMPANION_LISTEN=192.168.77.2`.
-  - DevTools Chromium слухає лише `127.0.0.1`.
+  - Типово сервіси слухають лише адресу прямого лінку: `COMPANION_LISTEN=192.168.77.2`. Прив'язка працює й без кабелю завдяки `net.ipv4.ip_nonlocal_bind=1`. Якщо в наявному conf стоїть `0.0.0.0`, `install.sh` попереджає.
+  - Канал керування вимагає **токен сполучення** (`COMPANION_TOKEN`, генерується при першому встановленні). Подивитися його: `sudo grep COMPANION_TOKEN /etc/companion/companion.conf`. Той самий рядок вводиться на консолі (`CompanionConfig.token`). Стрім без автентифікації (див. PROTOCOL.md).
+  - mDNS — лише на `COMPANION_MDNS_IFACES` (типово `eth0`), через avahi `allow-interfaces`.
   - Команда `url` приймає тільки `http(s)`.
+  - DevTools Chromium слухає лише `127.0.0.1`. `--remote-debugging-pipe` тут не підходить: канал (fd 3/4) належить процесу, який запускає Chromium (`companion-session`), а URL відкриває окремий сервіс керування. Отже, будь-який локальний процес може керувати браузером. Пристрій однокористувацький; якщо це стане проблемою, треба переносити відкриття URL у процес-запускач.
+  - Користувач `companion` не входить у групу `tty`. Окремого користувача для сервісу керування не роблю: йому потрібні сокет PipeWire і DevTools сесії `companion`, а з чужим користувачем це вимагає системного PipeWire або проміжного сокета. Для однопризначеного пристрою це складність без виграшу.
 
 ## Bluetooth компаньйона (режим звуку «Bluetooth компаньйона»)
 
@@ -104,7 +107,7 @@ sudo bluetoothctl
 **Кроки:**
 1. Зменшити кореневий розділ і створити третій розділ, наприклад 2 ГБ ext4, на ПК з `gparted` до першого завантаження.
 2. Записати його в `/etc/fstab`: `LABEL=companion-data /var/lib/companion ext4 defaults,noatime 0 2`.
-3. `sudo mkdir -p /var/lib/companion && sudo mount -a && sudo ./install.sh --overlay`. `install.sh` відмовиться вмикати overlay, якщо `/var/lib/companion` — не окремий розділ.
+3. `sudo mkdir -p /var/lib/companion && sudo mount -a && sudo ./install.sh --overlay`. `install.sh` відмовиться вмикати overlay, якщо `/var/lib/companion` — не окремий розділ. Він також вимикає `apt-daily*.timer`: оновлення в overlay все одно зникли б після перезавантаження.
 4. Вимкнути: `sudo raspi-config nonint do_overlayfs 1 && sudo reboot`.
 
 ## Відомі обмеження і що перевірити на Pi
