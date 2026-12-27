@@ -104,7 +104,7 @@ jobs:
           TREADMILL_GIT_SHA: ${{ github.sha }}
           TREADMILL_BUILD_NUMBER: ci-${{ github.run_number }}
           TREADMILL_OTA_CHANNEL: ci
-        run: ./gradlew --no-daemon --stacktrace ${GRADLE_JVMARGS:+"-Dorg.gradle.jvmargs=$GRADLE_JVMARGS"} $GRADLE_LIMITS :protocol:test :link:test :emulator:test :updater-core:test :control:test :console-core:test :export:test :garmin:test :diag:test :api:assembleDebug :api:lintDebug :serial:assembleDebug :serial:lintDebug :app:assembleDebug :app:lintDebug :updater:assembleDebug :updater:lintDebug :companion-core:test :companion:assembleDebug :companion:lintDebug :companion-demo:assembleDebug :companion-demo:lintDebug
+        run: ./gradlew --no-daemon --stacktrace ${GRADLE_JVMARGS:+"-Dorg.gradle.jvmargs=$GRADLE_JVMARGS"} $GRADLE_LIMITS :protocol:test :link:test :emulator:test :updater-core:test :control:test :console-core:test :export:test :garmin:test :diag:test :usb-media:test :api:assembleDebug :api:lintDebug :serial:assembleDebug :serial:lintDebug :app:assembleDebug :app:lintDebug :updater:assembleDebug :updater:lintDebug :companion-core:test :companion:assembleDebug :companion:lintDebug :companion-demo:assembleDebug :companion-demo:lintDebug
 
       # Перевірка шляху підпису релізу без справжніх секретів: одноразовий ключ, який
       # живе лише в $RUNNER_TEMP цього job. Такий APK нікуди не публікується.
