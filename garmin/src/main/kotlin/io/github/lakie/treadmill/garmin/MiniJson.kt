@@ -34,7 +34,7 @@ public object MiniJson {
         }
 
         fun value(depth: Int): Any? {
-            if (depth > MAX_DEPTH) throw JsonException("завелика вкладеність")
+            if (depth >= MAX_DEPTH) throw JsonException("завелика вкладеність")
             if (pos >= s.length) throw JsonException("неочікуваний кінець")
             return when (val c = s[pos]) {
                 '{' -> obj(depth)
@@ -123,7 +123,10 @@ public object MiniJson {
                             't' -> b.append('\t')
                             'u' -> {
                                 if (pos + 4 > s.length) throw JsonException("неповний \\u")
-                                b.append(s.substring(pos, pos + 4).toIntOrNull(16)?.toChar() ?: throw JsonException("неправильний \\u"))
+                                val hex = s.substring(pos, pos + 4)
+                                // Рівно 4 hex-цифри: toIntOrNull приймає й «+1F», «-001».
+                                if (!hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) throw JsonException("неправильний \\u")
+                                b.append(hex.toInt(16).toChar())
                                 pos += 4
                             }
                             else -> throw JsonException("неправильне екранування")

@@ -149,17 +149,25 @@ internal class GarminSync(
                 val raw = exchange(ticket)
                 val account = api.account(raw)
                 val label = GarminText.maskAccount(account?.name)
-                val tokens = GarminTokens(raw.oauth1Token, raw.oauth1Secret, raw.mfaToken, raw.accessToken, raw.accessExpiresAt, raw.linkedAt, label, account?.id)
                 val previous = vault.load(profileId)
+                val prevId = previous?.accountId
+                val newId = account?.id
+                // id не прочитано — збережений не стираємо: він знадобиться наступному входу.
+                val tokens = GarminTokens(raw.oauth1Token, raw.oauth1Secret, raw.mfaToken, raw.accessToken, raw.accessExpiresAt, raw.linkedAt, label, newId ?: prevId)
                 if (!vault.save(profileId, tokens)) {
                     "Не вдалося зберегти ключі: сховище ключів Android недоступне"
                 } else {
                     linked = vault.linkedProfiles()
                     guarded("черга") {
-                        // Інший акаунт (за стабільним id): старі недоставлені тренування в нього не
-                        // перекидаємо. id невідомий — вважаємо тим самим і нічого не стираємо.
-                        if (previous != null && !previous.sameAccountAs(tokens)) store().unlinked(profileId)
-                        else store().relinked(profileId, System.currentTimeMillis())
+                        // Старі недоставлені тренування — лише в підтверджено той самий акаунт:
+                        // інший id — прибираємо; id невідомий (хоч один) — чекають «Надіслати всі
+                        // невдалі» або наступного входу, коли id прочитається.
+                        when {
+                            previous == null -> Unit
+                            newId != null && prevId != null && newId != prevId -> store().unlinked(profileId)
+                            newId != null && prevId != null -> store().relinked(profileId, System.currentTimeMillis())
+                            else -> store().hold(profileId)
+                        }
                     }
                     null
                 }

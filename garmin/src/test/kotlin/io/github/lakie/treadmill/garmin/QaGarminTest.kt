@@ -233,12 +233,12 @@ class QaGarminTest {
     }
 
     @Test
-    fun `408 on upload - OkHttp silently sends the file a second time, result is still transient`() {
+    fun `408 on upload - OkHttp does not resend the file, result is transient`() {
         always(408)
         val before = server.requestCount
         val r = GarminUploader(api, { consumer }, { now }).upload(tokens(), "w.tcx", ByteArray(1)) {}
         assertEquals(UploadResult.Transient("HTTP 408"), r)
-        assertEquals(2, server.requestCount - before, "OkHttp повторює 408 сам (retryOnConnectionFailure): файл іде двічі")
+        assertEquals(1, server.requestCount - before, "retryOnConnectionFailure вимкнено: файл не йде вдруге, повтор — лише черга")
     }
 
     @Test
@@ -642,6 +642,10 @@ class QaGarminTest {
         assertEquals(OutboxProblem.UNEXPECTED, store.get(1)!!.problem)
         assertEquals("IllegalStateException", store.get(1)!!.error)
         val g2 = FakeGarmin { _, _ -> UploadResult.Unexpected("HTTP 403") }
+        runner(g2).run()
+        assertEquals(0, g2.calls.size, "пауза на весь профіль: 2 і 3 теж чекають")
+        assertTrue((1L..3L).all { store.get(it)!!.nextAttemptAt > now })
+        now += OutboxPolicy.backoff(1)
         runner(g2).run()
         assertEquals(1, g2.calls.size)
     }

@@ -59,6 +59,10 @@ class OAuthAndTextTest {
             assertFailsWith<JsonException>(bad) { MiniJson.parse(bad) }
         }
         assertFailsWith<JsonException> { MiniJson.parseObject("[1]") }
+        MiniJson.parse("[".repeat(64) + "]".repeat(64))
+        assertFailsWith<JsonException>("65 рівнів") { MiniJson.parse("[".repeat(65) + "]".repeat(65)) }
+        for (bad in listOf("\"\\u+1F0\"", "\"\\u-001\"", "\"\\u 12A\"")) assertFailsWith<JsonException>(bad) { MiniJson.parse(bad) }
+        assertEquals("\u00AF", MiniJson.parse("\"\\u00aF\""))
     }
 
     @Test
@@ -81,6 +85,9 @@ class OAuthAndTextTest {
         assertFalse(c.loginHostAllowed("https://www.garmin.com/"))
         assertFalse(c.loginHostAllowed("http://sso.garmin.com/"))
         assertFalse(c.loginHostAllowed("https://sso.garmin.com.evil.example/"))
+        assertTrue(c.loginHostAllowed("https://sso.garmin.com:443/sso/signin"))
+        assertFalse(c.loginHostAllowed("https://sso.garmin.com:8443/"))
+        assertFalse(c.loginHostAllowed("https://connect.garmin.com:444/"))
     }
 
     @Test

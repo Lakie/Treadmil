@@ -11,6 +11,7 @@ import io.github.lakie.treadmill.console.Format
 import io.github.lakie.treadmill.console.HistoryEntry
 import io.github.lakie.treadmill.export.ExportFormat
 import io.github.lakie.treadmill.export.SinkResult
+import io.github.lakie.treadmill.garmin.GarminOutboxStore
 import io.github.lakie.treadmill.garmin.OutboxState
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -128,7 +129,11 @@ class HistoryPage(shell: Shell) : PageView(shell) {
             null -> "Garmin: не надсилалось"
             OutboxState.SENT -> "Garmin: надіслано"
             OutboxState.PENDING -> if (item.failures == 0) "Garmin: очікує" else "Garmin: очікує (повтор; ${item.error ?: "помилка"})"
-            OutboxState.NEEDS_RELINK -> "Garmin: помилка — потрібно під'єднати Garmin знову"
+            OutboxState.NEEDS_RELINK -> if (item.error == GarminOutboxStore.HELD_ERROR) {
+                "Garmin: чекає — акаунт не підтверджено (сторінка Garmin › «Надіслати всі невдалі»)"
+            } else {
+                "Garmin: помилка — потрібно під'єднати Garmin знову"
+            }
             OutboxState.REJECTED -> "Garmin: помилка — ${item.error ?: "Garmin відхилив файл"}"
         }
         if (garminStatus.text.toString() != text) garminStatus.text = text

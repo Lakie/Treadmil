@@ -40,11 +40,11 @@ public class GarminConfig(
     /** Хост SSO: лише на ньому шукаємо квиток у сторінці. */
     public val ssoHost: String get() = sso.toHttpUrl().host
 
-    /** Хости, куди WebView входу може переходити (верхній рівень): SSO і Connect. */
+    /** Куди WebView входу може переходити (верхній рівень): SSO і Connect, HTTPS лише на порту SSO (443). */
     public fun loginHostAllowed(url: String): Boolean {
         val u = url.toHttpUrlOrNullSafe() ?: return false
         val s = sso.toHttpUrl()
-        return u.scheme == s.scheme && (u.host == s.host || u.host == CONNECT_HOST)
+        return u.scheme == s.scheme && u.port == s.port && (u.host == s.host || u.host == CONNECT_HOST)
     }
 
     /** Квиток `ST-…` з адреси, на яку SSO перенаправляє після входу; null — це ще не вона. */
@@ -113,7 +113,14 @@ public sealed class UploadResult {
  *
  * @param http клієнт з таймаутами й довірою до сертифікатів (у :app — вбудовані корені, як для OTA).
  */
-public class GarminApi(private val http: OkHttpClient, private val config: GarminConfig = GarminConfig(), private val clock: () -> Long = System::currentTimeMillis) {
+public class GarminApi(http: OkHttpClient, private val config: GarminConfig = GarminConfig(), private val clock: () -> Long = System::currentTimeMillis) {
+    /**
+     * Без власних повторів OkHttp (`retryOnConnectionFailure`): на 408 чи обірване з'єднання він
+     * сам надіслав би запит удруге — файл тренування двічі, одноразовий квиток SSO двічі. Повтори —
+     * лише черга, з паузою.
+     */
+    private val http: OkHttpClient = http.newBuilder().retryOnConnectionFailure(false).build()
+
     @Volatile
     private var consumer: OAuthConsumer? = null
 

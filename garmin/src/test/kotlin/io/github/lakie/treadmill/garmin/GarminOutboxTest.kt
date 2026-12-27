@@ -149,6 +149,46 @@ class GarminOutboxTest {
     }
 
     @Test
+    fun profilePauseGrowsWhicheverItemIsTried() {
+        (1L..2L).forEach { store.enqueue(it, 10, 0) }
+        store.enqueue(3, 20, 0)
+        var now = 0L
+        val pauses = ArrayList<Long>()
+        repeat(4) {
+            OutboxRunner(store, { if (it.profileId == 10L) UploadResult.Unexpected("HTTP 403") else UploadResult.Uploaded("x") }, { now }).run()
+            val next = (1L..2L).minOf { store.get(it)!!.nextAttemptAt }
+            pauses += next - now
+            assertTrue((1L..2L).all { store.get(it)!!.nextAttemptAt >= next }, "пауза на весь профіль")
+            now = next
+        }
+        assertEquals(listOf(60_000L, 120_000L, 240_000L, 480_000L), pauses)
+        assertEquals(OutboxState.SENT, store.get(3)!!.state, "інший профіль не чекає")
+    }
+
+    @Test
+    fun unexpectedProblemSurvivesTransientClearedBySuccess() {
+        store.enqueue(1, 10, 0)
+        var item = OutboxPolicy.apply(store.get(1)!!, UploadResult.Unexpected("HTTP 403"), 1)
+        item = OutboxPolicy.apply(item, UploadResult.Transient("мережа"), 2)
+        assertEquals(OutboxProblem.UNEXPECTED, item.problem)
+        item = OutboxPolicy.apply(item, UploadResult.Uploaded("1"), 3)
+        assertNull(item.problem)
+    }
+
+    @Test
+    fun holdKeepsOldItemsWaitingWithoutProblem() {
+        store.enqueue(1, 10, 0)
+        store.enqueue(2, 10, 0)
+        store.update(OutboxPolicy.apply(store.get(1)!!, UploadResult.NeedsRelink, 1))
+        store.hold(10)
+        assertTrue(store.due(100).isEmpty(), "нічого не йде автоматично")
+        assertTrue(store.problems().isEmpty())
+        assertEquals(GarminOutboxStore.HELD_ERROR, store.get(2)!!.error)
+        store.relinked(10, 200)
+        assertEquals(2, store.due(200).size, "наступний вхід з тим самим id — у роботу")
+    }
+
+    @Test
     fun unexpectedAndRejected() {
         store.enqueue(1, 10, 0)
         store.enqueue(2, 10, 0)

@@ -70,10 +70,12 @@ public object OutboxPolicy {
 
     private fun retry(item: OutboxItem, reason: String, now: Long, problem: OutboxProblem?): OutboxItem {
         val failures = item.failures + 1
+        // Відкрита проблема (зокрема UNEXPECTED) не знімається тимчасовою помилкою — лише успіхом
+        // або діями «під'єднати знову» / «надіслати ще раз».
         val p = problem ?: when {
             failures >= MAX_FAILURES -> OutboxProblem.REPEATED_FAILURES
             now - item.queuedAt >= STUCK_AFTER_MS -> OutboxProblem.STUCK
-            else -> null
+            else -> item.problem
         }
         return item.copy(state = OutboxState.PENDING, failures = failures, nextAttemptAt = now + backoff(failures), error = reason.take(200), problem = p)
     }
@@ -154,6 +156,32 @@ public class GarminOutboxStore(private val db: SqlDb) {
         )
     }
 
+    /**
+     * Вхід, де акаунт не вдалося підтвердити (id невідомий): старі недоставлені тренування не
+     * перекидаємо — вони чекають ([OutboxState.NEEDS_RELINK] без проблеми) на «Надіслати всі
+     * невдалі» або на наступний вхід, коли id прочитається.
+     */
+    public fun hold(profileId: Long) {
+        db.exec(
+            "UPDATE garmin_outbox SET state = ?, problem = NULL, error = ? WHERE profile_id = ? AND state IN (?, ?)",
+            listOf(OutboxState.NEEDS_RELINK.name, HELD_ERROR, profileId, OutboxState.NEEDS_RELINK.name, OutboxState.PENDING.name),
+        )
+    }
+
+    /** Найбільша кількість невдач поспіль серед тренувань профілю в черзі — «серія» профілю. */
+    public fun maxPendingFailures(profileId: Long): Int =
+        db.query("SELECT max(failures) FROM garmin_outbox WHERE profile_id = ? AND state = ?", listOf(profileId.toString(), OutboxState.PENDING.name)) { r ->
+            if (r.isNull(0)) 0 else r.long(0).toInt()
+        }.firstOrNull() ?: 0
+
+    /** Пауза для всього профілю: жодне його тренування не піде раніше за [until]. */
+    public fun deferProfile(profileId: Long, until: Long) {
+        db.exec(
+            "UPDATE garmin_outbox SET next_attempt_at = ? WHERE profile_id = ? AND state = ? AND next_attempt_at < ?",
+            listOf(until, profileId, OutboxState.PENDING.name, until),
+        )
+    }
+
     /** «Надіслати всі невдалі» (дотик людини): усе недоставлене профілю — у роботу зараз. */
     public fun retryFailed(profileId: Long, now: Long): Int {
         val n = select("WHERE profile_id = ? AND state <> ?", listOf(profileId.toString(), OutboxState.SENT.name)).size
@@ -189,8 +217,11 @@ public class GarminOutboxStore(private val db: SqlDb) {
         )
     }
 
-    private companion object {
-        val CREATE = """CREATE TABLE IF NOT EXISTS garmin_outbox (
+    public companion object {
+        /** Причина для тренувань, відкладених через непідтверджений акаунт ([hold]). */
+        public const val HELD_ERROR: String = "акаунт не підтверджено"
+
+        private val CREATE = """CREATE TABLE IF NOT EXISTS garmin_outbox (
             workout_id INTEGER PRIMARY KEY REFERENCES workout(id) ON DELETE CASCADE,
             profile_id INTEGER NOT NULL,
             state TEXT NOT NULL,
@@ -223,9 +254,19 @@ public class OutboxRunner(
             if (!canContinue()) return
             val result = if (item.profileId in needsRelink) UploadResult.NeedsRelink else guard { upload(item) }
             if (result is UploadResult.NeedsRelink) needsRelink += item.profileId
+            if (result is UploadResult.Transient || result is UploadResult.Unexpected) {
+                // Пауза на весь профіль, а не на одне тренування: інакше черга з 20 тренувань
+                // смикала б Garmin раз на прохід. Серія — найбільша з невдач профілю, тож пауза
+                // росте 1 хв → 6 год, хоч би яке тренування спробували наступним.
+                val streak = maxOf(item.failures, store.maxPendingFailures(item.profileId))
+                val updated = OutboxPolicy.apply(item.copy(failures = streak), result, clock())
+                store.update(updated)
+                store.deferProfile(item.profileId, updated.nextAttemptAt)
+                onItem(item, result)
+                return
+            }
             store.update(OutboxPolicy.apply(item, result, clock()))
             onItem(item, result)
-            if (result is UploadResult.Transient || result is UploadResult.Unexpected) return
         }
     }
 
