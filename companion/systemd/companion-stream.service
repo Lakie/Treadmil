@@ -1,0 +1,18 @@
+[Unit]
+Description=Treadmill companion: screen + audio -> H.264/Opus MPEG-TS over TCP
+After=companion-session.service
+Wants=companion-session.service
+
+[Service]
+Type=simple
+User=companion
+EnvironmentFile=/etc/companion/companion.conf
+Environment=DISPLAY=:0
+ExecStart=/opt/companion/bin/companion-stream
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

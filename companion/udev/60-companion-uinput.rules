@@ -1,0 +1,2 @@
+# /dev/uinput for the "input" group (the control service runs as user "companion" in that group).
+KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"
