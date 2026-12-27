@@ -42,9 +42,42 @@ class InstallPromptActivity : Activity() {
                         .putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, packageName)
                     try {
                         startActivityForResult(i, REQUEST_INSTALL)
+                        watchWhileDialog()
                     } catch (e: RuntimeException) {
                         done(false, "діалог не відкрився: ${e.message}")
                     }
+                }
+            }
+        }.start()
+    }
+
+    /**
+     * Поки висить системний діалог — раз на [WATCH_MS] свіжий гейт. Полотно рушило — діалог
+     * закриваємо (`finishActivity`), встановлення скасовано, очікування «здоровий» знято.
+     * Залишковий ризик — вікно між останнім опитуванням і натисканням (known-debt).
+     */
+    private fun watchWhileDialog() {
+        val activity = this
+        Thread {
+            while (!resolved && !isFinishing) {
+                try {
+                    Thread.sleep(WATCH_MS)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+                if (resolved) return@Thread
+                val gate = try {
+                    Agent.gate(activity)
+                } catch (_: RuntimeException) {
+                    null
+                }
+                if (!allows(gate)) {
+                    runOnUiThread {
+                        if (resolved) return@runOnUiThread
+                        finishActivity(REQUEST_INSTALL)
+                        done(false, "встановлення скасовано: полотно рушило (доріжка $gate)")
+                    }
+                    return@Thread
                 }
             }
         }.start()
@@ -65,7 +98,11 @@ class InstallPromptActivity : Activity() {
         }
     }
 
+    @Volatile private var resolved = false
+
     private fun done(installed: Boolean, detail: String) {
+        if (resolved) return
+        resolved = true
         Agent.engine(this).onInteractiveResult(installed, detail)
         finish()
     }
@@ -77,6 +114,7 @@ class InstallPromptActivity : Activity() {
         fun allows(gate: TreadmillGate?): Boolean = gate == TreadmillGate.SAFE_IDLE || gate == TreadmillGate.NO_FRAMES
         private const val KEY_PROMPTED = "prompted"
         private const val REQUEST_INSTALL = 1
+        private const val WATCH_MS = 1_000L
 
         /** `Intent.EXTRA_INSTALL_RESULT` (прихований до API 24 як константа не всюди доступний). */
         private const val EXTRA_INSTALL_RESULT = "android.intent.extra.INSTALL_RESULT"

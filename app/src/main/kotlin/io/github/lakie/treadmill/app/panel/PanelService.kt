@@ -253,7 +253,7 @@ class PanelService : Service() {
     private fun addCountdown(): View? {
         val size = dp(520)
         val box = FrameLayout(this).apply {
-            alpha = 0.9f // напівпрозорий шар (5.8), але читається й над світлою сторінкою
+            alpha = 0.8f // прозорість шару ≤ 0,8 за специфікацією (5.8); читабельність — темна підкладка підпису
             background = rounded(0xD0000000.toInt(), size / 2)
         }
         val col = vertical(Gravity.CENTER)

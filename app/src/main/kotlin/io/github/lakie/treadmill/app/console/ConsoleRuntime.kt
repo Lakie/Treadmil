@@ -24,6 +24,7 @@ import io.github.lakie.treadmill.console.HistoryPolicy
 import io.github.lakie.treadmill.console.HistoryStore
 import io.github.lakie.treadmill.console.LinkStatus
 import io.github.lakie.treadmill.console.Profile
+import io.github.lakie.treadmill.console.PanelLogic
 import io.github.lakie.treadmill.console.ProfileManager
 import io.github.lakie.treadmill.console.RenderGate
 import io.github.lakie.treadmill.console.ScreenMachine
@@ -45,6 +46,8 @@ import java.util.concurrent.Executors
 class ConsoleRuntime private constructor(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val renderGate = RenderGate()
+    private var wasRunning = false
+    private val settleRender = Runnable { changed() }
     private val io = Executors.newSingleThreadExecutor()
     private val clientKey = Binder()
     val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -272,6 +275,14 @@ class ConsoleRuntime private constructor(private val context: Context) {
         }
         // Однакові кадри спокою не перемальовують екран (R804: ~3 % CPU у спокої).
         if (renderGate.shouldRender(t, machine.screen(), force = finished != null || s == null)) changed()
+        // «Стоп» → «Старт» на тонкій панелі настає за часом, а не за кадром (кадри спокою однакові
+        // й не перемальовуються): примусово перемалювати на межі START_AFTER_IDLE_MS.
+        val running = t.belt == Belt.MOVING || t.belt == Belt.COUNTDOWN || t.belt == Belt.BRAKING
+        if (wasRunning && !running) {
+            main.removeCallbacks(settleRender)
+            main.postDelayed(settleRender, PanelLogic.START_AFTER_IDLE_MS + SETTLE_MARGIN_MS)
+        }
+        wasRunning = running
     }
 
     private fun changed() {
@@ -280,6 +291,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
 
     companion object {
         private const val TAG = "Console"
+        private const val SETTLE_MARGIN_MS = 100L
         const val PREFS = "console"
         const val KEY_PAUSE = "feature.pause"
         const val KEY_COMPANION = "companion.enabled"
