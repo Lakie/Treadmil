@@ -90,12 +90,19 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
+      # Власний раннер (8 ГБ разом із робочим столом): один процес JVM замість трьох
+      # (Kotlin у процесі Gradle) і не більше двох паралельних задач. На GitHub-hosted — без змін.
+      - name: Gradle memory limits (self-hosted)
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: echo 'GRADLE_LIMITS=-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8 -Pkotlin.compiler.execution.strategy=in-process --max-workers=2' >> "$GITHUB_ENV"
+
       - name: Test and build
         env:
           TREADMILL_GIT_SHA: ${{ github.sha }}
           TREADMILL_BUILD_NUMBER: ci-${{ github.run_number }}
           TREADMILL_OTA_CHANNEL: ci
-        run: ./gradlew --no-daemon --stacktrace :protocol:test :link:test :emulator:test :updater-core:test :control:test :console-core:test :api:assembleDebug :api:lintDebug :serial:assembleDebug :serial:lintDebug :app:assembleDebug :app:lintDebug :updater:assembleDebug :updater:lintDebug :companion-core:test :companion:assembleDebug :companion:lintDebug :companion-demo:assembleDebug :companion-demo:lintDebug
+        run: ./gradlew --no-daemon --stacktrace $GRADLE_LIMITS :protocol:test :link:test :emulator:test :updater-core:test :control:test :console-core:test :api:assembleDebug :api:lintDebug :serial:assembleDebug :serial:lintDebug :app:assembleDebug :app:lintDebug :updater:assembleDebug :updater:lintDebug :companion-core:test :companion:assembleDebug :companion:lintDebug :companion-demo:assembleDebug :companion-demo:lintDebug
 
       # Перевірка шляху підпису релізу без справжніх секретів: одноразовий ключ, який
       # живе лише в $RUNNER_TEMP цього job. Такий APK нікуди не публікується.
@@ -112,7 +119,7 @@ jobs:
           keytool -genkeypair -keystore "$TREADMILL_KEYSTORE_FILE" -storetype PKCS12 \
             -storepass "$TREADMILL_KEYSTORE_PASSWORD" -keypass "$TREADMILL_KEY_PASSWORD" \
             -alias "$TREADMILL_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 1 -dname "CN=CI throwaway"
-          ./gradlew --no-daemon --stacktrace :app:assembleRelease :updater:assembleRelease
+          ./gradlew --no-daemon --stacktrace $GRADLE_LIMITS :app:assembleRelease :updater:assembleRelease
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           for apk in app/build/outputs/apk/release/app-release.apk updater/build/outputs/apk/release/updater-release.apk; do
             "$(ls -1 "$sdk"/build-tools/*/apksigner | sort -V | tail -1)" verify --min-sdk-version 23 --print-certs "$apk"
