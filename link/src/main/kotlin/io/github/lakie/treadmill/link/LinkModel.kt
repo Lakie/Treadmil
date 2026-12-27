@@ -103,7 +103,24 @@ public data class LinkSnapshot(
     val safeForUpdate: Boolean,
 )
 
-/** Таймаути лінку. */
+/**
+ * Скільки кадрів шле команда (ADR 0001, Р3a).
+ * @property frames кадрів поспіль одразу;
+ * @property retriesIfNoEcho скільки разів повторити, якщо за [LinkConfig.echoWaitMs] від клавіатури
+ *   не прийшло луни (для START — подія 01 або будь-яка подія клавіатури; для STOP — 02/63/05).
+ *   Для SET_SPEED/SET_INCLINE луни немає, повтори не застосовуються.
+ */
+public data class CommandRepeat(val frames: Int, val retriesIfNoEcho: Int = 0) {
+    init {
+        require(frames in 1..MAX_FRAMES && retriesIfNoEcho in 0..MAX_FRAMES) { "некоректний повтор: $this" }
+    }
+
+    private companion object {
+        const val MAX_FRAMES = 5
+    }
+}
+
+/** Таймаути лінку і політика повторів команд. */
 public data class LinkConfig(
     val txPeriodMs: Long = 200,
     val staleAfterMs: Long = 500,
@@ -114,10 +131,24 @@ public data class LinkConfig(
     val countdownTimeoutMs: Long = 8_000,
     /** Скільки чекати, поки клавіатура покаже задану швидкість чи нахил. */
     val commandConfirmTimeoutMs: Long = 2_000,
-    /** Скільки після нашого STOP подія 63/02 вважається нашою, а не кнопкою. */
-    val stopAttributionMs: Long = 3_000,
+    /**
+     * Найдовше, скільки після нашого STOP події 63/02 вважаються нашими. Атрибуція закінчується
+     * раніше — з подією 02 або спокоєм полотна; гальмування з 22 км/год триває ~26 с.
+     */
+    val stopAttributionMaxMs: Long = 60_000,
     /** Мінімальний спокій перед оновленням (Р7.4). */
     val idleForUpdateMs: Long = 3_000,
+    /** Скільки чекати луни перед повтором START/STOP. */
+    val echoWaitMs: Long = 400,
+    /**
+     * START — 1 кадр і повтор лише без луни: другий START після фізичного Стопу міг би знову
+     * запустити полотно. STOP — так само: два кадри STOP клавіатура може прийняти за два
+     * натискання (скидання підсумку). Остаточні значення — після перевірки на доріжці (HIL).
+     */
+    val startRepeat: CommandRepeat = CommandRepeat(frames = 1, retriesIfNoEcho = 1),
+    val stopRepeat: CommandRepeat = CommandRepeat(frames = 1, retriesIfNoEcho = 1),
+    /** SET_SPEED/SET_INCLINE — 2 кадри, як перевірено tx.sh. */
+    val setRepeat: CommandRepeat = CommandRepeat(frames = 2),
 ) {
     init {
         require(txPeriodMs > 0 && staleAfterMs in 1 until lostAfterMs) { "некоректні таймаути: $this" }

@@ -37,6 +37,12 @@ public class VirtualTreadmill(startNanos: Long = 0, private val config: Config =
         val startSpeedTenthsKmh: Int = 3,
         val maxSpeedTenthsKmh: Int = 220,
         val maxInclinePercent: Int = 15,
+        /**
+         * Кнопки швидкості й нахилу дають одноразову подію в b5 (коди Bodi: 6/7 ±швидкість,
+         * 8/9 ±нахил, 10 пресет швидкості, 17 пресет нахилу), зокрема під час відліку.
+         * На R804 не спостерігалось — тому вимкнено за замовчуванням.
+         */
+        val buttonEvents: Boolean = false,
     ) {
         init {
             require(byteSpacingMs * Protocol.STATUS_FRAME_LENGTH < framePeriodMs) { "байти кадру не вміщаються в період" }
@@ -113,21 +119,27 @@ public class VirtualTreadmill(startNanos: Long = 0, private val config: Config =
 
     public fun pressStop(): Unit = stopRequested()
 
-    public fun pressSpeedPreset(speedTenthsKmh: Int) {
-        if (phase == Phase.RUNNING) this.speedTenthsKmh = clampSpeed(speedTenthsKmh)
+    public fun pressSpeedPreset(speedTenthsKmh: Int): Unit = setSpeedByButton(speedTenthsKmh, EVENT_SPEED_PRESET)
+
+    public fun pressSpeedUp(): Unit = setSpeedByButton(speedTenthsKmh + 1, EVENT_SPEED_UP)
+
+    public fun pressSpeedDown(): Unit = setSpeedByButton(speedTenthsKmh - 1, EVENT_SPEED_DOWN)
+
+    public fun pressInclinePreset(percent: Int): Unit = setInclineByButton(percent, EVENT_INCLINE_PRESET)
+
+    public fun pressInclineUp(): Unit = setInclineByButton(inclinePercent + 1, EVENT_INCLINE_UP)
+
+    public fun pressInclineDown(): Unit = setInclineByButton(inclinePercent - 1, EVENT_INCLINE_DOWN)
+
+    private fun setSpeedByButton(value: Int, event: Int) {
+        if (config.buttonEvents && phase != Phase.IDLE) oneShotEvent = event
+        if (phase == Phase.RUNNING) speedTenthsKmh = clampSpeed(value)
     }
 
-    public fun pressSpeedUp(): Unit = pressSpeedPreset(speedTenthsKmh + 1)
-
-    public fun pressSpeedDown(): Unit = pressSpeedPreset(speedTenthsKmh - 1)
-
-    public fun pressInclinePreset(percent: Int) {
-        if (phase == Phase.RUNNING) inclinePercent = percent.coerceIn(0, config.maxInclinePercent)
+    private fun setInclineByButton(value: Int, event: Int) {
+        if (config.buttonEvents && phase != Phase.IDLE) oneShotEvent = event
+        if (phase == Phase.RUNNING) inclinePercent = value.coerceIn(0, config.maxInclinePercent)
     }
-
-    public fun pressInclineUp(): Unit = pressInclinePreset(inclinePercent + 1)
-
-    public fun pressInclineDown(): Unit = pressInclinePreset(inclinePercent - 1)
 
     /** Ключ безпеки вийнято. Припущення: полотно зупиняється одразу, без гальмування 63. */
     public fun pullKey() {
@@ -295,5 +307,11 @@ public class VirtualTreadmill(startNanos: Long = 0, private val config: Config =
         const val COUNTDOWN_DIGITS = 3
         const val HEARTBEAT_ON = 0x07
         const val MAX_DISTANCE = 25_599
+        const val EVENT_SPEED_UP = 6
+        const val EVENT_SPEED_DOWN = 7
+        const val EVENT_INCLINE_UP = 8
+        const val EVENT_INCLINE_DOWN = 9
+        const val EVENT_SPEED_PRESET = 10
+        const val EVENT_INCLINE_PRESET = 17
     }
 }

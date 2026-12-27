@@ -75,7 +75,8 @@ class QaArbiterAndGateTest {
         assertEquals(CommandResult.ACCEPTED, sim.link.stop(ControlSource.LocalUi))
         sim.run(6_000)
         assertEquals(AbortReason.STOP_REQUESTED, sim.snapshot().startSequence.abortReason)
-        assertEquals(2, sim.stopFramesSent())
+        // Політика Судді (етап 1, доопрацювання): STOP — 1 кадр, повтор лише без луни 02/63.
+        assertEquals(1, sim.stopFramesSent())
         assertEquals(0, sim.sent.count { it.command == CommandCode.SET_SPEED })
         assertEquals(VirtualTreadmill.Phase.IDLE, sim.treadmill.phase)
     }

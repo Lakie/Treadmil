@@ -44,7 +44,6 @@ class QaLinkBugsTest {
     // поставив джерело на паузу / джерело зникло / зв'язок LOST — і перебивають кнопку людини.
     // ------------------------------------------------------------------------------------------
 
-    @Disabled("BUG-1: кадри програми в черзі перебивають кнопку клавіатури після паузи")
     @Test
     fun `BUG-1a keypad button pressed together with a program command wins - the queued program frames are dropped`() {
         val sim = Sim()
@@ -58,7 +57,6 @@ class QaLinkBugsTest {
         assertEquals(50, sim.treadmill.speedTenthsKmh, "ручна зміна має пріоритет над програмою (Р3a)")
     }
 
-    @Disabled("BUG-1: release() не прибирає з черги кадри зниклого джерела")
     @Test
     fun `BUG-1b after release no more command frames of the vanished source are transmitted`() {
         val sim = Sim(TreadmillLink(policy = allowAll))
@@ -72,7 +70,6 @@ class QaLinkBugsTest {
         assertEquals(emptyList(), after.map { it.command to it.speedTenthsKmh }, "кадри після release()")
     }
 
-    @Disabled("BUG-1: черга не обмежена — 30 рухів повзунка доходять до доріжки за 12 с")
     @Test
     fun `BUG-1c a burst of speed changes from the screen does not build a multi-second backlog`() {
         val sim = Sim()
@@ -83,7 +80,6 @@ class QaLinkBugsTest {
         assertTrue(sim.sent.size < 200)
     }
 
-    @Disabled("BUG-1: після LOST лінк і далі передає накопичені команди руху")
     @Test
     fun `BUG-1d no motion command is transmitted once the link is LOST`() {
         val sim = Sim(TreadmillLink(policy = allowAll))
@@ -103,7 +99,6 @@ class QaLinkBugsTest {
     // tx-speed40-incline3), від 22 км/год — ~26 с. Кадри 63 після 3 с вважаються кнопкою клавіатури.
     // ------------------------------------------------------------------------------------------
 
-    @Disabled("BUG-2: кадри 63 нашого ж STOP після 3 с приписуються клавіатурі")
     @Test
     fun `BUG-2 own STOP of an external app from 5 km per h does not pause it`() {
         val sim = Sim(TreadmillLink(policy = allowAll))
@@ -126,7 +121,6 @@ class QaLinkBugsTest {
     // поле швидкості з CMD 22 — не перевірено (у дампі tx-speed40-incline3 воно збігалося).
     // ------------------------------------------------------------------------------------------
 
-    @Disabled("BUG-3: SET_INCLINE на 0.3 км/год несе швидкість 1.0 км/год")
     @Test
     fun `BUG-3a incline change right after the countdown carries the current 0_3 km per h, not 1_0`() {
         val sim = Sim()
@@ -138,7 +132,6 @@ class QaLinkBugsTest {
         assertEquals(3, frame.speedTenthsKmh, "зміна нахилу не повинна міняти швидкість")
     }
 
-    @Disabled("BUG-3: ліміт профілю в SET_INCLINE тягне вниз швидкість, задану кнопками")
     @Test
     fun `BUG-3b incline change from the screen keeps the keypad speed above the profile limit`() {
         val sim = Sim()
@@ -152,7 +145,6 @@ class QaLinkBugsTest {
         assertEquals(120, incline.speedTenthsKmh, "SET_INCLINE не повинен знижувати швидкість до ліміту профілю")
     }
 
-    @Disabled("BUG-3: ліміт профілю в SET_SPEED тягне вниз нахил, заданий кнопками")
     @Test
     fun `BUG-3c speed change from the screen carries the keypad incline above the profile limit`() {
         val sim = Sim()
@@ -171,7 +163,6 @@ class QaLinkBugsTest {
     // Після паузи кадрів 0.5…3 с (STALE, не LOST) safeForUpdate = true вже з першим кадром.
     // ------------------------------------------------------------------------------------------
 
-    @Disabled("BUG-4: після STALE лічильник спокою не починається заново")
     @Test
     fun `BUG-4 after a 1_5 s frame gap the gate needs another 3 s of valid frames`() {
         val sim = Sim()
@@ -215,7 +206,6 @@ class QaLinkBugsTest {
         }
     }
 
-    @Disabled("BUG-5: RuntimeException зі слухача зупиняє LinkRunner без onError")
     @Test
     fun `BUG-5 a throwing listener does not silently kill the link thread`() {
         val idle = ByteArray(Protocol.STATUS_FRAME_LENGTH).also {
@@ -237,7 +227,7 @@ class QaLinkBugsTest {
     }
 
     @Test
-    fun `precondition for BUG-5 - a listener exception propagates out of onBytes`() {
+    fun `after BUG-5 fix - a listener exception does not propagate out of onBytes`() {
         val link = TreadmillLink()
         var thrown: Throwable? = null
         link.addListener { throw IllegalStateException("помилка в UI") }
@@ -250,7 +240,8 @@ class QaLinkBugsTest {
         } catch (e: IllegalStateException) {
             thrown = e
         }
-        assertTrue(thrown != null, "виняток слухача виходить з onBytes у LinkRunner")
+        assertNull(thrown, "виняток слухача не виходить з onBytes у LinkRunner")
+        assertTrue(link.listenerErrors > 0, "виняток враховано")
     }
 
     // ------------------------------------------------------------------------------------------

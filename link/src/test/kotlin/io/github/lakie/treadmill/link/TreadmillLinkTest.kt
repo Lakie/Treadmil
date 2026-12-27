@@ -68,7 +68,7 @@ class TreadmillLinkTest {
     }
 
     @Test
-    fun `start sequence - START, countdown, SET_SPEED, SET_INCLINE, each command exactly 2 frames`() {
+    fun `start sequence - START once (echo), countdown, SET_SPEED and SET_INCLINE 2 frames each`() {
         val sim = Sim()
         sim.run(500)
         assertEquals(CommandResult.ACCEPTED, sim.link.start(ControlSource.LocalUi, 40, 3))
@@ -82,7 +82,7 @@ class TreadmillLinkTest {
             acc
         }.filter { it.first != CommandCode.NONE }
         assertEquals(
-            listOf(CommandCode.START to 2, CommandCode.SET_SPEED to 2, CommandCode.SET_INCLINE to 2),
+            listOf(CommandCode.START to 1, CommandCode.SET_SPEED to 2, CommandCode.SET_INCLINE to 2),
             runs,
         )
         assertEquals(0, sim.stopFramesSent())
@@ -141,7 +141,7 @@ class TreadmillLinkTest {
     }
 
     @Test
-    fun `stop from the screen sends STOP twice and the belt brakes, program may not stop`() {
+    fun `stop from the screen sends one STOP (echoed) and the belt brakes, program may not stop`() {
         val sim = Sim()
         startByKeypad(sim)
         assertEquals(CommandResult.REJECTED_NOT_ALLOWED, sim.link.stop(ControlSource.Program))
@@ -149,8 +149,7 @@ class TreadmillLinkTest {
         assertEquals(0, sim.stopFramesSent())
         assertEquals(CommandResult.ACCEPTED, sim.link.stop(ControlSource.LocalUi))
         assertTrue(sim.runUntil(10_000) { it.motion == Motion.IDLE })
-        assertEquals(2, sim.stopFramesSent())
-        assertTrue(sim.sent.indexOfFirst { it.command == CommandCode.STOP }.let { sim.sent[it + 1].command == CommandCode.STOP })
+        assertEquals(1, sim.stopFramesSent())
     }
 
     @Test

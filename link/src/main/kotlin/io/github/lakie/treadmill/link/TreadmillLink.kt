@@ -6,7 +6,6 @@ import io.github.lakie.treadmill.protocol.Commands
 import io.github.lakie.treadmill.protocol.KeypadEvent
 import io.github.lakie.treadmill.protocol.KeypadStatus
 import io.github.lakie.treadmill.protocol.KeypadStatusParser
-import io.github.lakie.treadmill.protocol.Protocol
 import io.github.lakie.treadmill.protocol.TreadmillLimits
 
 /**
@@ -14,27 +13,33 @@ import io.github.lakie.treadmill.protocol.TreadmillLimits
  * для передачі кожні [LinkConfig.txPeriodMs] мс (ADR 0001, Р1, Р3, Р3a).
  *
  * Детермінований і без потоків: байти подає [onBytes], кадр для передачі бере [nextTxFrame],
- * час передається явно. Потоки і порт — у [LinkRunner]. Методи синхронізовані: UI і сервіс
- * можуть викликати їх з інших потоків.
+ * час передається явно. Потоки і порт — у [LinkRunner]. Стан захищено внутрішнім замком; слухачі
+ * викликаються **поза** замком, а їхні винятки не виходять за межі лінку.
  *
  * **Інваріант безпеки (Р1):** кадр STOP формується лише в [stop], тобто за явною дією людини
  * (LOCAL_UI) або стороннього застосунку з дозволом «керування». Втрата зв'язку, тайм-аути,
  * переривання послідовності старту, зникнення джерела, [prepareForUpdate], [close] — нічого не
  * шлють, полотно лишається як було. Аварійна зупинка — лише апаратна (ключ, кнопка Стоп).
  *
- * Команди подієві: кожна займає [Protocol.COMMAND_REPEAT_FRAMES] кадри, у решті кадрів `CMD = 0`.
- * Порожні кадри повторюють поточні швидкість і нахил із кадрів клавіатури (так поводився штатний
- * застосунок і так перевірено на доріжці).
+ * Черга команд (Р3a):
+ * - швидкість і нахил коалесцуються — у черзі лише останнє значення кожного;
+ * - кнопка клавіатури, ручна зміна з екрана (для автоматичних джерел), [release], STALE/LOST
+ *   викидають команди руху з черги; STOP від людини лишається;
+ * - без зв'язку (STALE/LOST) команди руху не передаються;
+ * - у кадрі SET_SPEED нахил, а в SET_INCLINE швидкість — поточні з останнього кадру стану, без
+ *   обрізання лімітами: обрізається лише значення, яке змінюємо;
+ * - повтори кадрів — [LinkConfig.startRepeat], [LinkConfig.stopRepeat], [LinkConfig.setRepeat].
+ * У кадрах без команди (`CMD = 0`) — поточні швидкість і нахил із кадрів клавіатури.
  */
 public class TreadmillLink(
     private val config: LinkConfig = LinkConfig(),
     limits: TreadmillLimits = TreadmillLimits.DEFAULT,
     policy: ExternalPolicy = ExternalPolicy.DENY_ALL,
 ) {
+    private val lock = Any()
     private val parser = KeypadStatusParser()
     private val motionTracker = MotionTracker()
     private val arbiter = Arbiter(policy)
-    private val txQueue = ArrayDeque<CommandFrame>()
 
     private var limits: TreadmillLimits = limits
     private var lastStatus: KeypadStatus? = null
@@ -42,175 +47,223 @@ public class TreadmillLink(
     private var idleSinceNanos: Long? = null
     private var keyRemovedSinceIdle = false
     private var closed = false
-    private var lastStopSentAtNanos: Long? = null
     private var nowNanos = 0L
 
-    // Очікування від наших команд — щоб відрізнити їх від натискань кнопок.
-    private var expectedSpeed: Int? = null
-    private var expectedIncline: Int? = null
-    private var expectationDeadline = 0L
+    // ---- Черга: одна команда «в польоті» + коалесцовані очікувані.
+    private class Pending(val value: Int, val source: ControlSource)
+
+    private class Inflight(val code: CommandCode, val value: Int, val source: ControlSource?, var framesLeft: Int, var retriesLeft: Int, var sentAtNanos: Long)
+
+    private var stopRequested = false
+    private var pendingStart: Pending? = null
+    private var pendingSpeed: Pending? = null
+    private var pendingIncline: Pending? = null
+    private var inflight: Inflight? = null
+
+    // ---- Луна і атрибуція.
+    private var lastAnyEventAtNanos = Long.MIN_VALUE
+    private var lastStopEchoAtNanos = Long.MIN_VALUE
     private var startRequestedAtNanos: Long? = null
+    private var ourStopSinceNanos: Long? = null
+
+    // Значення, які ми просили (щоб відрізнити наші зміни від кнопок): значення → дедлайн.
+    private val ourSpeeds = HashMap<Int, Long>()
+    private val ourInclines = HashMap<Int, Long>()
+
+    // Підтвердження ручної зміни другим кадром (захист від одиночного хибного кадру).
+    private var confirmedSpeed: Int? = null
+    private var confirmedIncline: Int? = null
+    private var suspectSpeed: Int? = null
+    private var suspectIncline: Int? = null
 
     private var sequence = StartSequenceState.NONE
     private var sequenceDeadline = 0L
 
-    private val listeners = ArrayList<(LinkSnapshot) -> Unit>()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<(LinkSnapshot) -> Unit>()
+
+    @Volatile
+    private var dirty = false
+
+    /** Скільки винятків кинули слухачі (для діагностики; лінк їх ковтає). */
+    @Volatile
+    public var listenerErrors: Int = 0
+        private set
 
     // ---------------------------------------------------------------- RX / TX
 
     /** Байти з порту, прочитані в момент [timestampNanos]. */
-    @Synchronized
     public fun onBytes(bytes: ByteArray, offset: Int, length: Int, timestampNanos: Long) {
-        advanceTime(timestampNanos)
-        parser.feed(bytes, offset, length, timestampNanos) { onStatus(it, timestampNanos) }
+        synchronized(lock) {
+            advanceTime(timestampNanos)
+            parser.feed(bytes, offset, length, timestampNanos) { onStatus(it, timestampNanos) }
+        }
+        dispatch()
     }
 
     /**
      * Наступний кадр для передачі (викликати кожні [LinkConfig.txPeriodMs]).
      * `null` — лінк закрито, передавати нічого не можна.
      */
-    @Synchronized
     public fun nextTxFrame(nowNanos: Long): ByteArray? {
-        advanceTime(nowNanos)
-        if (closed) return null
-        val frame = txQueue.removeFirstOrNull() ?: idleFrame()
-        if (frame.command == CommandCode.STOP) lastStopSentAtNanos = nowNanos
-        return frame.encode()
+        val frame = synchronized(lock) {
+            advanceTime(nowNanos)
+            if (closed) null else chooseFrame().encode()
+        }
+        dispatch()
+        return frame
     }
 
     /** Транспорт упав або закрився. STOP не шлеться; зв'язок стане LOST за таймаутом. */
-    @Synchronized
     public fun onTransportError() {
-        parser.reset()
+        synchronized(lock) { parser.reset() }
     }
 
     // ---------------------------------------------------------------- Керування
 
     /** Старт за Р3a: START → відлік → SET_SPEED → SET_INCLINE. Переривання ніколи не шле STOP. */
-    @Synchronized
-    public fun start(source: ControlSource, targetSpeedTenthsKmh: Int, targetInclinePercent: Int = 0): CommandResult {
-        precheck()?.let { return it }
-        if (motion() != Motion.IDLE) return CommandResult.REJECTED_NOT_IDLE
+    public fun start(source: ControlSource, targetSpeedTenthsKmh: Int, targetInclinePercent: Int = 0): CommandResult = command {
+        precheck()?.let { return@command it }
+        if (motion() != Motion.IDLE) return@command CommandResult.REJECTED_NOT_IDLE
         // Ключ вийнято в цьому спокої: сторонній застосунок не стартує (Р3a). Людина біля консолі — може.
-        if (keyRemovedSinceIdle && source is ControlSource.External) return CommandResult.REJECTED_KEY_REMOVED
-        if (sequence.isActive) return CommandResult.REJECTED_BUSY
+        if (keyRemovedSinceIdle && source is ControlSource.External) return@command CommandResult.REJECTED_KEY_REMOVED
+        if (sequence.isActive || pendingStart != null) return@command CommandResult.REJECTED_BUSY
         val decision = arbiter.authorize(source, Arbiter.Action.START)
-        if (decision != CommandResult.ACCEPTED) return decision
+        if (decision != CommandResult.ACCEPTED) return@command decision
         arbiter.onAccepted(source, Arbiter.Action.START)
         val speed = limits.clampSpeed(targetSpeedTenthsKmh)
         val incline = if (targetInclinePercent <= 0) 0 else limits.clampIncline(targetInclinePercent)
-        enqueue(Commands.start(speed, limits))
+        pendingStart = Pending(speed, source)
         startRequestedAtNanos = nowNanos
         setSequence(StartSequenceState(StartPhase.STARTING, source, speed, incline), config.startAckTimeoutMs)
-        notifyListeners()
-        return CommandResult.ACCEPTED
+        CommandResult.ACCEPTED
     }
 
     /**
      * STOP — **єдиний** шлях, яким застосунок шле STOP. Лише за явною дією людини (LOCAL_UI)
      * або стороннього застосунку з дозволом «керування»; програмі тренування заборонено.
-     * Надсилається навіть при нестабільному зв'язку: це дія людини, і зайвий STOP безпечний.
+     * Надсилається навіть при нестабільному зв'язку: це дія людини.
      */
-    @Synchronized
-    public fun stop(source: ControlSource): CommandResult {
-        if (closed) return CommandResult.REJECTED_CLOSED
+    public fun stop(source: ControlSource): CommandResult = command {
+        if (closed) return@command CommandResult.REJECTED_CLOSED
         val decision = arbiter.authorize(source, Arbiter.Action.STOP)
-        if (decision != CommandResult.ACCEPTED) return decision
+        if (decision != CommandResult.ACCEPTED) return@command decision
         arbiter.onAccepted(source, Arbiter.Action.STOP)
         abortSequence(AbortReason.STOP_REQUESTED)
-        txQueue.clear()
-        clearExpectations()
-        enqueue(Commands.stop())
-        lastStopSentAtNanos = nowNanos
-        notifyListeners()
-        return CommandResult.ACCEPTED
+        dropMotion(null)
+        stopRequested = true
+        ourStopSinceNanos = nowNanos
+        CommandResult.ACCEPTED
     }
 
-    @Synchronized
-    public fun setSpeed(source: ControlSource, speedTenthsKmh: Int): CommandResult {
-        precheck()?.let { return it }
-        if (motion() != Motion.MOVING) return CommandResult.REJECTED_NOT_MOVING
+    public fun setSpeed(source: ControlSource, speedTenthsKmh: Int): CommandResult = command {
+        precheck()?.let { return@command it }
+        if (motion() != Motion.MOVING) return@command CommandResult.REJECTED_NOT_MOVING
         val decision = arbiter.authorize(source, Arbiter.Action.CONTROL)
-        if (decision != CommandResult.ACCEPTED) return decision
-        arbiter.onAccepted(source, Arbiter.Action.CONTROL)
-        if (source != sequence.source) abortSequence(AbortReason.SUPERSEDED)
+        if (decision != CommandResult.ACCEPTED) return@command decision
+        acceptControl(source)
         val speed = limits.clampSpeed(speedTenthsKmh)
-        enqueue(Commands.setSpeed(speed, currentIncline(), limits))
-        expect(speed = speed)
-        notifyListeners()
-        return CommandResult.ACCEPTED
+        pendingSpeed = Pending(speed, source)
+        if (inflight?.code == CommandCode.SET_SPEED) inflight = null
+        markOurs(ourSpeeds, speed)
+        CommandResult.ACCEPTED
     }
 
-    @Synchronized
-    public fun setIncline(source: ControlSource, inclinePercent: Int): CommandResult {
-        precheck()?.let { return it }
-        if (motion() != Motion.MOVING) return CommandResult.REJECTED_NOT_MOVING
+    public fun setIncline(source: ControlSource, inclinePercent: Int): CommandResult = command {
+        precheck()?.let { return@command it }
+        if (motion() != Motion.MOVING) return@command CommandResult.REJECTED_NOT_MOVING
         val decision = arbiter.authorize(source, Arbiter.Action.CONTROL)
-        if (decision != CommandResult.ACCEPTED) return decision
-        arbiter.onAccepted(source, Arbiter.Action.CONTROL)
-        if (source != sequence.source) abortSequence(AbortReason.SUPERSEDED)
+        if (decision != CommandResult.ACCEPTED) return@command decision
+        acceptControl(source)
         val incline = limits.clampIncline(inclinePercent)
-        enqueue(Commands.setIncline(currentSpeedForCommand(), incline, limits))
-        expect(incline = incline)
-        notifyListeners()
-        return CommandResult.ACCEPTED
+        pendingIncline = Pending(incline, source)
+        if (inflight?.code == CommandCode.SET_INCLINE) inflight = null
+        markOurs(ourInclines, incline)
+        CommandResult.ACCEPTED
     }
 
     /** Повернути керування автоматичному джерелу після ручного втручання (явна дія). */
-    @Synchronized
-    public fun resume(source: ControlSource): Boolean = arbiter.resume(source).also { notifyListeners() }
+    public fun resume(source: ControlSource): Boolean = command { arbiter.resume(source) }
 
-    /** Джерело зникло (застосунок закрився, програма завершилась). Полотно лишається як було. */
-    @Synchronized
+    /** Джерело зникло (застосунок закрився, програма завершилась). Його команди руху викидаються; полотно лишається як було. */
     public fun release(source: ControlSource) {
-        arbiter.release(source)
-        if (sequence.source == source) abortSequence(AbortReason.SUPERSEDED)
-        notifyListeners()
+        command {
+            arbiter.release(source)
+            if (sequence.source == source) abortSequence(AbortReason.SUPERSEDED)
+            dropMotion(source)
+        }
     }
 
     /** Ліміти профілю; обрізаються загальними [TreadmillLimits.DEFAULT]. */
-    @Synchronized
     public fun setLimits(profileLimits: TreadmillLimits) {
-        limits = TreadmillLimits.DEFAULT.narrowedBy(profileLimits)
+        synchronized(lock) { limits = TreadmillLimits.DEFAULT.narrowedBy(profileLimits) }
     }
 
     /**
      * Підготовка до самопереустановки (Р7.6): черга очищається, передача припиняється назавжди
      * для цього екземпляра. **STOP не шлеться.** Після цього [nextTxFrame] повертає `null`.
      */
-    @Synchronized
     public fun prepareForUpdate() {
-        shutdown()
+        command { shutdown() }
     }
 
     /** Закрити лінк. STOP не шлеться. */
-    @Synchronized
     public fun close() {
-        shutdown()
+        command { shutdown() }
     }
 
     // ---------------------------------------------------------------- Стан
 
-    @Synchronized
     public fun snapshot(nowNanos: Long): LinkSnapshot {
-        advanceTime(nowNanos)
-        return buildSnapshot()
+        val s = synchronized(lock) {
+            advanceTime(nowNanos)
+            buildSnapshot()
+        }
+        dispatch()
+        return s
     }
 
-    @Synchronized
     public fun addListener(listener: (LinkSnapshot) -> Unit) {
         listeners += listener
     }
 
     // ---------------------------------------------------------------- Внутрішнє
 
+    private inline fun <T> command(block: () -> T): T {
+        val result = synchronized(lock) {
+            dirty = true
+            block()
+        }
+        dispatch()
+        return result
+    }
+
+    /** Сповіщає слухачів поза замком; виняток слухача не зупиняє лінк і потік [LinkRunner]. */
+    private fun dispatch() {
+        if (!dirty || listeners.isEmpty()) {
+            dirty = false
+            return
+        }
+        val snapshot = synchronized(lock) {
+            dirty = false
+            buildSnapshot()
+        }
+        for (listener in listeners) {
+            try {
+                listener(snapshot)
+            } catch (e: Throwable) {
+                if (e is VirtualMachineError) throw e
+                listenerErrors++
+            }
+        }
+    }
+
     private fun shutdown() {
         if (closed) return
         abortSequence(AbortReason.CLOSED)
-        txQueue.clear()
-        clearExpectations()
+        dropMotion(null)
+        stopRequested = false
+        inflight = null
         closed = true
-        notifyListeners()
     }
 
     private fun precheck(): CommandResult? = when {
@@ -219,22 +272,103 @@ public class TreadmillLink(
         else -> null
     }
 
-    private fun enqueue(frame: CommandFrame) {
-        repeat(Protocol.COMMAND_REPEAT_FRAMES) { txQueue.addLast(frame) }
+    private fun acceptControl(source: ControlSource) {
+        arbiter.onAccepted(source, Arbiter.Action.CONTROL)
+        if (source != sequence.source) abortSequence(AbortReason.SUPERSEDED)
+        // Ручна зміна з екрана: команди автоматичного джерела з черги більше не діють.
+        if (source == ControlSource.LocalUi) arbiter.automatic?.let { dropMotion(it) }
+    }
+
+    /** Викидає команди руху з черги: усі ([source] = null) або лише від [source]. STOP лишається. */
+    private fun dropMotion(source: ControlSource?) {
+        fun matches(s: ControlSource?) = source == null || s == source
+        if (pendingStart?.source?.let(::matches) == true) pendingStart = null
+        if (pendingSpeed?.source?.let(::matches) == true) pendingSpeed = null
+        if (pendingIncline?.source?.let(::matches) == true) pendingIncline = null
+        val f = inflight
+        if (f != null && f.code != CommandCode.STOP && matches(f.source)) inflight = null
+        if (source == null) startRequestedAtNanos = null
+    }
+
+    private fun hasPendingMotion(): Boolean =
+        pendingStart != null || pendingSpeed != null || pendingIncline != null || (inflight?.code?.let { it != CommandCode.STOP } == true)
+
+    // ---- Вибір кадру
+
+    private fun chooseFrame(): CommandFrame {
+        val connected = connection() == Connection.CONNECTED
+        if (!connected) dropMotion(null)
+        if (stopRequested && inflight?.code != CommandCode.STOP) {
+            stopRequested = false
+            inflight = Inflight(CommandCode.STOP, 0, null, config.stopRepeat.frames, config.stopRepeat.retriesIfNoEcho, nowNanos)
+        }
+        inflight?.let { f ->
+            if (f.code != CommandCode.STOP && (!connected || suspectPending())) return idleFrame()
+            if (f.framesLeft > 0) return send(f)
+            val echoed = when (f.code) {
+                CommandCode.STOP -> lastStopEchoAtNanos >= f.sentAtNanos
+                CommandCode.START -> lastAnyEventAtNanos >= f.sentAtNanos || motionTracker.motion == Motion.COUNTDOWN
+                else -> true
+            }
+            when {
+                echoed || f.retriesLeft <= 0 -> inflight = null
+                nowNanos - f.sentAtNanos >= config.echoWaitMs * NANOS_PER_MS -> {
+                    f.retriesLeft--
+                    f.framesLeft = 1
+                    f.sentAtNanos = nowNanos
+                    return send(f)
+                }
+                else -> return idleFrame() // чекаємо луну, нічого іншого не шлемо
+            }
+        }
+        if (!connected || suspectPending()) return idleFrame()
+        pendingStart?.let {
+            pendingStart = null
+            return send(Inflight(CommandCode.START, it.value, it.source, config.startRepeat.frames, config.startRepeat.retriesIfNoEcho, nowNanos))
+        }
+        if (motionTracker.motion == Motion.MOVING) {
+            pendingSpeed?.let {
+                pendingSpeed = null
+                return send(Inflight(CommandCode.SET_SPEED, it.value, it.source, config.setRepeat.frames, 0, nowNanos))
+            }
+            pendingIncline?.let {
+                pendingIncline = null
+                return send(Inflight(CommandCode.SET_INCLINE, it.value, it.source, config.setRepeat.frames, 0, nowNanos))
+            }
+        }
+        return idleFrame()
+    }
+
+    private fun send(f: Inflight): CommandFrame {
+        f.framesLeft--
+        inflight = f
+        dirty = true
+        val status = lastStatus
+        val currentSpeed = (status?.speedTenthsKmh ?: 0).coerceIn(0, U16_MAX)
+        val currentIncline = (status?.inclinePercent ?: 0).coerceIn(0, U8_MAX)
+        return when (f.code) {
+            CommandCode.STOP -> Commands.stop()
+            CommandCode.START -> Commands.start(f.value, limits)
+            CommandCode.SET_SPEED -> {
+                markOurs(ourSpeeds, f.value)
+                CommandFrame(f.value, currentIncline, CommandCode.SET_SPEED)
+            }
+            CommandCode.SET_INCLINE -> {
+                markOurs(ourInclines, f.value)
+                CommandFrame(currentSpeed, f.value, CommandCode.SET_INCLINE)
+            }
+            else -> idleFrame()
+        }
     }
 
     private fun idleFrame(): CommandFrame {
         val status = lastStatus ?: return Commands.idle()
-        return CommandFrame(
-            status.speedTenthsKmh.coerceIn(0, 0xFFFF),
-            status.inclinePercent.coerceIn(0, 0xFF),
-            CommandCode.NONE,
-        )
+        return CommandFrame(status.speedTenthsKmh.coerceIn(0, U16_MAX), status.inclinePercent.coerceIn(0, U8_MAX), CommandCode.NONE)
     }
 
-    private fun currentIncline(): Int = lastStatus?.inclinePercent ?: 0
+    private fun suspectPending(): Boolean = suspectSpeed != null || suspectIncline != null
 
-    private fun currentSpeedForCommand(): Int = expectedSpeed ?: lastStatus?.speedTenthsKmh ?: limits.minSpeedTenthsKmh
+    // ---- Час і зв'язок
 
     private fun connection(): Connection {
         val last = lastFrameAtNanos ?: return Connection.LOST
@@ -250,43 +384,78 @@ public class TreadmillLink(
 
     private fun advanceTime(now: Long) {
         if (now > nowNanos) nowNanos = now
-        val wasConnected = connection()
-        if (wasConnected != Connection.CONNECTED) {
+        val c = connection()
+        if (c != Connection.CONNECTED) {
             if (sequence.isActive) abortSequence(AbortReason.LINK_LOST)
-            if (wasConnected == Connection.LOST && motionTracker.motion != Motion.UNKNOWN) {
+            if (hasPendingMotion()) {
+                dropMotion(null)
+                dirty = true
+            }
+            // Р7.4: «валідні кадри ≥ 3 с» — після будь-якої паузи спокій рахується заново.
+            idleSinceNanos = null
+            suspectSpeed = null
+            suspectIncline = null
+            if (c == Connection.LOST && motionTracker.motion != Motion.UNKNOWN) {
                 motionTracker.onLinkLost()
-                idleSinceNanos = null
-                notifyListeners()
+                confirmedSpeed = null
+                confirmedIncline = null
+                dirty = true
             }
         }
         if (sequence.isActive && nowNanos > sequenceDeadline) abortSequence(AbortReason.TIMEOUT)
-        if ((expectedSpeed != null || expectedIncline != null) && nowNanos > expectationDeadline) clearExpectations()
+        ourSpeeds.values.removeAll { it < nowNanos }
+        ourInclines.values.removeAll { it < nowNanos }
+        ourStopSinceNanos?.let { if (nowNanos - it > config.stopAttributionMaxMs * NANOS_PER_MS) ourStopSinceNanos = null }
     }
 
+    // ---- Кадри стану
+
     private fun onStatus(status: KeypadStatus, at: Long) {
-        val previous = lastStatus
         lastStatus = status
         lastFrameAtNanos = at
+        dirty = true
         val previousMotion = motionTracker.motion
         val motion = motionTracker.update(status)
+        val event = status.event
 
-        when (status.event) {
+        if (status.eventCode != 0) lastAnyEventAtNanos = at
+        if (event == KeypadEvent.STOP || event == KeypadEvent.BRAKING || event == KeypadEvent.QUICK_STOP) lastStopEchoAtNanos = at
+
+        when (event) {
             KeypadEvent.QUICK_STOP -> {
                 keyRemovedSinceIdle = true
                 abortSequence(AbortReason.KEY_REMOVED)
-                arbiter.onManual()
+                onKeypadManual()
             }
             KeypadEvent.START -> if (!ourStartPending()) {
                 abortSequence(AbortReason.KEYPAD)
-                arbiter.onManual()
+                onKeypadManual()
             }
-            KeypadEvent.STOP, KeypadEvent.BRAKING -> if (!ourStopRecent()) {
+            KeypadEvent.STOP, KeypadEvent.BRAKING -> if (ourStopSinceNanos == null) {
                 abortSequence(AbortReason.KEYPAD)
-                arbiter.onManual()
+                onKeypadManual()
+            }
+            // Кнопки швидкості й нахилу клавіатури (коди Bodi 6–22) — ручне втручання.
+            KeypadEvent.SPEED_UP, KeypadEvent.SPEED_DOWN, KeypadEvent.INCLINE_UP, KeypadEvent.INCLINE_DOWN,
+            KeypadEvent.SPEED_PRESET, KeypadEvent.INCLINE_PRESET,
+            -> {
+                abortSequence(AbortReason.KEYPAD)
+                onKeypadManual()
             }
             else -> Unit
         }
-        if (previous != null && previousMotion == Motion.MOVING && motion == Motion.MOVING) detectKeypadChange(previous, status)
+        // Атрибуція нашого STOP — до кінця гальмування (02) або спокою.
+        if (ourStopSinceNanos != null && (event == KeypadEvent.STOP || (motion == Motion.IDLE && previousMotion != Motion.IDLE))) {
+            ourStopSinceNanos = null
+        }
+        if (motion == Motion.MOVING && previousMotion == Motion.MOVING) {
+            detectKeypadChange(status)
+        } else {
+            confirmedSpeed = status.speedTenthsKmh
+            confirmedIncline = status.inclinePercent
+            suspectSpeed = null
+            suspectIncline = null
+        }
 
         if (motion == Motion.IDLE) {
             if (idleSinceNanos == null) idleSinceNanos = at
@@ -296,20 +465,45 @@ public class TreadmillLink(
             if (motion == Motion.COUNTDOWN || motion == Motion.MOVING) keyRemovedSinceIdle = false
         }
         advanceSequence(status, motion)
-        notifyListeners()
     }
 
-    private fun detectKeypadChange(previous: KeypadStatus, status: KeypadStatus) {
-        val speedChanged = status.speedTenthsKmh != previous.speedTenthsKmh
-        val inclineChanged = status.inclinePercent != previous.inclinePercent
-        val speedOurs = expectedSpeed == status.speedTenthsKmh
-        val inclineOurs = expectedIncline == status.inclinePercent
-        if (speedOurs) expectedSpeed = null
-        if (inclineOurs) expectedIncline = null
-        if ((speedChanged && !speedOurs) || (inclineChanged && !inclineOurs)) {
+    /**
+     * Зміна швидкості чи нахилу, якої ми не просили, — кнопка клавіатури. Одиночний кадр з іншим
+     * значенням лише «підозра»: поки вона є, команди руху не передаються; наступний кадр або
+     * підтверджує ручну зміну, або повертається до попереднього значення (хибний кадр, ~1/3600 пошкоджень).
+     */
+    private fun detectKeypadChange(status: KeypadStatus) {
+        val manualSpeed = classify(status.speedTenthsKmh, confirmedSpeed, suspectSpeed, ourSpeeds).also { (c, s, _) ->
+            confirmedSpeed = c
+            suspectSpeed = s
+        }.third
+        val manualIncline = classify(status.inclinePercent, confirmedIncline, suspectIncline, ourInclines).also { (c, s, _) ->
+            confirmedIncline = c
+            suspectIncline = s
+        }.third
+        if (manualSpeed || manualIncline) {
             abortSequence(AbortReason.KEYPAD)
-            arbiter.onManual()
+            onKeypadManual()
         }
+    }
+
+    /**
+     * → (підтверджене, підозра, ручна зміна). Підозру знімає лише повернення до попереднього
+     * значення (A, X, A — хибний кадр). A, X, X — ручна зміна; A, X, Y — теж (кнопку могла
+     * перекрити наша команда, але людина її натиснула).
+     */
+    private fun classify(value: Int, confirmed: Int?, suspect: Int?, ours: Map<Int, Long>): Triple<Int?, Int?, Boolean> = when {
+        suspect != null && value == confirmed -> Triple(confirmed, null, false)
+        suspect != null -> Triple(value, null, true)
+        value == confirmed -> Triple(confirmed, null, false)
+        ours.containsKey(value) -> Triple(value, null, false)
+        else -> Triple(confirmed, value, false)
+    }
+
+    /** Кнопка клавіатури: найвищий пріоритет — уся черга руху викидається, автоматичне джерело на паузі. */
+    private fun onKeypadManual() {
+        arbiter.onManual()
+        dropMotion(null)
     }
 
     private fun advanceSequence(status: KeypadStatus, motion: Motion) {
@@ -317,18 +511,18 @@ public class TreadmillLink(
         when (sequence.phase) {
             StartPhase.STARTING -> when (motion) {
                 Motion.COUNTDOWN -> setSequence(sequence.copy(phase = StartPhase.COUNTDOWN), config.countdownTimeoutMs)
-                Motion.MOVING -> sendSequenceSpeed()
+                Motion.MOVING -> requestSequenceSpeed()
                 else -> Unit
             }
             StartPhase.COUNTDOWN -> when (motion) {
-                Motion.MOVING -> sendSequenceSpeed()
+                Motion.MOVING -> requestSequenceSpeed()
                 Motion.IDLE -> abortSequence(AbortReason.KEYPAD)
                 else -> Unit
             }
             StartPhase.SETTING_SPEED -> if (status.speedTenthsKmh == sequence.targetSpeedTenthsKmh) {
                 if (sequence.targetInclinePercent != status.inclinePercent) {
-                    enqueue(Commands.setIncline(sequence.targetSpeedTenthsKmh, sequence.targetInclinePercent, limits))
-                    expect(incline = sequence.targetInclinePercent)
+                    pendingIncline = Pending(sequence.targetInclinePercent, requireNotNull(sequence.source))
+                    markOurs(ourInclines, sequence.targetInclinePercent)
                     setSequence(sequence.copy(phase = StartPhase.SETTING_INCLINE), config.commandConfirmTimeoutMs)
                 } else {
                     setSequence(sequence.copy(phase = StartPhase.DONE), 0)
@@ -341,25 +535,27 @@ public class TreadmillLink(
         }
     }
 
-    private fun sendSequenceSpeed() {
+    private fun requestSequenceSpeed() {
         startRequestedAtNanos = null
-        enqueue(Commands.setSpeed(sequence.targetSpeedTenthsKmh, currentIncline(), limits))
-        expect(speed = sequence.targetSpeedTenthsKmh)
+        pendingSpeed = Pending(sequence.targetSpeedTenthsKmh, requireNotNull(sequence.source))
+        markOurs(ourSpeeds, sequence.targetSpeedTenthsKmh)
         setSequence(sequence.copy(phase = StartPhase.SETTING_SPEED), config.commandConfirmTimeoutMs)
     }
 
     private fun setSequence(state: StartSequenceState, timeoutMs: Long) {
         sequence = state
         sequenceDeadline = nowNanos + timeoutMs * NANOS_PER_MS
+        dirty = true
     }
 
-    /** Переривання послідовності: черга її команд відкидається; **STOP не шлеться**. */
+    /** Переривання послідовності: її команди відкидаються; **STOP не шлеться**. */
     private fun abortSequence(reason: AbortReason) {
         if (!sequence.isActive) return
+        val source = sequence.source
         sequence = sequence.copy(phase = StartPhase.ABORTED, abortReason = reason)
         startRequestedAtNanos = null
-        txQueue.removeAll { it.command != CommandCode.STOP }
-        notifyListeners()
+        if (source != null) dropMotion(source)
+        dirty = true
     }
 
     private fun ourStartPending(): Boolean {
@@ -367,20 +563,8 @@ public class TreadmillLink(
         return nowNanos - at <= config.startAckTimeoutMs * NANOS_PER_MS
     }
 
-    private fun ourStopRecent(): Boolean {
-        val at = lastStopSentAtNanos ?: return false
-        return nowNanos - at <= config.stopAttributionMs * NANOS_PER_MS
-    }
-
-    private fun expect(speed: Int? = null, incline: Int? = null) {
-        if (speed != null) expectedSpeed = speed
-        if (incline != null) expectedIncline = incline
-        expectationDeadline = nowNanos + config.commandConfirmTimeoutMs * NANOS_PER_MS
-    }
-
-    private fun clearExpectations() {
-        expectedSpeed = null
-        expectedIncline = null
+    private fun markOurs(map: HashMap<Int, Long>, value: Int) {
+        map[value] = nowNanos + config.commandConfirmTimeoutMs * NANOS_PER_MS
     }
 
     private fun buildSnapshot(): LinkSnapshot {
@@ -389,7 +573,8 @@ public class TreadmillLink(
         val status = lastStatus
         val idleLongEnough = idleSinceNanos?.let { nowNanos - it >= config.idleForUpdateMs * NANOS_PER_MS } ?: false
         val safe = !closed && connection == Connection.CONNECTED && motion == Motion.IDLE && idleLongEnough &&
-            status != null && status.speedTenthsKmh == 0 && status.eventCode == 0 && !sequence.isActive
+            status != null && status.speedTenthsKmh == 0 && status.eventCode == 0 && !sequence.isActive &&
+            !hasPendingMotion() && !stopRequested
         return LinkSnapshot(
             connection = connection,
             motion = motion,
@@ -403,13 +588,9 @@ public class TreadmillLink(
         )
     }
 
-    private fun notifyListeners() {
-        if (listeners.isEmpty()) return
-        val snapshot = buildSnapshot()
-        listeners.forEach { it(snapshot) }
-    }
-
     private companion object {
         const val NANOS_PER_MS = 1_000_000L
+        const val U8_MAX = 0xFF
+        const val U16_MAX = 0xFFFF
     }
 }

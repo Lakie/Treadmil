@@ -5,15 +5,16 @@ import java.io.IOException
 
 /**
  * Потік обміну з портом: читає байти з часовими мітками і раз на [LinkConfig.txPeriodMs]
- * передає кадр від [TreadmillLink]. Помилка транспорту зупиняє потік (без STOP) і
- * повідомляється в [onError]; перевідкриття порту — справа сервісу.
+ * передає кадр від [TreadmillLink]. Будь-яка помилка (транспорту чи неочікувана) зупиняє потік
+ * (без STOP) і **завжди** повідомляється в [onError]; перевідкриття порту — справа сервісу.
+ * Винятки слухачів лінку сюди не доходять — [TreadmillLink] їх ковтає.
  */
 public class LinkRunner(
     private val link: TreadmillLink,
     private val transport: Transport,
     private val config: LinkConfig = LinkConfig(),
     private val clock: MonotonicClock = MonotonicClock.SYSTEM,
-    private val onError: (IOException) -> Unit = {},
+    private val onError: (Throwable) -> Unit = {},
 ) : Closeable {
     @Volatile
     private var running = false
@@ -50,6 +51,11 @@ public class LinkRunner(
         } catch (e: IOException) {
             link.onTransportError()
             if (running) onError(e)
+        } catch (e: VirtualMachineError) {
+            throw e
+        } catch (e: Throwable) {
+            link.onTransportError()
+            onError(e)
         } finally {
             running = false
         }
