@@ -1,7 +1,12 @@
 package io.github.lakie.treadmill.console
 
-/** Одна секунда тренування (для графіка й історії). */
-public data class Sample(val second: Int, val speedTenthsKmh: Int, val inclinePercent: Int, val heartRateBpm: Int)
+/**
+ * Одна секунда тренування (для графіка, історії й експорту).
+ *
+ * @property distanceMeters дистанція від початку сесії за лічильником доріжки; null — невідома
+ * (записи до версії БД 2).
+ */
+public data class Sample(val second: Int, val speedTenthsKmh: Int, val inclinePercent: Int, val heartRateBpm: Int, val distanceMeters: Int? = null)
 
 /** Підсумок тренування (екран 5.5 і запис в історії). */
 public data class WorkoutSummary(
@@ -93,7 +98,7 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
             val dt = if (lastSecond < 0) 0 else (t.elapsedSeconds - lastSecond).let { if (it in 0..MAX_GAP_SECONDS) it else 0 }
             lastSecond = t.elapsedSeconds
             elevationMeters += t.speedTenthsKmh / 36.0 * dt * t.inclinePercent / 100.0
-            samples += Sample(t.elapsedSeconds, t.speedTenthsKmh, t.inclinePercent, t.heartRateBpm)
+            samples += Sample(t.elapsedSeconds, t.speedTenthsKmh, t.inclinePercent, t.heartRateBpm, t.distanceMeters)
         }
     }
 
