@@ -15,8 +15,9 @@
 # П7 — без APK (лише su і властивості):
 tools/checks/p7-su-install.sh
 
-# П8 — потрібен наш APK (debug з артефакту CI «debug-apk» або з релізу):
-tools/checks/p8-tls.sh ~/Downloads/app-debug.apk
+# П8 — потрібен наш APK, наприклад з ковзного dev-релізу гілки:
+curl -LO https://github.com/Lakie/Treadmil/releases/download/dev-<гілка>/treadmill-app.apk
+tools/checks/p8-tls.sh treadmill-app.apk
 ```
 
 Для П8 планшет має бути в Wi-Fi з інтернетом і з правильною датою (з неправильною датою TLS
