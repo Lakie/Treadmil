@@ -9,6 +9,7 @@ import io.github.lakie.treadmill.link.TreadmillLink
 import io.github.lakie.treadmill.serial.SerialPort
 import io.github.lakie.treadmill.updater.ApkInfo
 import io.github.lakie.treadmill.updater.ApkInspector
+import io.github.lakie.treadmill.updater.ChangeLog
 import io.github.lakie.treadmill.updater.GateClassifier
 import io.github.lakie.treadmill.updater.InstallResult
 import io.github.lakie.treadmill.updater.Installer
@@ -206,17 +207,21 @@ class PrefsStore(context: Context, private val defaultChannel: OtaChannel) : Upd
  * ([io.github.lakie.treadmill.updater.GateResolver]): порт лише на читання протягом [PROBE_MS] мс.
  * Поки порт тримає сервіс, агент його не відкриває (два читачі ділять байти).
  */
-class SerialGate(private val log: (String) -> Unit) {
+class SerialGate(private val changes: ChangeLog) {
+    private fun log(state: String, message: String) {
+        changes.log(KEY, state, message)
+    }
+
     fun probe(): TreadmillGate = GateClassifier.classify(probePort())
 
     fun probePort(): PortProbe {
         val port = try {
             SerialPort.openReadOnly()
         } catch (e: IOException) {
-            log("порт доріжки не відкрився: ${e.message}")
+            log("open:${e.message}", "порт доріжки не відкрився: ${e.message}")
             return PortProbe(opened = false)
         } catch (e: UnsatisfiedLinkError) {
-            log("JNI порту недоступний: ${e.message}")
+            log("jni:${e.message}", "JNI порту недоступний: ${e.message}")
             return PortProbe(opened = false)
         }
         val link = TreadmillLink()
@@ -238,17 +243,20 @@ class SerialGate(private val log: (String) -> Unit) {
             }
         } catch (e: IOException) {
             readError = true
-            log("читання порту: ${e.message}")
+            log("read:${e.message}", "читання порту: ${e.message}")
         } finally {
             port.close()
         }
         val s = link.snapshot(System.nanoTime())
         val probe = PortProbe(opened = true, readError = readError, bytesRead = bytes, safeIdle = s.safeForUpdate)
-        log("зонд порту: ${GateClassifier.classify(probe)} (байтів $bytes, ${s.connection}, ${s.motion})")
+        val gate = GateClassifier.classify(probe)
+        // У журнал — лише зміна (рухається ↔ стоїть, помилка), не кожна перевірка; байти — не стан.
+        log("$gate ${s.connection} ${s.motion} $readError", "зонд порту: $gate (байтів $bytes, ${s.connection}, ${s.motion})")
         return probe
     }
 
     private companion object {
+        const val KEY = "probe"
         const val PROBE_MS = 4_500L
         const val READ_TIMEOUT_MS = 200
         const val BUFFER = 256

@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.RemoteException
 import io.github.lakie.treadmill.api.ITreadmill
 import io.github.lakie.treadmill.api.TreadmillApi
+import io.github.lakie.treadmill.updater.ChangeLog
 import io.github.lakie.treadmill.updater.ServiceGateView
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -20,7 +21,7 @@ import java.util.concurrent.TimeUnit
  *
  * Сервіс не запускаємо (`flags = 0`): якщо він не працює, порт ніхто не тримає — агент читає його сам.
  */
-class TreadmillClient(private val context: Context, private val appPackage: String, private val log: (String) -> Unit) {
+class TreadmillClient(private val context: Context, private val appPackage: String, private val log: (String) -> Unit, private val changes: ChangeLog? = null) {
 
     /** Останній гейт узято із сервісу (а не зондом порту): тоді недоступний сервіс на prepare — «відкласти». */
     @Volatile
@@ -36,7 +37,11 @@ class TreadmillClient(private val context: Context, private val appPackage: Stri
             openForMs = st.portOpenForMs,
             bytesSinceOpen = st.bytesSinceOpen,
             safeForUpdate = st.safeForUpdate,
-        ).also { log("сервіс доріжки: $st") }
+        ).also { v ->
+            // Лише зміна стану гейту; лічильники байтів і часу відкриття — не стан.
+            val state = "${v.treadmillPort} ${v.portOpen} ${v.portError} ${v.safeForUpdate} ${st.portError}"
+            if (changes != null) changes.log("service", state, "сервіс доріжки: $st") else log("сервіс доріжки: $st")
+        }
     }.also { gateFromService = it != null && it.treadmillPort }
 
     /**

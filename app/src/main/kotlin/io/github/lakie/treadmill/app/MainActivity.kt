@@ -78,7 +78,7 @@ class MainActivity : Activity() {
         if (!healthySent && rt.state != null) {
             healthySent = true
             // Сервіс :link теж шле «здорова» сам (ServiceHealthSignal), консоль — коли UI живий.
-            window.decorView.post { UpdaterSignals.send(this, UpdaterSignals.ACTION_APP_HEALTHY) }
+            window.decorView.post { UpdaterSignals.send(this, UpdaterSignals.ACTION_APP_HEALTHY, UpdaterSignals.SOURCE_CONSOLE) }
         }
     }
 

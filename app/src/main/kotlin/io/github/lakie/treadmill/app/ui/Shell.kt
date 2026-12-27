@@ -82,7 +82,12 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         column.addView(statusBar(), lp(MATCH, a.dp(72)))
         val body = a.horizontal(Gravity.NO_GRAVITY)
         body.addView(navigation(), lp(a.dp(152), MATCH))
-        body.addView(center, lp(0, MATCH, 1f))
+        // Банер програми — компактний рядок над вмістом сторінки, не поверх вкладок (run-1102.md, 5).
+        val centerColumn = a.vertical()
+        programBanner.setPadding(a.dp(20), a.dp(8), a.dp(20), a.dp(8))
+        centerColumn.addView(programBanner, lp(MATCH, WRAP).apply { leftMargin = a.dp(16); rightMargin = a.dp(16); topMargin = a.dp(8) })
+        centerColumn.addView(center, lp(MATCH, 0, 1f))
+        body.addView(centerColumn, lp(0, MATCH, 1f))
         buildRightStrip()
         body.addView(rightStrip, lp(a.dp(232), MATCH))
         column.addView(body, lp(MATCH, 0, 1f))
@@ -100,8 +105,7 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         })
         root.addView(staleBanner, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = a.dp(84) })
         root.addView(pausedBanner, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = a.dp(84) })
-        root.addView(programBanner, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = a.dp(84) })
-        // Банер програми лежить над вкладками «Графік» / «Програма»: дотик ховає його (рух не змінює).
+        // Дотик ховає банер програми (рух не змінює).
         programBanner.setOnClickListener {
             dismissedBanner = programBanner.text.toString()
             programBanner.visibility = View.GONE

@@ -18,7 +18,7 @@ class HealthReceiver : BroadcastReceiver() {
         val code = intent.getIntExtra(Agent.EXTRA_VERSION_CODE, -1)
         when (intent.action) {
             Agent.ACTION_APP_STARTED -> UpdateService.start(context, UpdateService.ACTION_APP_STARTED, code)
-            Agent.ACTION_APP_HEALTHY -> UpdateService.start(context, UpdateService.ACTION_APP_HEALTHY, code)
+            Agent.ACTION_APP_HEALTHY -> UpdateService.start(context, UpdateService.ACTION_APP_HEALTHY, code, intent.getStringExtra(Agent.EXTRA_SOURCE))
         }
     }
 }

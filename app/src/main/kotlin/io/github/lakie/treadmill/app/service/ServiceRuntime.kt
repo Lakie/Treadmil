@@ -155,7 +155,7 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         if (health.sent) return
         if (!health.onBroadcast(SystemClock.uptimeMillis(), host.state().port.open)) return
         prefs.edit().putInt(KEY_HEALTHY_SENT, BuildConfig.VERSION_CODE).apply()
-        UpdaterSignals.send(context, UpdaterSignals.ACTION_APP_HEALTHY)
+        UpdaterSignals.send(context, UpdaterSignals.ACTION_APP_HEALTHY, UpdaterSignals.SOURCE_SERVICE)
         Log.i(TAG, "OTA: «здорова» ${BuildConfig.VERSION_CODE} — лінк відкрито, стан розсилається ${ServiceHealthSignal.STABLE_MS / 1000} с")
     }
 

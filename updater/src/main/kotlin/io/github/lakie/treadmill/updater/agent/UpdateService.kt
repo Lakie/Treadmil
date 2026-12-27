@@ -36,7 +36,12 @@ class UpdateService : IntentService("treadmill-updater") {
             }
             ACTION_HEALTH -> rescheduleIfWaiting(engine.evaluateHealth())
             ACTION_APP_STARTED -> engine.onAppStartedWithoutHealth()
-            ACTION_APP_HEALTHY -> engine.onHealthy(intent.getIntExtra(Agent.EXTRA_VERSION_CODE, -1))
+            ACTION_APP_HEALTHY -> {
+                val code = intent.getIntExtra(Agent.EXTRA_VERSION_CODE, -1)
+                // Джерело — щоб на пристрої відрізнити сигнал сервісу :link від консолі (run-1102.md).
+                log.append("сигнал «здорова» $code (${Agent.healthSourceLabel(intent.getStringExtra(Agent.EXTRA_SOURCE))})")
+                engine.onHealthy(code)
+            }
             ACTION_ROLLBACK -> engine.rollBackManually()
             ACTION_TLS -> {
                 log.append("П8: лише системне сховище")
@@ -67,9 +72,10 @@ class UpdateService : IntentService("treadmill-updater") {
         const val ACTION_ROLLBACK = "rollback"
         const val ACTION_TLS = "tls"
 
-        fun start(context: Context, action: String, versionCode: Int? = null) {
+        fun start(context: Context, action: String, versionCode: Int? = null, source: String? = null) {
             val intent = Intent(context, UpdateService::class.java).setAction(action)
             if (versionCode != null) intent.putExtra(Agent.EXTRA_VERSION_CODE, versionCode)
+            if (source != null) intent.putExtra(Agent.EXTRA_SOURCE, source)
             context.startService(intent)
         }
     }

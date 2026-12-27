@@ -114,7 +114,7 @@ public object BuiltInPrograms {
     public val HILLS: Program = Program(
         id = "hills",
         name = "Пагорби",
-        description = "Підйоми до 10 % на кроці",
+        description = "Підйоми на кроці",
         segments = listOf(
             seg(5, 50, 0, SegmentKind.WARMUP),
             seg(3, 55, 4),
