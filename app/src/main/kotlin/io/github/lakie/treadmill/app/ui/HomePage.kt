@@ -7,6 +7,7 @@ import android.widget.TextView
 import io.github.lakie.treadmill.app.garmin.GarminActivity
 import io.github.lakie.treadmill.app.garmin.GarminSync
 import io.github.lakie.treadmill.console.Belt
+import io.github.lakie.treadmill.console.DefaultHome
 import io.github.lakie.treadmill.console.Format
 import io.github.lakie.treadmill.console.Greeting
 import io.github.lakie.treadmill.console.LauncherTile
@@ -38,9 +39,21 @@ class HomePage(shell: Shell) : PageView(shell) {
         setOnClickListener { a.startActivity(GarminActivity.intent(a, garminProfile)) }
     }
 
+    // Консоль не типовий HOME — після перезавантаження Android покаже вибір (R804, П4).
+    private val homeBanner = a.label(DefaultHome.BANNER_TEXT + "  ›", 22, Palette.ON_WARN, bold = true).apply {
+        background = rounded(Palette.WARN, a.dp(12))
+        setPadding(a.dp(20), a.dp(12), a.dp(20), a.dp(12))
+        isClickable = true
+        filterTouchesWhenObscured = true
+        visibility = View.GONE
+        setOnClickListener { HomeSetup.open(a) }
+    }
+    private var homeCheckedAt = 0L
+
     init {
         val left = a.vertical()
         left.addView(greeting)
+        left.addView(homeBanner, lp(MATCH, WRAP).apply { topMargin = a.dp(12) })
         left.addView(garminBanner, lp(MATCH, WRAP).apply { topMargin = a.dp(12) })
         left.space(a.dp(24))
         left.addView(start, lp(MATCH, a.dp(250)))
@@ -108,6 +121,9 @@ class HomePage(shell: Shell) : PageView(shell) {
             garminProfile = banner.first
             if (garminBanner.text.toString() != banner.second) garminBanner.text = banner.second
         }
+        // Людина могла змінити HOME у налаштуваннях і повернутися: перевіряємо не частіше ніж раз на 5 с.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (homeCheckedAt == 0L || now - homeCheckedAt > HOME_CHECK_MS) checkHome(now)
         startNote.text = when {
             t.link != LinkStatus.CONNECTED -> "Немає зв'язку з доріжкою — стартуйте кнопкою ▶ на панелі"
             rt.machine.keyHint() -> "Вставте ключ безпеки"
@@ -115,11 +131,21 @@ class HomePage(shell: Shell) : PageView(shell) {
         }
     }
 
+    private fun checkHome(now: Long) {
+        homeCheckedAt = now
+        homeBanner.visibility = if (HomeSetup.isDefault(a)) View.GONE else View.VISIBLE
+    }
+
     override fun onShow() {
+        checkHome(android.os.SystemClock.elapsedRealtime())
         val p = rt.profile()
         val last = if (p.isGuest) null else rt.history.list(p.id).firstOrNull()?.summary
         lastWorkout.text = last?.let {
             "${Format.duration(it.durationSeconds)} · ${Format.distanceKm(it.distanceMeters)} км · ${it.caloriesKcal} ккал"
         } ?: "Тут з'явиться ваше останнє тренування"
+    }
+
+    private companion object {
+        const val HOME_CHECK_MS = 5_000L
     }
 }

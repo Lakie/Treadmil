@@ -17,7 +17,17 @@ adb shell ps | grep treadmill            # має бути процес io.githu
 adb shell appops set io.github.lakie.treadmill SYSTEM_ALERT_WINDOW allow          # тонка панель поверх застосунків
 ```
 
-HOME → «Treadmil» → «Завжди».
+**Типовий домашній екран.** Після встановлення натиснути Home → «Treadmil» → «Завжди». Без цього після кожного перезавантаження Android показує вибір домашнього екрана: на API 23 без root консоль не може задати себе сама. Поки консоль не типова, на її лаунчері висить жовтий банер «Зробіть консоль домашнім екраном…». Дотик відкриває налаштування «Домашній екран», а якщо їх немає — системний вибір.
+
+Через adb:
+
+```bash
+adb shell input keyevent KEYCODE_HOME     # діалог вибору — далі «Treadmil» → «Завжди» на екрані
+adb shell dumpsys package preferred-activities | grep -B2 -A6 HOME   # перевірка: io.github.lakie.treadmill
+# Без дотику (pm set-home-activity з'явився лише в Android 7): вимкнути інший лаунчер — лишиться один HOME.
+adb shell pm disable-user --user 0 com.android.launcher3
+# повернути: adb shell pm enable com.android.launcher3
+```
 
 ## B. Перевірки П7 і П8 (з репозиторію)
 
