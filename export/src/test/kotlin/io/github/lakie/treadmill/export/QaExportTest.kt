@@ -88,7 +88,6 @@ class QaExportTest {
      * Чи переповнюється b11 на справжній доріжці — не перевірено (у протоколі b10/b6 — кандидати
      * на години); навіть тоді підсумок і семпли мають рахувати від ведучого лічильника сесії.
      */
-    @Disabled("BUG-25: секунди семплів після переповнення лічильника доріжки зникають з експорту")
     @Test
     fun `BUG-25 a session longer than the treadmill counter keeps every recorded second in order`() {
         val first = (0 until 15_360).map { ExportSample(it, 40, 0, 0, it) }

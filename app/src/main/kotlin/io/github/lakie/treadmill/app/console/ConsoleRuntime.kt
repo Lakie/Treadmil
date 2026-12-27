@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.RemoteException
+import android.os.SystemClock
 import android.util.Log
 import io.github.lakie.treadmill.api.ITreadmill
 import io.github.lakie.treadmill.api.ITreadmillListener
@@ -66,6 +67,10 @@ class ConsoleRuntime private constructor(private val context: Context) {
     private val programKey = Binder()
     @Volatile
     private var programToken = 0L
+
+    /** Пауза між запитами токена PROGRAM після відмови (під [tokenLock]). */
+    private var programBackoffMs = 0L
+    private var programRetryAt = 0L
     val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private val db = ConsoleDb.get(context)
@@ -177,7 +182,11 @@ class ConsoleRuntime private constructor(private val context: Context) {
             // Процес :link упав — Android перепідключить сам; на доріжку нічого не шлемо.
             service = null
             token = 0
-            programToken = 0
+            synchronized(tokenLock) {
+                programToken = 0
+                programBackoffMs = 0
+                programRetryAt = 0
+            }
             programs.onServiceLost()
             persistProgram()
             applyState(null)
@@ -312,10 +321,22 @@ class ConsoleRuntime private constructor(private val context: Context) {
         token
     }
 
+    /**
+     * Токен PROGRAM. Після відмови сервісу наступний запит — не раніше ніж через паузу, що
+     * подвоюється від 1 с до 30 с (рушій програм кличе порт щосекунди). Успіх скидає паузу.
+     */
     private fun ensureProgramToken(s: ITreadmill): Long = synchronized(tokenLock) {
         if (programToken > 0) return programToken
+        val now = SystemClock.elapsedRealtime()
+        if (now < programRetryAt) return 0
         val t = s.requestControl(TreadmillApi.ROLE_PROGRAM, programKey)
         programToken = if (t > 0) t else 0
+        if (programToken > 0) {
+            programBackoffMs = 0
+        } else {
+            programBackoffMs = (programBackoffMs * 2).coerceIn(PROGRAM_BACKOFF_MIN_MS, PROGRAM_BACKOFF_MAX_MS)
+            programRetryAt = now + programBackoffMs
+        }
         programToken
     }
 
@@ -323,7 +344,11 @@ class ConsoleRuntime private constructor(private val context: Context) {
         val s = service ?: return TreadmillApi.RESULT_UNAVAILABLE
         return try {
             val t = ensureProgramToken(s)
-            if (t <= 0) TreadmillApi.RESULT_INVALID_TOKEN else action(s, t)
+            if (t <= 0) return TreadmillApi.RESULT_INVALID_TOKEN
+            action(s, t).also { r ->
+                // Токен застарів (сервіс перезапустився): наступний виклик попросить новий — з паузою.
+                if (r == TreadmillApi.RESULT_INVALID_TOKEN) synchronized(tokenLock) { if (programToken == t) programToken = 0 }
+            }
         } catch (_: RemoteException) {
             TreadmillApi.RESULT_UNAVAILABLE
         }
@@ -452,6 +477,8 @@ class ConsoleRuntime private constructor(private val context: Context) {
     companion object {
         private const val TAG = "Console"
         private const val SETTLE_MARGIN_MS = 100L
+        private const val PROGRAM_BACKOFF_MIN_MS = 1_000L
+        private const val PROGRAM_BACKOFF_MAX_MS = 30_000L
         const val PREFS = "console"
         const val KEY_PAUSE = "feature.pause"
         const val KEY_PROGRAM_TRACE = "program.trace"

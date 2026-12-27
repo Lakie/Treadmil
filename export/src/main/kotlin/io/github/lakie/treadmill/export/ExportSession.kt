@@ -36,9 +36,37 @@ public data class ExportSession(
         require(caloriesKcal >= 0) { "caloriesKcal < 0" }
     }
 
-    /** Семпли за зростанням часу, без повторів секунди, з від'ємними значеннями, обрізаними до 0. */
+    /**
+     * Семпли за зростанням часу, без повторів секунди, з від'ємними значеннями, обрізаними до 0.
+     *
+     * Записи, зроблені до власного лічильника сесії, могли нести сирий лічильник доріжки: хвилини —
+     * один байт (переповнення на 256 хв), дистанція — до 25 599 м (BUG-25). Великий відкат назад у
+     * порядку запису — переповнення: далі час і дистанція продовжуються від попереднього значення.
+     */
     public fun cleanSamples(): List<ExportSample> {
-        val sorted = samples.filter { it.elapsedSeconds >= 0 }.sortedBy { it.elapsedSeconds }
+        var timeOffset = 0
+        var maxSecond = -1
+        var distanceOffset = 0
+        var lastDistance = -1
+        val unwrapped = samples.filter { it.elapsedSeconds >= 0 }.map { s ->
+            var second = s.elapsedSeconds + timeOffset
+            if (maxSecond >= 0 && second < maxSecond - BACKWARD_TOLERANCE_S) {
+                timeOffset = maxSecond + 1 - s.elapsedSeconds
+                second = maxSecond + 1
+            }
+            maxSecond = maxOf(maxSecond, second)
+            val distance = s.distanceMeters?.let { d ->
+                var m = d + distanceOffset
+                if (lastDistance >= 0 && m < lastDistance - BACKWARD_TOLERANCE_M) {
+                    distanceOffset = lastDistance - d
+                    m = lastDistance
+                }
+                lastDistance = maxOf(lastDistance, m)
+                m
+            }
+            s.copy(elapsedSeconds = second, distanceMeters = distance)
+        }
+        val sorted = unwrapped.sortedBy { it.elapsedSeconds }
         val out = ArrayList<ExportSample>(sorted.size)
         for (s in sorted) {
             if (out.isNotEmpty() && out.last().elapsedSeconds == s.elapsedSeconds) continue
@@ -83,6 +111,10 @@ public data class ExportSession(
     public fun maxSpeedMetersPerSecond(): Double = (samples.maxOfOrNull { it.speedTenthsKmh } ?: 0).coerceAtLeast(0) / TENTHS_KMH_PER_MPS
 
     public companion object {
+        /** Відкат назад, більший за це, — переповнення лічильника, а не дрібна неточність порядку. */
+        private const val BACKWARD_TOLERANCE_S = 60
+        private const val BACKWARD_TOLERANCE_M = 1_000
+
         /** 1 м/с = 3,6 км/год = 36 десятих км/год. */
         public const val TENTHS_KMH_PER_MPS: Double = 36.0
     }
