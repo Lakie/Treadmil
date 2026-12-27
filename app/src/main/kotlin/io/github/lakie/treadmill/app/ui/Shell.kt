@@ -49,6 +49,8 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
     private val linkPill = a.label("", 22, Palette.TEXT_2)
     private val clock = a.label("", 26, Palette.TEXT, bold = true)
     private var shownProfile: io.github.lakie.treadmill.console.Profile? = null
+    // Музика з флешки: ⏮ ⏯ ⏭, гучність, назва — на всіх вкладках (docs/dev/usb-media.md).
+    private val musicBar = io.github.lakie.treadmill.app.usb.MusicBar(activity)
 
     // Права смуга
     private val rightStrip = a.vertical()
@@ -170,6 +172,8 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         bar.space(a.dp(24))
         bar.addView(pageTitle)
         bar.fill()
+        bar.addView(musicBar.view)
+        bar.space(a.dp(24))
         bar.addView(linkPill)
         bar.space(a.dp(32))
         bar.addView(clock)

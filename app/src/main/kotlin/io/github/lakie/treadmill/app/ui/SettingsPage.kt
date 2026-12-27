@@ -19,6 +19,7 @@ import io.github.lakie.treadmill.app.diag.DiagNet
 import io.github.lakie.treadmill.app.export.FileSink
 import io.github.lakie.treadmill.app.export.ShareProvider
 import io.github.lakie.treadmill.diag.DiagServer
+import io.github.lakie.treadmill.app.usb.UsbVolumes
 import io.github.lakie.treadmill.app.garmin.GarminActivity
 import io.github.lakie.treadmill.app.export.StoragePermission
 import io.github.lakie.treadmill.console.Belt
@@ -276,7 +277,19 @@ class SettingsPage(shell: Shell) : PageView(shell) {
         action("Усі застосунки") { shell.navigate(Page.ALL_APPS) }
     }
 
+    /** «Носії: …» — чи бачить планшет флешку з USB доріжки (docs/dev/usb-media.md). */
+    private var volumesLabel: TextView? = null
+    private val volumesListener: () -> Unit = { volumesLabel?.text = UsbVolumes.diagnostics() }
+
     private fun diagnosticsSection() {
+        val vol = a.label(UsbVolumes.diagnostics(), 24, Palette.TEXT)
+        if (volumesLabel == null) UsbVolumes.addListener(volumesListener)
+        volumesLabel = vol
+        val volRow = a.horizontal()
+        volRow.addView(vol, lp(0, WRAP, 1f))
+        volRow.addView(a.button("Оновити", 22) { UsbVolumes.refresh(a) }, lp(WRAP, a.dp(64)))
+        content.addView(volRow, lp(MATCH, WRAP).apply { bottomMargin = a.dp(16) })
+        UsbVolumes.refresh(a)
         val sw = Switch(a).apply {
             text = "Емулятор (без доріжки)"
             textSize = 26f

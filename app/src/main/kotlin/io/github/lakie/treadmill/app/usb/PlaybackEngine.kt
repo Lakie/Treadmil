@@ -1,0 +1,207 @@
+package io.github.lakie.treadmill.app.usb
+
+import android.content.Context
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.view.Surface
+import io.github.lakie.treadmill.diag.Diag
+import io.github.lakie.treadmill.usbmedia.MediaFilter
+import io.github.lakie.treadmill.usbmedia.MediaKind
+import io.github.lakie.treadmill.usbmedia.PlaybackError
+import io.github.lakie.treadmill.usbmedia.PlayerState
+import io.github.lakie.treadmill.usbmedia.PlayerStatus
+import java.io.IOException
+
+/**
+ * Рушій програвання за інтерфейсом (docs/dev/usb-media.md): вбудований [BuiltinEngine] — одна
+ * реалізація; інший рушій (наприклад, вбудований плагін) підключається ще однією, без змін у UI.
+ * Рушій не має жодного доступу до доріжки: лише файл, Surface і звук.
+ */
+interface PlaybackEngine {
+    val id: String
+    val name: String
+
+    /** Тип файлу, якщо рушій береться його грати (за назвою; кодек усередині покаже лише відкриття). */
+    fun kindOf(fileName: String): MediaKind?
+
+    /**
+     * Відкрити файл ([source] — шлях або content-URI). [surface] — для відео, null — лише звук.
+     * [listener] викликається в головному потоці.
+     */
+    fun open(context: Context, source: String, title: String, surface: Surface?, listener: (PlayerState) -> Unit): PlaybackSession
+}
+
+/** Один відкритий файл. Назви без `stop`: зупинка доріжки й плеєра — різні речі. */
+interface PlaybackSession {
+    val state: PlayerState
+    fun play()
+    fun pausePlayback()
+    fun seekTo(positionMs: Long)
+    fun setVolume(volume: Float)
+    fun setSurface(surface: Surface?)
+
+    /** Звільнити все. Після цього сеанс мертвий, колбеків більше немає. */
+    fun release()
+}
+
+/** Доступні рушії: першим — вбудований (за замовчуванням). */
+object PlaybackEngines {
+    val builtin: PlaybackEngine = BuiltinEngine
+
+    val all: List<PlaybackEngine> get() = listOf(builtin)
+
+    /** Перший рушій, що знає цей тип файлу. */
+    fun forFile(fileName: String): PlaybackEngine? = all.firstOrNull { it.kindOf(fileName) != null }
+
+    fun kindOf(fileName: String): MediaKind? = all.firstNotNullOfOrNull { it.kindOf(fileName) }
+}
+
+/**
+ * Вбудований рушій: Android `MediaPlayer` (Stagefright + апаратні декодери RK3368 через OMX).
+ * Без сторонніх бібліотек, без GPL. Непідтримуваний кодек — [PlaybackError], а не падіння.
+ */
+object BuiltinEngine : PlaybackEngine {
+    override val id: String = "builtin"
+    override val name: String = "Вбудований плеєр Android"
+
+    override fun kindOf(fileName: String): MediaKind? = MediaFilter.kindOf(fileName)
+
+    override fun open(context: Context, source: String, title: String, surface: Surface?, listener: (PlayerState) -> Unit): PlaybackSession =
+        BuiltinSession(context.applicationContext, source, title, surface, listener)
+}
+
+private class BuiltinSession(
+    context: Context,
+    source: String,
+    private val title: String,
+    surface: Surface?,
+    private val listener: (PlayerState) -> Unit,
+) : PlaybackSession {
+    private val main = Handler(Looper.getMainLooper())
+    private var player: MediaPlayer? = MediaPlayer()
+    private var prepared = false
+    private var playWhenReady = false
+    private var startAt = 0L
+
+    override var state: PlayerState = PlayerState(PlayerStatus.PREPARING, title = title)
+        private set
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            if (prepared) {
+                emit(state.copy(positionMs = safe { p.currentPosition.toLong() } ?: state.positionMs, durationMs = safe { p.duration.toLong() }?.coerceAtLeast(0) ?: 0))
+            }
+            if (state.status == PlayerStatus.PLAYING) main.postDelayed(this, 500)
+        }
+    }
+
+    init {
+        val p = player!!
+        @Suppress("DEPRECATION")
+        p.setAudioStreamType(AudioManager.STREAM_MUSIC)
+        p.setOnPreparedListener {
+            prepared = true
+            emit(state.copy(status = PlayerStatus.READY, durationMs = safe { it.duration.toLong() }?.coerceAtLeast(0) ?: 0))
+            if (startAt > 0) safe { it.seekTo(startAt.toInt()) }
+            if (playWhenReady) play()
+        }
+        p.setOnCompletionListener {
+            main.removeCallbacks(ticker)
+            emit(state.copy(status = PlayerStatus.COMPLETED, positionMs = state.durationMs))
+        }
+        p.setOnErrorListener { _, what, extra ->
+            fail(PlaybackError.message(what, extra, title))
+            true // true: без системного діалогу й без onCompletion
+        }
+        try {
+            if (source.startsWith("content://")) p.setDataSource(context, Uri.parse(source)) else p.setDataSource(source)
+            p.setSurface(surface)
+            p.prepareAsync()
+        } catch (e: IOException) {
+            main.post { fail(PlaybackError.message(PlaybackError.MEDIA_ERROR_UNKNOWN, PlaybackError.MEDIA_ERROR_IO, title)) }
+        } catch (e: RuntimeException) {
+            // IllegalArgumentException / SecurityException / IllegalStateException — файл недоступний.
+            main.post { fail("«$title»: не вдалося відкрити (${e.javaClass.simpleName}).") }
+        }
+    }
+
+    override fun play() {
+        val p = player ?: return
+        if (!prepared) {
+            playWhenReady = true
+            return
+        }
+        if (safe { p.start() } != null) {
+            emit(state.copy(status = PlayerStatus.PLAYING))
+            main.removeCallbacks(ticker)
+            main.post(ticker)
+        }
+    }
+
+    override fun pausePlayback() {
+        playWhenReady = false
+        val p = player ?: return
+        if (prepared && state.status == PlayerStatus.PLAYING) {
+            safe { p.pause() }
+            emit(state.copy(status = PlayerStatus.PAUSED, positionMs = safe { p.currentPosition.toLong() } ?: state.positionMs))
+        }
+    }
+
+    override fun seekTo(positionMs: Long) {
+        val p = player ?: return
+        if (!prepared) {
+            startAt = positionMs
+            return
+        }
+        safe { p.seekTo(positionMs.coerceAtLeast(0).toInt()) }
+        emit(state.copy(positionMs = positionMs))
+    }
+
+    override fun setVolume(volume: Float) {
+        val v = volume.coerceIn(0f, 1f)
+        safe { player?.setVolume(v, v) }
+    }
+
+    override fun setSurface(surface: Surface?) {
+        safe { player?.setSurface(surface) }
+    }
+
+    override fun release() {
+        main.removeCallbacks(ticker)
+        val p = player ?: return
+        player = null
+        prepared = false
+        safe { p.reset() }
+        safe { p.release() }
+    }
+
+    private fun fail(message: String) {
+        if (player == null) return
+        Diag.log("media", "помилка: $message")
+        main.removeCallbacks(ticker)
+        emit(state.copy(status = PlayerStatus.ERROR, error = message))
+        // Плеєр після помилки не придатний; звільняємо одразу (носій могли вийняти).
+        val p = player
+        player = null
+        prepared = false
+        safe { p?.reset() }
+        safe { p?.release() }
+    }
+
+    private fun emit(s: PlayerState) {
+        state = s
+        listener(s)
+    }
+
+    private inline fun <T> safe(block: () -> T): T? = try {
+        block()
+    } catch (_: IllegalStateException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}

@@ -33,6 +33,8 @@
 
     <!-- Експорт тренування у Download/Treadmil (етап 5). На API 23 — runtime-дозвіл, просимо лише за дією людини. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <!-- Музика й відео з флешки (docs/dev/usb-media.md); запит — лише дотиком людини. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <!-- Garmin Connect (docs/dev/garmin.md): вивантаження тренувань прив'язаних профілів. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -97,6 +99,15 @@
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- Відео з флешки на весь екран (тонка панель доріжки — PanelService). Не експортується. -->
+        <activity
+            android:name=".app.usb.UsbVideoActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
 
         <!-- Тонка панель поверх чужих застосунків: головний процес консолі, не експортується. -->
         <service

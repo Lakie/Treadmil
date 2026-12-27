@@ -6,6 +6,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.lakie.treadmill.app.garmin.GarminActivity
 import io.github.lakie.treadmill.app.garmin.GarminSync
+import io.github.lakie.treadmill.app.usb.UsbVolumes
 import io.github.lakie.treadmill.console.Belt
 import io.github.lakie.treadmill.console.DefaultHome
 import io.github.lakie.treadmill.console.Format
@@ -28,6 +29,8 @@ class HomePage(shell: Shell) : PageView(shell) {
     private val start = a.button("▶  Старт", 56, Palette.PRIMARY, Palette.ON_PRIMARY, radiusDp = 28) { Results.start(a, rt) { rt.controller.start() } }
     private val startNote = a.label("", 24, Palette.WARN)
     private val quick = ArrayList<View>()
+    /** Плитки «Флешка» (тут і в «Медіа»): тьмяні, поки носія немає (дотик однаково відкриває — там пояснення). */
+    private val usbTiles = ArrayList<View>()
     private val lastWorkout = a.label("", 24, Palette.TEXT_2)
     private var garminProfile = 0L
     private val garminBanner = a.label("", 22, Palette.ON_WARN, bold = true).apply {
@@ -97,8 +100,13 @@ class HomePage(shell: Shell) : PageView(shell) {
     fun appTile(t: LauncherTile): View {
         val text = if (t.note != null) "${t.label}\n${t.note}" else t.label
         val b: TextView = a.button(text, 26, Palette.SURFACE_2, radiusDp = 20) {
-            if (t.isAllApps) shell.navigate(Page.ALL_APPS) else Apps.open(a, t)
+            when {
+                t.isAllApps -> shell.navigate(Page.ALL_APPS)
+                t.id == USB_TILE -> openUsb()
+                else -> Apps.open(a, t)
+            }
         }
+        if (t.id == USB_TILE) usbTiles += b
         if (t.note != null) {
             val s = android.text.SpannableString(text)
             s.setSpan(android.text.style.ForegroundColorSpan(Palette.WARN), t.label.length + 1, text.length, 0)
@@ -108,8 +116,15 @@ class HomePage(shell: Shell) : PageView(shell) {
         return b
     }
 
+    private fun openUsb() {
+        (shell.page(Page.MEDIA) as? MediaPage)?.openUsb()
+        shell.navigate(Page.MEDIA)
+    }
+
     override fun render() {
         val t = rt.telemetry
+        val usbAlpha = if (UsbVolumes.volumes.isNotEmpty()) 1f else 0.4f
+        usbTiles.forEach { if (it.alpha != usbAlpha) it.alpha = usbAlpha }
         greeting.text = "${Greeting.forHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))}, ${rt.profile().name}"
         val canStart = t.link == LinkStatus.CONNECTED && t.belt == Belt.IDLE
         // Вигляд «неактивна», але дотик лишається: на нього людина бачить причину (Results.start).
@@ -147,5 +162,6 @@ class HomePage(shell: Shell) : PageView(shell) {
 
     private companion object {
         const val HOME_CHECK_MS = 5_000L
+        const val USB_TILE = "usb"
     }
 }

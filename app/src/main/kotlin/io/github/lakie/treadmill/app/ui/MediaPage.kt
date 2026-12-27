@@ -4,6 +4,9 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import io.github.lakie.treadmill.app.console.ConsoleRuntime
+import io.github.lakie.treadmill.app.usb.MusicPlayer
+import io.github.lakie.treadmill.app.usb.UsbMediaView
+import io.github.lakie.treadmill.app.usb.UsbVolumes
 import io.github.lakie.treadmill.companion.CompanionClient
 import io.github.lakie.treadmill.companion.CompanionConfig
 import io.github.lakie.treadmill.companion.CompanionState
@@ -34,6 +37,9 @@ class MediaPage(shell: Shell) : PageView(shell) {
     private val streamAction = a.button("", 26) { streamActionClicked() }
     private val audioChip = a.button("", 22, Palette.SURFACE_3) { toggleAudio() }
     private var content: CenterContent = CenterContent.Media
+    /** «Флешка» (docs/dev/usb-media.md) — поверх вибору застосунків у цьому ж вікні. */
+    private val usb = UsbMediaView(a) { closeUsb() }
+    private var usbOpen = false
     private var client: CompanionClient? = null
     private var companion: CompanionState? = null
     private var overlayDenied = false
@@ -69,6 +75,26 @@ class MediaPage(shell: Shell) : PageView(shell) {
         view.addView(stream, flp(MATCH, MATCH))
         stream.visibility = View.GONE
         streamBox.tag = stream
+        view.addView(usb.view, flp(MATCH, MATCH))
+        usb.view.visibility = View.GONE
+        UsbVolumes.start(a)
+        MusicPlayer.init(a)
+    }
+
+    /** Плитка «Флешка» (лаунчер або цей вибір). */
+    fun openUsb() {
+        if (content == CenterContent.CompanionStream) closeCompanion()
+        usbOpen = true
+        usb.view.visibility = View.VISIBLE
+        if (view.isShown) usb.onShow()
+        render()
+    }
+
+    private fun closeUsb() {
+        usbOpen = false
+        usb.onHide()
+        usb.view.visibility = View.GONE
+        render()
     }
 
     private val streamPanel: View get() = streamBox.tag as View
@@ -77,17 +103,19 @@ class MediaPage(shell: Shell) : PageView(shell) {
         companionTile.visibility = if (rt.features.companionEnabled) View.VISIBLE else View.GONE
         if (content == CenterContent.CompanionStream && !rt.features.companionEnabled) closeCompanion()
         val streaming = content == CenterContent.CompanionStream
-        chooser.visibility = if (streaming) View.GONE else View.VISIBLE
+        chooser.visibility = if (streaming || usbOpen) View.GONE else View.VISIBLE
         streamPanel.visibility = if (streaming) View.VISIBLE else View.GONE
         if (streaming) renderCompanion()
     }
 
     override fun onHide() {
+        if (usbOpen) usb.onHide()
         shownBounds = null
         client?.hide()
     }
 
     override fun onShow() {
+        if (usbOpen) usb.onShow()
         if (content == CenterContent.CompanionStream) view.post { renderCompanion() }
     }
 

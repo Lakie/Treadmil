@@ -117,7 +117,7 @@ public object NameOrder : Comparator<MediaNode> {
 public object FileLister {
     public const val MAX_ENTRIES: Int = 5_000
 
-    public fun list(dir: File): List<MediaNode> {
+    public fun list(dir: File, kindOf: (String) -> MediaKind? = MediaFilter::kindOf): List<MediaNode> {
         val files = dir.listFiles() ?: return emptyList()
         val out = ArrayList<MediaNode>()
         for (f in files) {
@@ -125,7 +125,7 @@ public object FileLister {
             val node = if (f.isDirectory) {
                 if (MediaFilter.isBrowsableDir(f.name)) MediaNode(f.path, f.name, true) else null
             } else {
-                MediaFilter.kindOf(f.name)?.let { MediaNode(f.path, f.name, false, it) }
+                kindOf(f.name)?.let { MediaNode(f.path, f.name, false, it) }
             }
             if (node != null) out += node
         }
