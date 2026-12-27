@@ -1,0 +1,139 @@
+package io.github.lakie.treadmill.garmin
+
+import io.github.lakie.treadmill.export.SqlDb
+import io.github.lakie.treadmill.export.SqlRow
+import java.sql.Connection
+import java.sql.DriverManager
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private class TestDb(val c: Connection) : SqlDb {
+    override fun exec(sql: String, args: List<Any?>) {
+        c.prepareStatement(sql).use { st ->
+            args.forEachIndexed { i, a -> st.setObject(i + 1, a) }
+            st.execute()
+        }
+    }
+
+    override fun execBatch(sql: String, rows: List<List<Any?>>) = rows.forEach { exec(sql, it) }
+
+    override fun <T> inTransaction(block: () -> T): T = block()
+
+    override fun <T> query(sql: String, args: List<String>, row: (SqlRow) -> T): List<T> = c.prepareStatement(sql).use { st ->
+        args.forEachIndexed { i, a -> st.setString(i + 1, a) }
+        st.executeQuery().use { rs ->
+            val r = object : SqlRow {
+                override fun isNull(column: Int) = rs.getObject(column + 1) == null
+                override fun long(column: Int) = rs.getLong(column + 1)
+                override fun string(column: Int): String? = rs.getString(column + 1)
+            }
+            buildList { while (rs.next()) add(row(r)) }
+        }
+    }
+}
+
+class GarminOutboxTest {
+    private val conn = DriverManager.getConnection("jdbc:sqlite::memory:")
+    private val db = TestDb(conn)
+    private val store = GarminOutboxStore(db).also {
+        db.exec("PRAGMA foreign_keys = ON")
+        db.exec("CREATE TABLE workout (id INTEGER PRIMARY KEY)")
+        listOf(1L, 2L, 3L).forEach { id -> db.exec("INSERT INTO workout (id) VALUES (?)", listOf(id)) }
+        it.ensureTable()
+        it.ensureTable()
+    }
+
+    @AfterTest
+    fun close() = conn.close()
+
+    @Test
+    fun enqueueIsIdempotentAndSurvivesReopen() {
+        assertTrue(store.enqueue(1, 10, 100))
+        assertFalse(store.enqueue(1, 10, 200))
+        val again = GarminOutboxStore(db)
+        assertEquals(listOf(1L), again.due(100).map { it.workoutId })
+        assertEquals(100L, again.nextAttemptAt())
+        assertTrue(again.due(99).isEmpty())
+    }
+
+    @Test
+    fun transientFailuresBackOffThenBecomeProblem() {
+        store.enqueue(1, 10, 0)
+        var item = store.get(1)!!
+        var now = 0L
+        repeat(OutboxPolicy.MAX_FAILURES - 1) {
+            item = OutboxPolicy.apply(item, UploadResult.Transient("мережа"), now)
+            assertNull(item.problem, "тимчасові збої — без сповіщення")
+            assertTrue(item.nextAttemptAt > now)
+            now += 1000
+        }
+        item = OutboxPolicy.apply(item, UploadResult.Transient("мережа"), now)
+        assertEquals(OutboxProblem.REPEATED_FAILURES, item.problem)
+        assertEquals(OutboxState.PENDING, item.state, "і далі повторюємо")
+        store.update(item)
+        assertEquals(mapOf(10L to setOf(OutboxProblem.REPEATED_FAILURES)), store.problems())
+
+        item = OutboxPolicy.apply(item, UploadResult.Uploaded("9"), now)
+        store.update(item)
+        assertEquals(OutboxState.SENT, store.get(1)!!.state)
+        assertEquals("9", store.get(1)!!.remoteId)
+        assertTrue(store.problems().isEmpty())
+    }
+
+    @Test
+    fun stuckForADay() {
+        store.enqueue(1, 10, 0)
+        val item = OutboxPolicy.apply(store.get(1)!!, UploadResult.Transient("HTTP 503"), OutboxPolicy.STUCK_AFTER_MS)
+        assertEquals(OutboxProblem.STUCK, item.problem)
+    }
+
+    @Test
+    fun backoffDoublesAndCaps() {
+        assertEquals(60_000L, OutboxPolicy.backoff(1))
+        assertEquals(120_000L, OutboxPolicy.backoff(2))
+        assertEquals(6 * 3_600_000L, OutboxPolicy.backoff(50))
+    }
+
+    @Test
+    fun relinkFlow() {
+        store.enqueue(1, 10, 0)
+        store.enqueue(2, 10, 0)
+        store.enqueue(3, 20, 0)
+        store.update(OutboxPolicy.apply(store.get(1)!!, UploadResult.NeedsRelink, 5))
+        store.update(OutboxPolicy.apply(store.get(2)!!, UploadResult.NeedsRelink, 5))
+        assertEquals(setOf(OutboxProblem.RELINK), store.problems()[10])
+        assertEquals(listOf(3L), store.due(10).map { it.workoutId })
+        store.relinked(10, 50)
+        assertEquals(listOf(1L, 2L, 3L), store.due(50).map { it.workoutId }.sorted())
+        assertTrue(store.problems().isEmpty())
+    }
+
+    @Test
+    fun unexpectedAndRejected() {
+        store.enqueue(1, 10, 0)
+        store.enqueue(2, 10, 0)
+        store.update(OutboxPolicy.apply(store.get(1)!!, UploadResult.Unexpected("формат"), 1))
+        store.update(OutboxPolicy.apply(store.get(2)!!, UploadResult.Rejected("HTTP 400"), 1))
+        assertEquals(setOf(OutboxProblem.UNEXPECTED, OutboxProblem.REJECTED), store.problems()[10])
+        assertEquals(OutboxState.REJECTED, store.get(2)!!.state)
+        store.resend(2, 10, 100)
+        assertEquals(OutboxState.PENDING, store.get(2)!!.state)
+        assertEquals(setOf(OutboxProblem.UNEXPECTED), store.problems()[10])
+    }
+
+    @Test
+    fun unlinkKeepsSentMarksAndCascadeOnWorkoutDelete() {
+        store.enqueue(1, 10, 0)
+        store.enqueue(2, 10, 0)
+        store.update(OutboxPolicy.apply(store.get(1)!!, UploadResult.Duplicate, 1))
+        store.unlinked(10)
+        assertEquals(OutboxState.SENT, store.get(1)!!.state)
+        assertNull(store.get(2))
+        db.exec("DELETE FROM workout WHERE id = 1")
+        assertNull(store.get(1))
+    }
+}

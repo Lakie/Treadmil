@@ -1,0 +1,178 @@
+package io.github.lakie.treadmill.garmin
+
+import io.github.lakie.treadmill.export.SqlDb
+
+/** Стан тренування в черзі Garmin. */
+public enum class OutboxState {
+    /** Чекає (або повторюється з паузою). */
+    PENDING,
+
+    /** Надіслано (або Garmin відповів «вже є»). */
+    SENT,
+
+    /** Чекає нового входу в Garmin для цього профілю. */
+    NEEDS_RELINK,
+
+    /** Garmin відхилив файл; лише ручне «Надіслати в Garmin». */
+    REJECTED,
+}
+
+/** Постійна проблема — про неї сповіщаємо людину (тимчасові збої — ні). */
+public enum class OutboxProblem(public val text: String) {
+    RELINK("потрібно під'єднати Garmin знову"),
+    REPEATED_FAILURES("кілька спроб поспіль не вдались"),
+    STUCK("тренування не надіслано за добу"),
+    UNEXPECTED("Garmin відповідає незрозуміло — можливо, змінив свій сервіс"),
+    REJECTED("Garmin відхилив файл"),
+}
+
+public data class OutboxItem(
+    val workoutId: Long,
+    val profileId: Long,
+    val state: OutboxState,
+    /** Невдачі поспіль. */
+    val failures: Int,
+    val nextAttemptAt: Long,
+    val queuedAt: Long,
+    val sentAt: Long?,
+    val remoteId: String?,
+    /** Коротка причина останньої невдачі — без токенів і email. */
+    val error: String?,
+    val problem: OutboxProblem?,
+) {
+    public fun due(now: Long): Boolean = state == OutboxState.PENDING && nextAttemptAt <= now
+}
+
+/**
+ * Політика черги: пауза між спробами подвоюється від 1 хв до 6 год; постійна проблема —
+ * новий вхід, [MAX_FAILURES] невдач поспіль, понад добу в черзі, незрозумілий формат, відмова.
+ */
+public object OutboxPolicy {
+    public const val MAX_FAILURES: Int = 6
+    public const val STUCK_AFTER_MS: Long = 24 * 3_600_000L
+    private const val BACKOFF_MIN_MS = 60_000L
+    private const val BACKOFF_MAX_MS = 6 * 3_600_000L
+
+    public fun backoff(failures: Int): Long {
+        var d = BACKOFF_MIN_MS
+        repeat((failures - 1).coerceIn(0, 20)) { d = (d * 2).coerceAtMost(BACKOFF_MAX_MS) }
+        return d
+    }
+
+    public fun apply(item: OutboxItem, result: UploadResult, now: Long): OutboxItem = when (result) {
+        is UploadResult.Uploaded -> item.copy(state = OutboxState.SENT, failures = 0, sentAt = now, remoteId = result.uploadId, error = null, problem = null)
+        UploadResult.Duplicate -> item.copy(state = OutboxState.SENT, failures = 0, sentAt = now, error = null, problem = null)
+        UploadResult.NeedsRelink -> item.copy(state = OutboxState.NEEDS_RELINK, error = "потрібен вхід", problem = OutboxProblem.RELINK)
+        is UploadResult.Rejected -> item.copy(state = OutboxState.REJECTED, failures = item.failures + 1, error = result.reason, problem = OutboxProblem.REJECTED)
+        is UploadResult.Transient -> retry(item, result.reason, now, null)
+        is UploadResult.Unexpected -> retry(item, result.reason, now, OutboxProblem.UNEXPECTED)
+    }
+
+    private fun retry(item: OutboxItem, reason: String, now: Long, problem: OutboxProblem?): OutboxItem {
+        val failures = item.failures + 1
+        val p = problem ?: when {
+            failures >= MAX_FAILURES -> OutboxProblem.REPEATED_FAILURES
+            now - item.queuedAt >= STUCK_AFTER_MS -> OutboxProblem.STUCK
+            else -> null
+        }
+        return item.copy(state = OutboxState.PENDING, failures = failures, nextAttemptAt = now + backoff(failures), error = reason.take(200), problem = p)
+    }
+}
+
+/**
+ * Черга в БД консолі (`garmin_outbox`): одне тренування — один рядок (тренування належить одному
+ * профілю), тож повторне додавання нічого не дублює. Переживає рестарт. Таблиця додаткова, як
+ * `workout_sample`: `user_version` не змінюється, створюється в `onOpen`.
+ */
+public class GarminOutboxStore(private val db: SqlDb) {
+    public fun ensureTable() {
+        db.exec(CREATE)
+    }
+
+    /** @return true, якщо додано (тренування ще не було в черзі). */
+    public fun enqueue(workoutId: Long, profileId: Long, now: Long): Boolean {
+        val before = get(workoutId)
+        if (before != null) return false
+        db.exec(
+            "INSERT OR IGNORE INTO garmin_outbox (workout_id, profile_id, state, failures, next_attempt_at, queued_at) VALUES (?, ?, ?, 0, ?, ?)",
+            listOf(workoutId, profileId, OutboxState.PENDING.name, now, now),
+        )
+        return true
+    }
+
+    public fun get(workoutId: Long): OutboxItem? = select("WHERE workout_id = ?", listOf(workoutId.toString())).firstOrNull()
+
+    public fun due(now: Long, limit: Int = 20): List<OutboxItem> =
+        select("WHERE state = ? AND next_attempt_at <= ? ORDER BY next_attempt_at LIMIT $limit", listOf(OutboxState.PENDING.name, now.toString()))
+
+    /** Найближча запланована спроба (для таймера) або null. */
+    public fun nextAttemptAt(): Long? =
+        db.query("SELECT min(next_attempt_at) FROM garmin_outbox WHERE state = ?", listOf(OutboxState.PENDING.name)) { r -> if (r.isNull(0)) null else r.long(0) }.firstOrNull()
+
+    /** Відкриті постійні проблеми: профіль → проблеми. */
+    public fun problems(): Map<Long, Set<OutboxProblem>> =
+        select("WHERE problem IS NOT NULL AND state <> ?", listOf(OutboxState.SENT.name))
+            .groupBy { it.profileId }.mapValues { (_, v) -> v.mapNotNull { it.problem }.toSet() }
+
+    public fun update(item: OutboxItem) {
+        db.exec(
+            "UPDATE garmin_outbox SET state = ?, failures = ?, next_attempt_at = ?, sent_at = ?, remote_id = ?, error = ?, problem = ? WHERE workout_id = ?",
+            listOf(item.state.name, item.failures, item.nextAttemptAt, item.sentAt, item.remoteId, item.error, item.problem?.name, item.workoutId),
+        )
+    }
+
+    /** «Надіслати в Garmin» вручну: знову в чергу зараз (і для надісланого — Garmin відповість «вже є»). */
+    public fun resend(workoutId: Long, profileId: Long, now: Long) {
+        if (!enqueue(workoutId, profileId, now)) {
+            db.exec(
+                "UPDATE garmin_outbox SET state = ?, failures = 0, next_attempt_at = ?, queued_at = ?, error = NULL, problem = NULL WHERE workout_id = ?",
+                listOf(OutboxState.PENDING.name, now, now, workoutId),
+            )
+        }
+    }
+
+    /** Після нового входу: тренування, що чекали входу, — знову в чергу. */
+    public fun relinked(profileId: Long, now: Long) {
+        db.exec(
+            "UPDATE garmin_outbox SET state = ?, failures = 0, next_attempt_at = ?, queued_at = ?, error = NULL, problem = NULL WHERE profile_id = ? AND state = ?",
+            listOf(OutboxState.PENDING.name, now, now, profileId, OutboxState.NEEDS_RELINK.name),
+        )
+    }
+
+    /** «Від'єднати»: недоставлене прибираємо, позначки «надіслано» лишаються. */
+    public fun unlinked(profileId: Long) {
+        db.exec("DELETE FROM garmin_outbox WHERE profile_id = ? AND state <> ?", listOf(profileId, OutboxState.SENT.name))
+    }
+
+    private fun select(where: String, args: List<String>): List<OutboxItem> = db.query(
+        "SELECT workout_id, profile_id, state, failures, next_attempt_at, queued_at, sent_at, remote_id, error, problem FROM garmin_outbox $where", args,
+    ) { r ->
+        OutboxItem(
+            workoutId = r.long(0),
+            profileId = r.long(1),
+            state = runCatching { OutboxState.valueOf(r.string(2) ?: "") }.getOrDefault(OutboxState.PENDING),
+            failures = r.long(3).toInt(),
+            nextAttemptAt = r.long(4),
+            queuedAt = r.long(5),
+            sentAt = if (r.isNull(6)) null else r.long(6),
+            remoteId = r.string(7),
+            error = r.string(8),
+            problem = r.string(9)?.let { p -> OutboxProblem.entries.firstOrNull { it.name == p } },
+        )
+    }
+
+    private companion object {
+        val CREATE = """CREATE TABLE IF NOT EXISTS garmin_outbox (
+            workout_id INTEGER PRIMARY KEY REFERENCES workout(id) ON DELETE CASCADE,
+            profile_id INTEGER NOT NULL,
+            state TEXT NOT NULL,
+            failures INTEGER NOT NULL DEFAULT 0,
+            next_attempt_at INTEGER NOT NULL,
+            queued_at INTEGER NOT NULL,
+            sent_at INTEGER,
+            remote_id TEXT,
+            error TEXT,
+            problem TEXT
+        )"""
+    }
+}
