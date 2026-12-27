@@ -57,6 +57,7 @@ android {
         buildConfigField("String", "GIT_SHA", quoted(gitSha))
         buildConfigField("String", "BUILD_NUMBER", quoted(buildNumber))
         buildConfigField("String", "UPDATER_PACKAGE", quoted(updaterId))
+        manifestPlaceholders["updaterPackage"] = updaterId
     }
 
     signingConfigs {
@@ -83,6 +84,7 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             buildConfigField("String", "UPDATER_PACKAGE", quoted("$updaterId.debug"))
+            manifestPlaceholders["updaterPackage"] = "$updaterId.debug"
         }
     }
 

@@ -4,7 +4,7 @@ import android.app.IntentService
 import android.content.Context
 import android.content.Intent
 import io.github.lakie.treadmill.updater.BundledTrust
-import io.github.lakie.treadmill.updater.CheckOutcome
+import io.github.lakie.treadmill.updater.HealthVerdict
 import io.github.lakie.treadmill.updater.diag.TlsCheck
 import javax.net.ssl.HttpsURLConnection
 
@@ -18,12 +18,17 @@ class UpdateService : IntentService("treadmill-updater") {
         val log = Agent.log(this)
         val engine = Agent.engine(this)
         when (action) {
-            ACTION_CHECK, ACTION_CHECK_CONFIRMED -> {
-                engine.evaluateHealth()
-                val outcome = engine.check(userConfirmed = action == ACTION_CHECK_CONFIRMED)
-                if (outcome == CheckOutcome.INSTALLED && Agent.store(this).pending != null) Agent.scheduleHealthCheck(this)
+            ACTION_CHECK -> {
+                rescheduleIfWaiting(engine.evaluateHealth())
+                engine.check()
             }
-            ACTION_HEALTH -> engine.evaluateHealth()
+            // Кнопка «Встановити (доріжка стоїть)»: людина підтвердила; лише тут дозволено
+            // системний діалог, якщо su недоступний.
+            ACTION_CHECK_CONFIRMED -> {
+                rescheduleIfWaiting(engine.evaluateHealth())
+                engine.check(userConfirmed = true, allowInteractive = true)
+            }
+            ACTION_HEALTH -> rescheduleIfWaiting(engine.evaluateHealth())
             ACTION_APP_STARTED -> engine.onAppStartedWithoutHealth()
             ACTION_APP_HEALTHY -> engine.onHealthy(intent.getIntExtra(Agent.EXTRA_VERSION_CODE, -1))
             ACTION_ROLLBACK -> engine.rollBackManually()
@@ -41,6 +46,10 @@ class UpdateService : IntentService("treadmill-updater") {
                 }
             }
         }
+    }
+
+    private fun rescheduleIfWaiting(verdict: HealthVerdict?) {
+        if (verdict == HealthVerdict.Waiting || verdict is HealthVerdict.RollBackDeferred) Agent.scheduleHealthCheck(this)
     }
 
     companion object {

@@ -1,12 +1,15 @@
 package io.github.lakie.treadmill.updater.agent
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import io.github.lakie.treadmill.link.Connection
 import io.github.lakie.treadmill.link.TreadmillLink
 import io.github.lakie.treadmill.serial.SerialPort
+import io.github.lakie.treadmill.updater.ApkInfo
+import io.github.lakie.treadmill.updater.ApkInspector
+import io.github.lakie.treadmill.updater.GateClassifier
 import io.github.lakie.treadmill.updater.InstallCommands
 import io.github.lakie.treadmill.updater.InstallResult
 import io.github.lakie.treadmill.updater.Installer
@@ -14,6 +17,7 @@ import io.github.lakie.treadmill.updater.OtaChannel
 import io.github.lakie.treadmill.updater.OtaHttp
 import io.github.lakie.treadmill.updater.Packages
 import io.github.lakie.treadmill.updater.PendingInstall
+import io.github.lakie.treadmill.updater.PortProbe
 import io.github.lakie.treadmill.updater.TreadmillGate
 import io.github.lakie.treadmill.updater.UpdateStore
 import okhttp3.OkHttpClient
@@ -31,7 +35,8 @@ class OkHttpOta(trust: X509TrustManager) : OtaHttp {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
-        .followSslRedirects(true)
+        // Редирект з HTTPS на HTTP заборонено.
+        .followSslRedirects(false)
         .build()
 
     override fun get(url: String, maxBytes: Int): ByteArray =
@@ -186,7 +191,8 @@ class PrefsStore(context: Context, private val defaultChannel: OtaChannel) : Upd
 }
 
 /**
- * Стан доріжки для гейту Р7.4: порт лише на читання протягом [PROBE_MS] мс.
+ * Стан доріжки для гейту Р7.4: порт лише на читання протягом [PROBE_MS] мс; класифікація —
+ * [GateClassifier] (NO_FRAMES лише при тиші на відкритому порту, решта невизначеності — BUSY).
  * Етап 2 замінить це на `ITreadmill` (читати порт паралельно із сервісом не можна — байти діляться).
  */
 class SerialGate(private val log: (String) -> Unit) {
@@ -194,32 +200,38 @@ class SerialGate(private val log: (String) -> Unit) {
         val port = try {
             SerialPort.openReadOnly()
         } catch (e: IOException) {
-            log("порт доріжки недоступний: ${e.message}")
-            return TreadmillGate.NO_FRAMES
+            log("порт доріжки не відкрився: ${e.message}")
+            return GateClassifier.classify(PortProbe(opened = false))
         } catch (e: UnsatisfiedLinkError) {
             log("JNI порту недоступний: ${e.message}")
-            return TreadmillGate.NO_FRAMES
+            return GateClassifier.classify(PortProbe(opened = false))
         }
         val link = TreadmillLink()
+        var bytes = 0L
+        var readError = false
         try {
             val buffer = ByteArray(BUFFER)
             val end = System.nanoTime() + PROBE_MS * NANOS_PER_MS
             while (System.nanoTime() < end) {
                 val n = port.read(buffer, READ_TIMEOUT_MS)
-                if (n < 0) break
-                if (n > 0) link.onBytes(buffer, 0, n, port.lastReadNanos)
+                if (n < 0) {
+                    readError = true
+                    break
+                }
+                if (n > 0) {
+                    bytes += n
+                    link.onBytes(buffer, 0, n, port.lastReadNanos)
+                }
             }
         } catch (e: IOException) {
+            readError = true
             log("читання порту: ${e.message}")
         } finally {
             port.close()
         }
         val s = link.snapshot(System.nanoTime())
-        return when {
-            s.safeForUpdate -> TreadmillGate.SAFE_IDLE
-            s.status == null && s.connection == Connection.LOST -> TreadmillGate.NO_FRAMES
-            else -> TreadmillGate.BUSY
-        }.also { log("доріжка: $it (${s.connection}, ${s.motion})") }
+        val probe = PortProbe(opened = true, readError = readError, bytesRead = bytes, safeIdle = s.safeForUpdate)
+        return GateClassifier.classify(probe).also { log("доріжка: $it (байтів $bytes, ${s.connection}, ${s.motion})") }
     }
 
     private companion object {
@@ -227,6 +239,29 @@ class SerialGate(private val log: (String) -> Unit) {
         const val READ_TIMEOUT_MS = 200
         const val BUFFER = 256
         const val NANOS_PER_MS = 1_000_000L
+    }
+}
+
+/** Пакет, versionCode і сертифікати APK до встановлення (Р7.3 п.1). */
+class AndroidApkInspector(private val context: Context) : ApkInspector {
+    @SuppressLint("PackageManagerGetSignatures")
+    @Suppress("DEPRECATION") // GET_SIGNATURES — єдиний варіант на API 23
+    override fun inspect(apk: File): ApkInfo? {
+        val info = context.packageManager.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNATURES) ?: return null
+        val signers = info.signatures?.map { sha256(it.toByteArray()) }?.toSet().orEmpty()
+        return ApkInfo(info.packageName ?: return null, info.versionCode, signers)
+    }
+
+    companion object {
+        fun sha256(bytes: ByteArray): String =
+            java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+        /** Сертифікати самого агента — APK з маніфесту мусять мати саме їх. */
+        @SuppressLint("PackageManagerGetSignatures")
+        @Suppress("DEPRECATION")
+        fun ownSigners(context: Context): Set<String> =
+            context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+                .signatures?.map { sha256(it.toByteArray()) }?.toSet().orEmpty()
     }
 }
 

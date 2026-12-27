@@ -35,8 +35,8 @@ object Agent {
     /** null у збірці без ключа — OTA вимкнено. */
     private fun verifier(): ManifestVerifier? = try {
         ManifestVerifier.fromBase64(BuildConfig.OTA_MANIFEST_PUBKEY)
-    } catch (_: IllegalArgumentException) {
-        null
+    } catch (_: Exception) {
+        null // некоректний ключ = OTA вимкнено, а не падіння сервісу
     }
 
     fun engine(context: Context): UpdateEngine {
@@ -51,6 +51,7 @@ object Agent {
                 updaterPackage = app.packageName,
                 updaterVersionCode = BuildConfig.VERSION_CODE,
                 workDir = File(app.filesDir, "ota"),
+                expectedSigners = AndroidApkInspector.ownSigners(app),
             ),
             http = OkHttpOta(trust),
             packages = AndroidPackages(app),
@@ -58,6 +59,9 @@ object Agent {
             store = store(app),
             gate = { SerialGate(log::append).probe() },
             log = log::append,
+            inspector = AndroidApkInspector(app),
+            // До pm install: встановлення :app не вбиває агента, але самооновлення в тому ж проході — так.
+            onHealthWatchStarted = { scheduleHealthCheck(app) },
         )
     }
 

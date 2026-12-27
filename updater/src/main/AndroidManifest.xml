@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Сигнали «стартувала» / «здорова» приймаються лише від застосунків з нашим ключем:
+         інакше чужий застосунок міг би 3× APP_STARTED відкотити здорову версію (Р7.7, Р12.2).
+         :app має uses-permission; на Android 6 агента треба встановити ДО :app. -->
+    <permission
+        android:name="${applicationId}.permission.OTA_SIGNAL"
+        android:protectionLevel="signature" />
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -39,6 +46,7 @@
         <!-- Сигнали від :app (явний компонент): «стартував» і «здоровий» (Р7.7). -->
         <receiver
             android:name=".HealthReceiver"
-            android:exported="true" />
+            android:exported="true"
+            android:permission="${applicationId}.permission.OTA_SIGNAL" />
     </application>
 </manifest>

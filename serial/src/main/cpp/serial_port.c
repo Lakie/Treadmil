@@ -33,6 +33,8 @@ static speed_t baud_constant(jint baud) {
 // Відкриває порт: raw, 8N1, без ехо, без апаратного й програмного керування потоком.
 // Повертає fd або -1 (з винятком IOException).
 // read_only: O_RDONLY і без скидання вхідного буфера (порт може читати й сервіс — Р7.1).
+// termios налаштовуємо і тут: якщо порт ще ніхто не налаштував, у канонічному режимі read()
+// чекав би кінця рядка, і зонд хибно бачив би «тишу». Налаштування ті самі, що в сервісу.
 static jint native_open(JNIEnv *env, jclass clazz, jstring jpath, jint baud, jboolean read_only) {
     (void) clazz;
     speed_t speed = baud_constant(baud);
@@ -106,11 +108,12 @@ static jint native_read(JNIEnv *env, jclass clazz, jint fd, jint wake_fd, jbyteA
     do {
         n = read(fd, local, (size_t) capacity);
     } while (n < 0 && errno == EINTR);
+    int read_errno = errno;  // зберегти до будь-яких інших викликів
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     if (n < 0) {
-        if (errno == EAGAIN || errno == EWOULDBLOCK) return 0;
-        throw_io(env, "read", errno);
+        if (read_errno == EAGAIN || read_errno == EWOULDBLOCK) return 0;
+        throw_io(env, "read", read_errno);
         return 0;
     }
     if (n > 0) (*env)->SetByteArrayRegion(env, buffer, 0, (jsize) n, local);

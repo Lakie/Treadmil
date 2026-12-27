@@ -23,6 +23,9 @@ public class SerialPort private constructor(
 ) : Transport {
     private val ioLock = ReentrantLock()
 
+    /** Запис і закриття не перетинаються: інакше write міг би піти в уже перевикористаний fd. */
+    private val writeLock = ReentrantLock()
+
     @Volatile
     private var closed = false
     private val readTime = LongArray(1)
@@ -43,18 +46,24 @@ public class SerialPort private constructor(
     }
 
     override fun write(frame: ByteArray) {
-        if (closed) throw IOException("порт закрито")
         if (readOnly) throw IOException("порт відкрито лише на читання")
-        nativeWrite(fd, frame)
+        writeLock.withLock {
+            if (closed) throw IOException("порт закрито")
+            nativeWrite(fd, frame)
+        }
     }
 
     override fun close() {
-        if (closed) return
-        closed = true
+        writeLock.withLock {
+            if (closed) return
+            closed = true
+        }
         nativeWake(wakeWrite)
         ioLock.withLock {
-            nativeClose(fd)
-            fd = -1
+            writeLock.withLock {
+                nativeClose(fd)
+                fd = -1
+            }
             nativeClose(wakeRead)
             nativeClose(wakeWrite)
         }

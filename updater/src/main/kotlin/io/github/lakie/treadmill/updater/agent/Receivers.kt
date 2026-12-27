@@ -12,10 +12,7 @@ class BootReceiver : BroadcastReceiver() {
     }
 }
 
-/**
- * Сигнали від :app (явний компонент). Відправника на API 23 перевірити не можна; підробка
- * «здоровий» лише завадить відкату — це прийнятно (Р7.7, Р12.2).
- */
+/** Сигнали від :app (явний компонент); захищено signature-дозволом `<агент>.permission.OTA_SIGNAL`. */
 class HealthReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val code = intent.getIntExtra(Agent.EXTRA_VERSION_CODE, -1)
