@@ -372,4 +372,74 @@ class QaRetestTest {
         assertTrue(rig.runUntil(2_000) { it.motion == Motion.COUNTDOWN })
         assertTrue(rig.snapshot().automaticPaused, "Старт кнопкою клавіатури — ручне втручання")
     }
+
+    // ------------------------------------------------------------------------------------------
+    // Ретест виправлень BUG-11/BUG-12 (c6e95b9): мутанти умов повтору START і очікування луни STOP
+    // ------------------------------------------------------------------------------------------
+
+    @Test
+    fun `START is retried only after two calm frames - one calm frame is not enough`() {
+        val link = TreadmillLink()
+        var t = 0L
+        repeat(10) {
+            t += 120 * ms
+            link.feed(status(0, 0), t)
+        }
+        assertEquals(CommandResult.ACCEPTED, link.start(ControlSource.LocalUi, 50))
+        assertEquals(CommandCode.START, link.tx(t + 1 * ms))
+        link.feed(status(0, 0), t + 250 * ms) // один кадр спокою, розрив 249 мс < echoMaxGapMs
+        assertEquals(CommandCode.NONE, link.tx(t + 401 * ms), "лише 1 кадр спокою — ще не «не почула»")
+        link.feed(status(0, 0), t + 450 * ms)
+        assertEquals(CommandCode.START, link.tx(t + 601 * ms), "2 кадри спокою без розриву — повтор")
+    }
+
+    @Test
+    fun `a 350 ms gap after START forbids the retry even though calm frames follow and the link stayed CONNECTED`() {
+        val link = TreadmillLink()
+        var t = 0L
+        repeat(10) {
+            t += 120 * ms
+            link.feed(status(0, 0), t)
+        }
+        assertEquals(CommandResult.ACCEPTED, link.start(ControlSource.LocalUi, 50))
+        assertEquals(CommandCode.START, link.tx(t + 1 * ms))
+        // 350 мс тиші: у ній могли загубитися 01 і 02 (людина натиснула Стоп). Зв'язок ще CONNECTED.
+        var f = t + 351 * ms
+        assertEquals(Connection.CONNECTED, link.snapshot(f).connection)
+        repeat(6) {
+            link.feed(status(0, 0), f)
+            f += 120 * ms
+        }
+        assertEquals(CommandCode.NONE, link.tx(t + 601 * ms))
+        assertEquals(CommandCode.NONE, link.tx(t + 801 * ms))
+        assertEquals(CommandCode.NONE, link.tx(t + 1_001 * ms))
+    }
+
+    @Test
+    fun `after the last STOP retry the link still waits for the echo - a late 63 is ours, the app is not paused`() {
+        val app = ControlSource.External("com.example.app")
+        val link = TreadmillLink(policy = allowAll)
+        var t = 0L
+        var sec = 1
+        fun feed(event: Int = 0) {
+            t += 120 * ms
+            if (t % (1_000 * ms) < 120 * ms) sec++
+            link.feed(status(50, sec, event), t)
+        }
+        repeat(12) { feed() }
+        assertEquals(CommandResult.ACCEPTED, link.setSpeed(app, 50))
+        assertEquals(CommandCode.SET_SPEED, link.tx(t))
+        feed()
+        assertEquals(CommandCode.SET_SPEED, link.tx(t))
+        feed()
+        assertEquals(CommandResult.ACCEPTED, link.stop(app))
+        val t0 = t
+        assertEquals(CommandCode.STOP, link.tx(t0))
+        repeat(3) { feed() } // луни немає
+        assertEquals(CommandCode.STOP, link.tx(t0 + 401 * ms), "повтор STOP")
+        repeat(2) { feed() } // t0 + 600
+        assertEquals(CommandCode.NONE, link.tx(t), "після повтору — чекаємо луну")
+        feed(event = 0x63) // запізніла луна на повтор
+        assertEquals(false, link.snapshot(t).automaticPaused, "гальмування від нашого STOP — не ручне втручання")
+    }
 }
