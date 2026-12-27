@@ -116,9 +116,18 @@ class SystemInstaller(private val context: Context) : Installer {
 
     /** Діалог відкриває [InstallPromptActivity]: гейт ще раз, `startActivityForResult`, журнал результату. */
     override fun installInteractively(apk: File): Boolean = try {
-        // До API 24 file:// дозволено; інсталятору потрібен доступ на читання.
+        // До API 24 file:// дозволено; інсталятор (інший uid) має прочитати файл, тож
+        // кожен каталог від files/ до файла потребує права проходу (x) для всіх, а сам файл —
+        // читання. Без цього інсталятор бачить Permission denied і показує «Parse error»
+        // (R804, 27.12.2026: files/ota мав 0700). Вміст каталогів не перелічується (без r).
         apk.setReadable(true, false)
-        apk.parentFile?.setExecutable(true, false)
+        val files = context.filesDir.canonicalFile
+        val stop = files.parentFile
+        var dir = apk.canonicalFile.parentFile
+        while (dir != null && dir != stop && dir.path.startsWith(files.path)) {
+            dir.setExecutable(true, false)
+            dir = dir.parentFile
+        }
         context.startActivity(
             Intent(context, InstallPromptActivity::class.java)
                 .putExtra(InstallPromptActivity.EXTRA_APK, apk.absolutePath)
