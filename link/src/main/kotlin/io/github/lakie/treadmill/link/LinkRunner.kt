@@ -38,7 +38,10 @@ public class LinkRunner(
             while (running) {
                 val now = clock.nanoTime()
                 if (now >= nextTx) {
-                    val frame = link.nextTxFrame(now) ?: break
+                    // BUG-11: спершу вичитати все, що вже лежить у порту (потік міг простояти) —
+                    // рішення про повтор START/STOP приймається за свіжими кадрами, а не за «тишею».
+                    if (!drain(buffer)) break
+                    val frame = link.nextTxFrame(clock.nanoTime()) ?: break
                     transport.write(frame)
                     nextTx += period
                     if (nextTx < now) nextTx = now + period // відстали (наприклад, сон пристрою) — без «доганяння» пачкою
@@ -61,6 +64,17 @@ public class LinkRunner(
         }
     }
 
+    /** Неблокувальне вичитування RX перед передачею. `false` — канал закрито. */
+    private fun drain(buffer: ByteArray): Boolean {
+        repeat(MAX_DRAIN_READS) {
+            val n = transport.read(buffer, 0)
+            if (n < 0) return false
+            if (n == 0) return true
+            link.onBytes(buffer, 0, n, clock.nanoTime())
+        }
+        return true
+    }
+
     /** Зупиняє потік і закриває транспорт. Нічого не пише в порт. */
     override fun close() {
         running = false
@@ -72,6 +86,7 @@ public class LinkRunner(
     private companion object {
         const val NANOS_PER_MS = 1_000_000L
         const val READ_BUFFER = 256
+        const val MAX_DRAIN_READS = 16
         const val JOIN_TIMEOUT_MS = 2_000L
     }
 }

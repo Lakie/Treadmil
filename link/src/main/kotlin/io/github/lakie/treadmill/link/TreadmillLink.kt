@@ -52,7 +52,23 @@ public class TreadmillLink(
     // ---- Черга: одна команда «в польоті» + коалесцовані очікувані.
     private class Pending(val value: Int, val source: ControlSource)
 
-    private class Inflight(val code: CommandCode, val value: Int, val source: ControlSource?, var framesLeft: Int, var retriesLeft: Int, var sentAtNanos: Long)
+    private class Inflight(val code: CommandCode, val value: Int, val source: ControlSource?, var framesLeft: Int, var retriesLeft: Int, var sentAtNanos: Long) {
+        /** Кадри зі спокоєм (IDLE, без подій) після останньої передачі — підстава для повтору START. */
+        var calmFrames = 0
+
+        /** Час останнього кадру (або передачі); розрив довший за [LinkConfig.echoMaxGapMs] — «немає інформації». */
+        var lastRxAtNanos = sentAtNanos
+
+        /** Після передачі був розрив у кадрах: повтор START заборонено (могла загубитися кнопка Стоп). */
+        var blind = false
+
+        fun markSent(now: Long) {
+            sentAtNanos = now
+            lastRxAtNanos = now
+            calmFrames = 0
+            blind = false
+        }
+    }
 
     private var stopRequested = false
     private var pendingStart: Pending? = null
@@ -134,6 +150,7 @@ public class TreadmillLink(
         val incline = if (targetInclinePercent <= 0) 0 else limits.clampIncline(targetInclinePercent)
         pendingStart = Pending(speed, source)
         startRequestedAtNanos = nowNanos
+        ourStopSinceNanos = null
         setSequence(StartSequenceState(StartPhase.STARTING, source, speed, incline), config.startAckTimeoutMs)
         CommandResult.ACCEPTED
     }
@@ -305,20 +322,32 @@ public class TreadmillLink(
         inflight?.let { f ->
             if (f.code != CommandCode.STOP && (!connected || suspectPending())) return idleFrame()
             if (f.framesLeft > 0) return send(f)
-            val echoed = when (f.code) {
-                CommandCode.STOP -> lastStopEchoAtNanos >= f.sentAtNanos
-                CommandCode.START -> lastAnyEventAtNanos >= f.sentAtNanos || motionTracker.motion == Motion.COUNTDOWN
-                else -> true
-            }
-            when {
-                echoed || f.retriesLeft <= 0 -> inflight = null
-                nowNanos - f.sentAtNanos >= config.echoWaitMs * NANOS_PER_MS -> {
-                    f.retriesLeft--
-                    f.framesLeft = 1
-                    f.sentAtNanos = nowNanos
-                    return send(f)
+            val waited = nowNanos - f.sentAtNanos >= config.echoWaitMs * NANOS_PER_MS
+            when (f.code) {
+                CommandCode.STOP -> when {
+                    lastStopEchoAtNanos >= f.sentAtNanos -> inflight = null
+                    !waited -> return idleFrame() // чекаємо луну, нічого іншого не шлемо
+                    f.retriesLeft > 0 -> return retry(f)
+                    else -> {
+                        // BUG-12: повтори вичерпано без луни — клавіатура STOP не почула. Атрибуцію
+                        // знімаємо: наступний Стоп/гальмування — це вже людина біля доріжки.
+                        inflight = null
+                        ourStopSinceNanos = null
+                    }
                 }
-                else -> return idleFrame() // чекаємо луну, нічого іншого не шлемо
+                CommandCode.START -> {
+                    if (nowNanos - f.lastRxAtNanos > config.echoMaxGapMs * NANOS_PER_MS) f.blind = true
+                    val echoed = lastAnyEventAtNanos >= f.sentAtNanos || motionTracker.motion != Motion.IDLE
+                    when {
+                        // BUG-11: повтор START — лише якщо клавіатура безперервно показувала спокій
+                        // (≥ 2 кадри IDLE без подій). Тиша — «немає інформації»: у ній могла загубитися
+                        // кнопка Стоп, і другий START знову запустив би полотно.
+                        echoed || f.blind || f.retriesLeft <= 0 -> inflight = null
+                        waited && f.calmFrames >= MIN_CALM_FRAMES_FOR_RETRY -> return retry(f)
+                        else -> return idleFrame()
+                    }
+                }
+                else -> inflight = null
             }
         }
         if (!connected || suspectPending()) return idleFrame()
@@ -339,8 +368,15 @@ public class TreadmillLink(
         return idleFrame()
     }
 
+    private fun retry(f: Inflight): CommandFrame {
+        f.retriesLeft--
+        f.framesLeft = 1
+        return send(f)
+    }
+
     private fun send(f: Inflight): CommandFrame {
         f.framesLeft--
+        f.markSent(nowNanos)
         inflight = f
         dirty = true
         val status = lastStatus
@@ -419,6 +455,15 @@ public class TreadmillLink(
         val event = status.event
 
         if (status.eventCode != 0) lastAnyEventAtNanos = at
+        inflight?.let { f ->
+            if (f.code == CommandCode.START && at >= f.sentAtNanos) {
+                if (at - f.lastRxAtNanos > config.echoMaxGapMs * NANOS_PER_MS) f.blind = true
+                if (motion == Motion.IDLE && status.eventCode == 0) f.calmFrames++
+                f.lastRxAtNanos = at
+            }
+        }
+        // BUG-12: новий старт (наш чи кнопкою) — попередній STOP уже не наш.
+        if (motion == Motion.COUNTDOWN || event == KeypadEvent.START) ourStopSinceNanos = null
         if (event == KeypadEvent.STOP || event == KeypadEvent.BRAKING || event == KeypadEvent.QUICK_STOP) lastStopEchoAtNanos = at
 
         when (event) {
@@ -592,5 +637,6 @@ public class TreadmillLink(
         const val NANOS_PER_MS = 1_000_000L
         const val U8_MAX = 0xFF
         const val U16_MAX = 0xFFFF
+        const val MIN_CALM_FRAMES_FOR_RETRY = 2
     }
 }

@@ -9,7 +9,7 @@ import java.io.IOException
  */
 public interface Transport : Closeable {
     /**
-     * Читає доступні байти, чекаючи не довше [timeoutMs].
+     * Читає доступні байти, чекаючи не довше [timeoutMs] (0 — не чекати, лише забрати наявне).
      * @return кількість прочитаних байтів; 0 — таймаут; -1 — канал закрито.
      */
     @Throws(IOException::class)

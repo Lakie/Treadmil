@@ -4,7 +4,6 @@ import io.github.lakie.treadmill.emulator.VirtualTreadmill
 import io.github.lakie.treadmill.protocol.CommandCode
 import io.github.lakie.treadmill.protocol.CommandFrame
 import io.github.lakie.treadmill.protocol.Protocol
-import org.junit.jupiter.api.Disabled
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -95,7 +94,6 @@ class QaRetestTest {
     // після того, як людина його зупинила.
     // ------------------------------------------------------------------------------------------
 
-    @Disabled("BUG-11: повтор START без жодного кадру після START — старт після фізичного Стопу")
     @Test
     fun `BUG-11a START is not repeated when no status frame at all arrived after it`() {
         val link = TreadmillLink()
@@ -112,7 +110,6 @@ class QaRetestTest {
         assertEquals(CommandCode.NONE, retry, "«немає луни» без жодного кадру — це «немає інформації», а не «не почула»")
     }
 
-    @Disabled("BUG-11: людина натиснула Стоп під час відліку, кадри луни загубились — повторний START знову запускає полотно")
     @Test
     fun `BUG-11b physical Stop during the countdown with lost echo frames - the belt is not started again`() {
         val restarted = ArrayList<Int>()
@@ -188,7 +185,6 @@ class QaRetestTest {
     // стартувати полотно, яке людина щойно зупинила.
     // ------------------------------------------------------------------------------------------
 
-    @Disabled("BUG-12: STOP без луни лишає атрибуцію на 60 с — фізичний Стоп людини не вважається втручанням")
     @Test
     fun `BUG-12 physical Stop after an unheard screen STOP pauses the program`() {
         val rig = Rig()
