@@ -9,6 +9,7 @@ import io.github.lakie.treadmill.link.TreadmillLink
 import java.io.Closeable
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /**
@@ -49,6 +50,7 @@ public class LinkHost(
     private var rawTransport: Transport? = null
     private var lastError: String? = null
     private var updating = false
+    private var recoverTask: ScheduledFuture<*>? = null
     private var closed = false
     private var generation = 0
 
@@ -93,6 +95,9 @@ public class LinkHost(
             mode = newMode
             lastError = null
         }
+        // Старий лінк відʼєднано від ядра ще до повернення OK: start одразу після перемикання не
+        // потрапить у старий транспорт (BUG-14). Сам лінк і порт закриває потік хоста.
+        core.attach(null)
         log("транспорт: $newMode")
         executor.execute {
             teardown()
@@ -109,11 +114,18 @@ public class LinkHost(
         synchronized(lock) { updating = true }
         log("оновлення: лінк закрито без STOP")
         executor.execute(::teardown)
-        executor.schedule({
-            synchronized(lock) { updating = false }
-            log("оновлення не відбулося — відкриваю лінк знову")
-            open()
-        }, recoverAfterUpdateMs, TimeUnit.MILLISECONDS)
+        // Повторний prepareForUpdate переставляє таймер відновлення, а не додає ще один.
+        synchronized(lock) {
+            recoverTask?.cancel(false)
+            recoverTask = executor.schedule({
+                synchronized(lock) {
+                    updating = false
+                    recoverTask = null
+                }
+                log("оновлення не відбулося — відкриваю лінк знову")
+                open()
+            }, recoverAfterUpdateMs, TimeUnit.MILLISECONDS)
+        }
         return ResultCode.OK
     }
 

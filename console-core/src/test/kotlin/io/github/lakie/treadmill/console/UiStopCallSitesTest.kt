@@ -17,7 +17,8 @@ import kotlin.test.assertTrue
  */
 class UiStopCallSitesTest {
     private val root = File("../app/src/main/kotlin/io/github/lakie/treadmill/app")
-    private val use = Regex("""\bstop\s*\(|::\s*stop\b""")
+    // Зокрема назва в зворотних лапках: s.`stop`(t), ::`stop` (BUG-19).
+    private val use = Regex("""\b`?stop`?\s*\(|::\s*`?stop\b""")
     private val marker = "// STOP-ALLOWED:"
 
     private val allowed = mapOf(
@@ -65,6 +66,23 @@ class UiStopCallSitesTest {
         }
         assertTrue(checked >= 10, "знайдено лише $checked колбеків — регулярка зламалась?")
         assertEquals(emptyList(), bad)
+    }
+
+    @Test
+    fun `a HumanTap is never stored to be replayed later`() {
+        val stored = ArrayList<String>()
+        for ((file, lines) in sources()) {
+            lines.forEachIndexed { i, line ->
+                if (isComment(line)) return@forEachIndexed
+                val code = line.substringBefore("//")
+                if (Regex("""\b(var|val)\s+\w+\s*:\s*HumanTap""").containsMatchIn(code) || Regex("""=\s*tap\b""").containsMatchIn(code) ||
+                    Regex("""\b(var|val)\s+\w+\s*=\s*\w*[Tt]ap\b""").containsMatchIn(code)
+                ) {
+                    stored += "$file:${i + 1}: ${line.trim()}"
+                }
+            }
+        }
+        assertEquals(emptyList(), stored)
     }
 
     @Test

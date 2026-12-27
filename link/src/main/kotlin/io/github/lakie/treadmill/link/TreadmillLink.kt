@@ -50,6 +50,9 @@ public class TreadmillLink(
     private var lastStatus: KeypadStatus? = null
     private var lastFrameAtNanos: Long? = null
     private var idleSinceNanos: Long? = null
+
+    /** Спокій почався справжньою зупинкою (гальмування, подія стопу, перший кадр) — див. [idleSettled]. */
+    private var idleTrusted = false
     private var keyRemovedSinceIdle = false
     private var closed = false
     private var nowNanos = 0L
@@ -516,8 +519,17 @@ public class TreadmillLink(
         }
 
         if (motion == Motion.IDLE) {
-            arbiter.onIdleSeen()
-            if (idleSinceNanos == null) idleSinceNanos = at
+            if (idleSinceNanos == null) {
+                idleSinceNanos = at
+                // Справжня зупинка видна одразу: через гальмування (63), подію стопу (02), виймання
+                // ключа (05) або з першого кадру лінку. Перехід MOVING → IDLE одним кадром без
+                // гальмування — підозрілий: чекаємо idleSettleMs (BUG-16).
+                idleTrusted = previousMotion == Motion.UNKNOWN || previousMotion == Motion.BRAKING ||
+                    event == KeypadEvent.STOP || event == KeypadEvent.BRAKING || event == KeypadEvent.QUICK_STOP
+            }
+            // Утримання знімає лише стійкий спокій (≥ idleSettleMs), а не одиночний кадр зі
+            // швидкістю 0 посеред бігу (BUG-16).
+            if (idleSettled()) arbiter.onIdleSeen()
         } else {
             idleSinceNanos = null
             // Полотно знову запустили (кнопкою або з консолі) — ключ на місці.
@@ -626,6 +638,9 @@ public class TreadmillLink(
         map[value] = nowNanos + config.commandConfirmTimeoutMs * NANOS_PER_MS
     }
 
+    private fun idleSettled(): Boolean =
+        motion() == Motion.IDLE && idleSinceNanos?.let { idleTrusted || nowNanos - it >= config.idleSettleMs * NANOS_PER_MS } == true
+
     private fun buildSnapshot(): LinkSnapshot {
         val connection = connection()
         val motion = motion()
@@ -640,11 +655,12 @@ public class TreadmillLink(
             status = status,
             automaticSource = arbiter.automatic,
             automaticPaused = arbiter.paused || arbiter.hold,
-            automaticHold = arbiter.hold,
             startSequence = sequence,
             keyRemovedSinceIdle = keyRemovedSinceIdle,
             closed = closed,
             safeForUpdate = safe,
+            automaticHold = arbiter.hold,
+            idleSettled = idleSettled(),
         )
     }
 

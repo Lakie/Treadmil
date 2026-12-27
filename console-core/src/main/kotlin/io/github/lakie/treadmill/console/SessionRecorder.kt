@@ -90,7 +90,7 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
         maxDistance = maxOf(maxDistance, t.distanceMeters)
         if (t.belt == Belt.MOVING) maxCalories = maxOf(maxCalories, t.caloriesKcal)
         if (t.belt == Belt.MOVING && t.elapsedSeconds != lastSecond && t.elapsedSeconds >= 0) {
-            val dt = if (lastSecond < 0) 0 else (t.elapsedSeconds - lastSecond).coerceIn(0, MAX_GAP_SECONDS)
+            val dt = if (lastSecond < 0) 0 else (t.elapsedSeconds - lastSecond).let { if (it in 0..MAX_GAP_SECONDS) it else 0 }
             lastSecond = t.elapsedSeconds
             elevationMeters += t.speedTenthsKmh / 36.0 * dt * t.inclinePercent / 100.0
             samples += Sample(t.elapsedSeconds, t.speedTenthsKmh, t.inclinePercent, t.heartRateBpm)

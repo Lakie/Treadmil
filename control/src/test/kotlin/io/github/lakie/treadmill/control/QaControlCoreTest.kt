@@ -194,7 +194,6 @@ class QaControlCoreTest {
      * перезапуску процесу `:link`. Кроки: requestControl стороннім → діалог → HOME → повторні
      * requestControl через годину: NEEDS_CONSENT, діалогу немає.
      */
-    @Disabled("BUG-15: запит згоди без відповіді не має терміну і не показується повторно")
     @Test
     fun `BUG-15 an unanswered consent request is shown again or expires`() {
         val c = idleCore()

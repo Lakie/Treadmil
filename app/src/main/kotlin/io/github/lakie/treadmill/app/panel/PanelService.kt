@@ -36,6 +36,7 @@ import io.github.lakie.treadmill.app.ui.vertical
 import io.github.lakie.treadmill.console.ConsoleController
 import io.github.lakie.treadmill.console.Layer
 import io.github.lakie.treadmill.console.PanelLogic
+import io.github.lakie.treadmill.console.PanelModel
 import io.github.lakie.treadmill.console.PanelPrimary
 import io.github.lakie.treadmill.console.WorkoutSummary
 
@@ -121,6 +122,7 @@ class PanelService : Service() {
         refs.distance.text = m.distance
         refs.pulse.text = "♥ ${m.heartRate}"
         refs.tabText.text = "${m.speed} · ${m.time}"
+        shownModel = m
         refs.primary.text = if (m.primary == PanelPrimary.STOP) "Стоп" else "Старт"
         refs.primary.background = rounded(if (m.primary == PanelPrimary.STOP) Palette.DANGER else Palette.PRIMARY, dp(12))
         refs.primary.setTextColor(if (m.primary == PanelPrimary.STOP) Palette.TEXT else Palette.ON_PRIMARY)
@@ -269,8 +271,11 @@ class PanelService : Service() {
         return add(bar, params(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL, touchable = false).apply { y = dp(96) })
     }
 
+    /** Що зараз написано на головній кнопці; дотик виконує саме це (BUG-20), а не свіжу телеметрію. */
+    private var shownModel: PanelModel? = null
+
     private fun primary(tap: HumanTap) {
-        val m = PanelLogic.model(rt.telemetry)
+        val m = shownModel ?: return
         if (m.primary == PanelPrimary.STOP) rt.stop(tap) else rt.controller.start() // STOP-ALLOWED: «Стоп» тонкої панелі
     }
 

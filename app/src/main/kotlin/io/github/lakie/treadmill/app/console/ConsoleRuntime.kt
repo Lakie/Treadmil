@@ -103,7 +103,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
                 try {
                     s.registerListener(stateListener)
                     val t = s.requestControl(TreadmillApi.ROLE_UI, clientKey)
-                    s.setProfileLimits(l.maxSpeedTenthsKmh ?: 0, l.maxInclinePercent ?: 0)
+                    s.setProfileLimits(l.maxSpeedTenthsKmh ?: TreadmillApi.NO_LIMIT, l.maxInclinePercent ?: TreadmillApi.NO_LIMIT)
                     val st = s.state
                     main.post {
                         if (service !== s) return@post
@@ -224,7 +224,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
         val l = profiles.limits()
         io.execute {
             try {
-                s.setProfileLimits(l.maxSpeedTenthsKmh ?: 0, l.maxInclinePercent ?: 0)
+                s.setProfileLimits(l.maxSpeedTenthsKmh ?: TreadmillApi.NO_LIMIT, l.maxInclinePercent ?: TreadmillApi.NO_LIMIT)
             } catch (_: RemoteException) {
                 // сервіс перезапуститься — ліміти відправимо при підключенні
             }

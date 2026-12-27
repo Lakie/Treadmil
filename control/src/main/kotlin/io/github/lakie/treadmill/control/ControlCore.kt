@@ -37,6 +37,8 @@ public class ControlCore(
     private val onConsentRequested: (ConsentRequest) -> Unit = {},
     /** Запит прийшов під час руху — неблокувальне сповіщення; діалог — пізніше, у спокої. Під замком: лише сигнал. */
     private val onConsentDeferred: (ConsentRequest) -> Unit = {},
+    /** Показаний запит знято, бо полотно рушило (BUG-17): закрити діалог; запит знову відкладено. */
+    private val onConsentWithdrawn: (ConsentRequest) -> Unit = {},
 ) : ExternalPolicy {
 
     private class Client(val token: Long, val caller: Caller, val clientKey: Any, val source: ControlSource)
@@ -49,6 +51,9 @@ public class ControlCore(
     private val consents = LinkedHashMap<Long, ConsentRequest>()
     private val deniedUntil = HashMap<String, Long>()
     private val shownConsents = HashSet<Long>()
+
+    /** Коли запит показано (мс за [clock]): загублений діалог показується знову (BUG-15). */
+    private val shownAtMs = HashMap<Long, Long>()
 
     /** Пакети з дозволами для політики лінку; незмінний знімок, читається без замка (лінк кличе з-під свого замка). */
     @Volatile
@@ -197,24 +202,52 @@ public class ControlCore(
     // ------------------------------------------------------------------ Згода
 
     /** Запити, які вже можна показати людині (показані в спокої). */
-    public fun pendingConsents(): List<ConsentRequest> = synchronized(lock) { consents.values.filter { it.id in shownConsents } }
+    public fun pendingConsents(): List<ConsentRequest> = synchronized(lock) {
+        withdrawIfMovingLocked()
+        consents.values.filter { it.id in shownConsents }
+    }
 
     /**
      * Відкладені запити (прийшли під час руху) — показати, якщо полотно зараз стоїть. Викликати
      * періодично; повертає щойно дозволені до показу.
      */
     public fun releaseDeferredConsents(nowNanos: Long): List<ConsentRequest> = synchronized(lock) {
-        if (!idleLocked(nowNanos)) return@synchronized emptyList()
+        withdrawIfMovingLocked(nowNanos)
+        // Лише стійкий спокій, не одиночний кадр зі швидкістю 0 посеред бігу (BUG-16).
+        if (link?.snapshot(nowNanos)?.idleSettled != true) return@synchronized emptyList()
         val ready = consents.values.filter { it.id !in shownConsents }
-        ready.forEach { shownConsents += it.id }
+        ready.forEach { markShownLocked(it.id) }
         ready
+    }
+
+    /**
+     * Полотно рушило (зокрема кнопкою клавіатури), поки діалог згоди на екрані: запит знову
+     * відкладається, діалог закривається ([onConsentWithdrawn]); схвалити його посеред бігу не можна.
+     */
+    private fun withdrawIfMovingLocked(nowNanos: Long = Long.MIN_VALUE) {
+        if (shownConsents.isEmpty()) return
+        val motion = link?.snapshot(nowNanos)?.motion ?: return
+        if (motion != Motion.COUNTDOWN && motion != Motion.MOVING && motion != Motion.BRAKING) return
+        val withdrawn = consents.values.filter { it.id in shownConsents }
+        withdrawn.forEach {
+            shownConsents -= it.id
+            shownAtMs -= it.id
+            onConsentWithdrawn(it)
+        }
+    }
+
+    private fun markShownLocked(id: Long) {
+        shownConsents += id
+        shownAtMs[id] = clock()
     }
 
     /** Рішення людини на консолі. Дозвіл зберігається для пари пакет + сертифікат. */
     public fun resolveConsent(id: Long, allow: Boolean): Boolean = synchronized(lock) {
+        withdrawIfMovingLocked()
         if (id !in shownConsents) return@synchronized false
         val request = consents.remove(id) ?: return@synchronized false
         shownConsents -= id
+        shownAtMs -= id
         if (allow) {
             grants.grant(request.packageName, request.certSha256, request.capability)
         } else {
@@ -292,14 +325,24 @@ public class ControlCore(
      * черзі ([ResultCode.NEEDS_CONSENT_LATER]), а сервіс показує неблокувальне сповіщення.
      */
     private fun consentLocked(caller: Caller, capability: Capability): Pair<Int, ConsentRequest?> {
+        withdrawIfMovingLocked()
         val existing = consents.values.firstOrNull { it.packageName == caller.packageName && it.certSha256 == caller.certSha256 && it.capability == capability }
-        if (existing != null) return (if (existing.id in shownConsents) ResultCode.NEEDS_CONSENT else ResultCode.NEEDS_CONSENT_LATER) to null
+        if (existing != null) {
+            if (existing.id !in shownConsents) return ResultCode.NEEDS_CONSENT_LATER to null
+            // Діалог могли закрити не кнопкою (HOME, рестарт процесу): через [CONSENT_RESHOW_MS] показуємо знову (BUG-15).
+            val shownAt = shownAtMs[existing.id] ?: Long.MIN_VALUE
+            if (clock() - shownAt >= CONSENT_RESHOW_MS && idleLocked(Long.MIN_VALUE)) {
+                shownAtMs[existing.id] = clock()
+                return ResultCode.NEEDS_CONSENT to existing
+            }
+            return ResultCode.NEEDS_CONSENT to null
+        }
         val request = requestConsentLocked(caller, capability) ?: return ResultCode.NOT_ALLOWED to null
         if (!idleLocked(Long.MIN_VALUE)) {
             onConsentDeferred(request)
             return ResultCode.NEEDS_CONSENT_LATER to null
         }
-        shownConsents += request.id
+        markShownLocked(request.id)
         return ResultCode.NEEDS_CONSENT to request
     }
 
@@ -337,5 +380,8 @@ public class ControlCore(
         public const val DEFAULT_DENY_COOLDOWN_MS: Long = 10 * 60 * 1000L
         public const val MAX_PENDING_CONSENTS: Int = 4
         public const val MAX_TOKENS_PER_UID: Int = 8
+
+        /** Показаний, але без відповіді запит показується знову після цього часу (BUG-15). */
+        public const val CONSENT_RESHOW_MS: Long = 2 * 60 * 1000L
     }
 }

@@ -91,7 +91,6 @@ class QaLinkHostTest {
      * полотна не бачить. Кроки: доріжка стоїть → setTransportMode(EMULATOR) і одразу start(...)
      * з іншого потоку: start = OK.
      */
-    @Disabled("BUG-14: після switchMode = OK старий лінк ще приймає start")
     @Test
     fun `BUG-14 once switchMode returned OK the old link accepts no start`() {
         var accepted = 0

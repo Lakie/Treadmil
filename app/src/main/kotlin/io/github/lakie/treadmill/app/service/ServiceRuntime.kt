@@ -49,6 +49,13 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         grants = PrefsGrantStore(prefs),
         onConsentRequested = { main.post { showConsent() } },
         onConsentDeferred = { main.post { notifyDeferredConsent(it.packageName) } },
+        // Полотно рушило, поки діалог згоди на екрані: закрити його, запит знову чекає зупинки.
+        onConsentWithdrawn = {
+            main.post {
+                ConsentActivity.refresh()
+                notifyDeferredConsent(it.packageName)
+            }
+        },
     )
 
     val host = LinkHost(
@@ -75,12 +82,12 @@ internal class ServiceRuntime private constructor(private val context: Context) 
 
     init {
         // Ліміти профілю переживають рестарт процесу :link (до першого виклику від консолі).
-        core.setLimits(limitsOf(prefs.getInt(KEY_LIMIT_SPEED, 0), prefs.getInt(KEY_LIMIT_INCLINE, 0)))
+        core.setLimits(limitsOf(prefs.getInt(KEY_LIMIT_SPEED, NO_LIMIT), prefs.getInt(KEY_LIMIT_INCLINE, NO_LIMIT)))
         host.start()
         broadcastHandler.postDelayed(tick, TICK_MS)
     }
 
-    /** Особисті ліміти профілю (0 або менше — без обмеження); зберігаються в prefs цього процесу. */
+    /** Особисті ліміти профілю (від'ємне — без обмеження, 0 — справжній ліміт); зберігаються в prefs цього процесу. */
     fun setProfileLimits(maxSpeedTenthsKmh: Int, maxInclinePercent: Int) {
         val limits = limitsOf(maxSpeedTenthsKmh, maxInclinePercent)
         prefs.edit().putInt(KEY_LIMIT_SPEED, maxSpeedTenthsKmh).putInt(KEY_LIMIT_INCLINE, maxInclinePercent).apply()
@@ -92,9 +99,9 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         val d = TreadmillLimits.DEFAULT
         return TreadmillLimits(
             minSpeedTenthsKmh = d.minSpeedTenthsKmh,
-            maxSpeedTenthsKmh = if (maxSpeed > 0) maxSpeed.coerceIn(d.minSpeedTenthsKmh, d.maxSpeedTenthsKmh) else d.maxSpeedTenthsKmh,
+            maxSpeedTenthsKmh = if (maxSpeed >= 0) maxSpeed.coerceIn(d.minSpeedTenthsKmh, d.maxSpeedTenthsKmh) else d.maxSpeedTenthsKmh,
             minInclinePercent = d.minInclinePercent,
-            maxInclinePercent = if (maxIncline > 0) maxIncline.coerceIn(d.minInclinePercent, d.maxInclinePercent) else d.maxInclinePercent,
+            maxInclinePercent = if (maxIncline >= 0) maxIncline.coerceIn(d.minInclinePercent, d.maxInclinePercent) else d.maxInclinePercent,
         )
     }
 
@@ -166,8 +173,9 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         private const val TAG = "TreadmillService"
         private const val PREFS = "treadmill_service"
         private const val KEY_MODE = "transport_mode"
-        private const val KEY_LIMIT_SPEED = "profile_limit_speed"
-        private const val KEY_LIMIT_INCLINE = "profile_limit_incline"
+        private const val KEY_LIMIT_SPEED = "profile_limit_speed2"
+        private const val KEY_LIMIT_INCLINE = "profile_limit_incline2" // v2: -1 — без ліміту, 0 — 0 %
+        private const val NO_LIMIT = -1
         private const val MIN_BROADCAST_MS = 100L
         private const val TICK_MS = 1_000L
         private const val DEFERRED_NOTIFICATION_ID = 2

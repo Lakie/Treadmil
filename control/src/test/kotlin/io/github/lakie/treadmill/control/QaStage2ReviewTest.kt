@@ -163,7 +163,6 @@ class QaStage2ReviewTest {
      * полотном, стан якого сервіс не встановив. Той самий кадр відкриває відкладені запити згоди
      * (`releaseDeferredConsents`) посеред бігу.
      */
-    @Disabled("BUG-16: утримання і відкладена згода знімаються одним кадром зі швидкістю 0")
     @Test
     fun `BUG-16 a single zero-speed frame in the middle of the run does not lift the hold nor release deferred consents`() {
         store.grant(kino.packageName, kino.certSha256, Capability.CONTROL)
@@ -205,7 +204,6 @@ class QaStage2ReviewTest {
      * при цьому лишається на екрані поверх тренування. Очікування: з рухом запит знову відкладається
      * (зникає з `pendingConsents`, `resolveConsent` повертає false), діалог показується після зупинки.
      */
-    @Disabled("BUG-17: показаний запит згоди лишається відкритим і схвалюється, коли полотно рушило з клавіатури")
     @Test
     fun `BUG-17 a consent shown at rest is withdrawn when the belt starts from the keypad`() {
         val rig = Rig(core())

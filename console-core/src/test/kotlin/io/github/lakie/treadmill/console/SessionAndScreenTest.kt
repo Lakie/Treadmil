@@ -137,6 +137,9 @@ class SessionAndScreenTest {
 
     @Test
     fun `panel - Stop becomes Start without a workout, countdown digit, braking text`() {
+        // Інші тести могли щойно показати рух: «Старт» — лише після 2 с спокою.
+        PanelLogic.model(t(Belt.IDLE))
+        Thread.sleep(PanelLogic.START_AFTER_IDLE_MS + 50)
         assertEquals(PanelPrimary.START, PanelLogic.model(t(Belt.IDLE)).primary)
         assertEquals(PanelPrimary.STOP, PanelLogic.model(t(Belt.MOVING, 60)).primary)
         assertEquals(3, PanelLogic.model(t(Belt.COUNTDOWN, 3)).countdownDigit)

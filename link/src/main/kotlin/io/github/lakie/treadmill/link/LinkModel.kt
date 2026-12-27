@@ -104,6 +104,8 @@ public data class LinkSnapshot(
     val safeForUpdate: Boolean,
     /** Новий лінк ще не бачив полотно в спокої: усі автоматичні джерела утримуються до спокою або `resume` людини. */
     val automaticHold: Boolean = false,
+    /** Полотно стоїть щонайменше [LinkConfig.idleSettleMs]: лише тоді знімається утримання й показуються відкладені згоди. */
+    val idleSettled: Boolean = false,
 )
 
 /**
@@ -141,6 +143,8 @@ public data class LinkConfig(
     val stopAttributionMaxMs: Long = 60_000,
     /** Мінімальний спокій перед оновленням (Р7.4). */
     val idleForUpdateMs: Long = 3_000,
+    /** Скільки спокою після переходу в IDLE без гальмування (одиночний кадр зі швидкістю 0) потрібно, щоб зняти утримання й відкрити відкладені згоди (BUG-16). */
+    val idleSettleMs: Long = 1_000,
     /** Скільки чекати луни перед повтором START/STOP. */
     val echoWaitMs: Long = 400,
     /**

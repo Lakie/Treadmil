@@ -63,7 +63,7 @@ class NoCommandWithoutActionTest {
                 if (r.nextInt(3) == 0) {
                     actions++
                     when (r.nextInt(6)) {
-                        0 -> c.start(QuickStart.DEFAULTS.random(r))
+                        0 -> if (c.start(QuickStart.DEFAULTS.random(r)) == ConsoleController.RESULT_NOT_IDLE) actions--
                         1 -> c.speedStep(if (r.nextBoolean()) 1 else -1)
                         2 -> c.speedPreset(ConsoleController.SPEED_PRESETS.random(r))
                         3 -> c.inclinePreset(ConsoleController.INCLINE_PRESETS.random(r))
@@ -89,6 +89,36 @@ class NoCommandWithoutActionTest {
         now += 5_000
         c.speedStep(1)
         assertEquals("speed:61", port.calls.last(), "через 2 с — від того, що показує доріжка")
+    }
+
+    @Test
+    fun `start right after the belt stopped is refused without a command, later it goes`() {
+        var now = 0L
+        val port = RecordingPort()
+        val c = ConsoleController(port) { now }
+        c.onTelemetry(Telemetry(LinkStatus.CONNECTED, Belt.BRAKING, speedTenthsKmh = 10))
+        now += 500
+        c.onTelemetry(Telemetry(LinkStatus.CONNECTED, Belt.IDLE))
+        assertEquals(ConsoleController.RESULT_NOT_IDLE, c.start())
+        assertEquals(emptyList(), port.calls)
+        now += ConsoleController.START_AFTER_IDLE_MS
+        c.start()
+        assertEquals(listOf("start"), port.calls)
+    }
+
+    @Test
+    fun `the panel shows Start only after two seconds of rest`() {
+        var now = 0L
+        PanelLogic.clock = { now }
+        try {
+            PanelLogic.model(Telemetry(LinkStatus.CONNECTED, Belt.BRAKING, speedTenthsKmh = 10))
+            now += 1_000
+            assertEquals(PanelPrimary.STOP, PanelLogic.model(Telemetry(LinkStatus.CONNECTED, Belt.IDLE)).primary)
+            now += 1_500
+            assertEquals(PanelPrimary.START, PanelLogic.model(Telemetry(LinkStatus.CONNECTED, Belt.IDLE)).primary)
+        } finally {
+            PanelLogic.clock = { System.nanoTime() / 1_000_000 }
+        }
     }
 
     @Test

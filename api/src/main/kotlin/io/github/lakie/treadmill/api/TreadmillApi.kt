@@ -36,6 +36,9 @@ object TreadmillApi {
     /** Забагато токенів або підписок від одного застосунку. */
     const val RESULT_LIMIT = 14
 
+    /** `setProfileLimits`: без особистого обмеження (0 — це справжній ліміт). */
+    const val NO_LIMIT = -1
+
     // ---- Ролі клієнта.
     const val ROLE_UI = 0
     const val ROLE_PROGRAM = 1

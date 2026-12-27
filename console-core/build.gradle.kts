@@ -28,6 +28,9 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // UiStopCallSitesTest і QaConsoleTest читають джерела :app — це входи задачі, інакше
+    // результат береться з кешу після зміни лише в app/ (BUG-18).
+    inputs.dir(rootProject.file("app/src/main/kotlin")).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("appSources")
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

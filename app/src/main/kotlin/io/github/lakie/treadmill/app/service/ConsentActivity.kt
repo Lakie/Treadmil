@@ -72,7 +72,13 @@ class ConsentActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        active = this
         showNext()
+    }
+
+    override fun onPause() {
+        if (active === this) active = null
+        super.onPause()
     }
 
     @Deprecated("Activity.onBackPressed застарів з API 33, але minSdk = 23")
@@ -135,7 +141,15 @@ class ConsentActivity : Activity() {
         showNext()
     }
 
-    private companion object {
-        const val ARM_DELAY_MS = 1_000L
+    companion object {
+        private const val ARM_DELAY_MS = 1_000L
+
+        /** Діалог на екрані (головний потік). */
+        private var active: ConsentActivity? = null
+
+        /** Запити змінились (наприклад, полотно рушило — BUG-17): перечитати; немає показаних — закритись. Головний потік. */
+        fun refresh() {
+            active?.showNext()
+        }
     }
 }

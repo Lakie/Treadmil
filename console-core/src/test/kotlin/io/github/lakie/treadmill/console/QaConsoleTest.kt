@@ -38,7 +38,6 @@ class QaConsoleTest {
      * цього просить 64 — швидкість не зменшується, людина тисне `−` ще й ще. Очікування: `−` одразу
      * після впирання в ліміт зменшує швидкість (59).
      */
-    @Disabled("BUG-21: + понад ліміт профілю накопичує «запитану» швидкість, − не діє до 2 с")
     @Test
     fun `BUG-21 minus right after hitting the profile limit with plus slows the belt down`() {
         var now = 0L
@@ -149,7 +148,6 @@ class QaConsoleTest {
      * рахуємо», а код додає 5 с підйому (`coerceIn(0, 5)`). Після хвилинного розриву зв'язку на
      * 10 км/год і 15 % набір висоти завищено на ~2 м.
      */
-    @Disabled("BUG-22: розрив кадрів > 5 с додає 5 с набору висоти, хоча за документацією не рахується")
     @Test
     fun `BUG-22 a gap longer than 5 s adds no elevation`() {
         val rec = SessionRecorder { 0L }
@@ -239,7 +237,6 @@ class QaConsoleTest {
      * через відлік. Очікування: «Старт» з'являється не раніше ніж через ~2 с спокою після
      * гальмування, а дотик виконує дію, яка була на кнопці.
      */
-    @Disabled("BUG-20: перший кадр IDLE після гальмування — кнопка панелі вже «Старт»")
     @Test
     fun `BUG-20 the panel keeps Stop on the first idle frame right after braking`() {
         PanelLogic.model(t(Belt.BRAKING, 10, event = Telemetry.EVENT_BRAKING))
