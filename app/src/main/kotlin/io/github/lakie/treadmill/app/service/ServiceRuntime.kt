@@ -184,6 +184,17 @@ internal class PrefsGrantStore(private val prefs: SharedPreferences) : GrantStor
         editor.apply()
     }
 
+    @Synchronized
+    override fun grantedPackages(): Map<String, Set<Capability>> {
+        val raw = HashMap<String, Set<Capability>>()
+        for ((key, value) in prefs.all) {
+            if (!key.startsWith(PREFIX)) continue
+            @Suppress("UNCHECKED_CAST")
+            raw[key.removePrefix(PREFIX)] = (value as? Set<String>).orEmpty().mapNotNull { runCatching { Capability.valueOf(it) }.getOrNull() }.toSet()
+        }
+        return GrantKeys.byPackage(raw)
+    }
+
     private companion object {
         const val PREFIX = "grant:"
     }

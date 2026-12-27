@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Плитки лаунчера (5.1): id|підпис|пакет|url|примітка. Форк міняє список без правок коду.
+         URL — лише https. YouTube у v1 — Chrome на m.youtube.com (застосунок YouTube на Android 6
+         застарів, ADR Р13). -->
+    <string-array name="launcher_tiles" translatable="false">
+        <item>youtube|YouTube|com.android.chrome|https://m.youtube.com|у Chrome · може не працювати</item>
+        <item>netflix|Netflix|com.netflix.mediaclient</item>
+        <item>kinomap|Kinomap|com.kinomap.kinomap</item>
+        <item>chrome|Chrome|com.android.chrome</item>
+        <item>play|Play Маркет|com.android.vending</item>
+        <item>all_apps|Усі застосунки</item>
+    </string-array>
+</resources>

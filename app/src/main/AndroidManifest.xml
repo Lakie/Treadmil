@@ -17,6 +17,9 @@
     <!-- Дозвіл слати OTA-агенту «стартувала» / «здорова» (signature, оголошує :updater). -->
     <uses-permission android:name="${updaterPackage}.permission.OTA_SIGNAL" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Тонка панель поверх нативних застосунків (5.8, ADR Р13). На API 23 — app-op:
+         провізіонування `appops set <пакет> SYSTEM_ALERT_WINDOW allow`. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:allowBackup="false"
@@ -55,13 +58,19 @@
             </intent-filter>
         </service>
 
-        <!-- Згода на консолі (заглушка етапу 2): той самий процес, що й сервіс; не експортується. -->
+        <!-- Згода на консолі (повний екран): той самий процес, що й сервіс; не експортується. -->
         <activity
             android:name=".app.service.ConsentActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:process=":link"
-            android:theme="@android:style/Theme.Material.Dialog" />
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+
+        <!-- Тонка панель поверх чужих застосунків: головний процес консолі, не експортується. -->
+        <service
+            android:name=".app.panel.PanelService"
+            android:exported="false" />
 
         <receiver
             android:name=".app.service.BootReceiver"

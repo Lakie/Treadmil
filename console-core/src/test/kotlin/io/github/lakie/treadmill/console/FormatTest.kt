@@ -73,4 +73,12 @@ class FormatTest {
         assertEquals(1f, g.speed.last())
         assertEquals(true, g.incline.all { it in 0f..1f })
     }
+
+    @Test
+    fun `samples round-trip through the db codec and junk is skipped`() {
+        val s = listOf(Sample(1, 60, 3, 0), Sample(2, 61, 3, 140))
+        assertEquals(s, SampleCodec.decode(SampleCodec.encode(s)))
+        assertEquals(emptyList(), SampleCodec.decode(""))
+        assertEquals(listOf(Sample(1, 2, 3, 4)), SampleCodec.decode("1:2:3:4;x:1;5:5"))
+    }
 }

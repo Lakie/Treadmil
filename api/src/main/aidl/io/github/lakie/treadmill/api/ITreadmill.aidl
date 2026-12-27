@@ -50,4 +50,16 @@ interface ITreadmill {
 
     /** Кнопка клавіатури емулятора (TreadmillApi.KEY_*; лише наш підпис і лише в режимі емулятора). */
     int emulatorKey(int key);
+
+    /**
+     * Особисті ліміти профілю (лише наші застосунки): км/год × 10 і %; 0 або менше — без
+     * особистого обмеження. Діють разом із системними (менше значення) на поточний і наступні лінки.
+     */
+    int setProfileLimits(int maxSpeedTenthsKmh, int maxInclinePercent);
+
+    /** Сторонні застосунки з дозволами (лише наші): рядки `пакет|CONTROL,START`. */
+    List<String> grantedApps();
+
+    /** Відкликати всі дозволи пакета (лише наші). Активний клієнт втрачає керування, STOP не шлеться. */
+    int revokeApp(String packageName);
 }

@@ -2,6 +2,7 @@ package io.github.lakie.treadmill.app.service
 
 import android.app.Activity
 import android.content.pm.PackageManager
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -14,7 +15,7 @@ import io.github.lakie.treadmill.control.ConsentRequest
 
 /**
  * Згода людини на консолі (ADR 0001, Р3a): «<застосунок> хоче керувати / запускати доріжку».
- * Мінімальна заглушка етапу 2; повний екран — етап 3. Живе в процесі сервісу (`:link`), не
+ * Повний екран (етап 3); показується лише коли полотно стоїть. Живе в процесі сервісу (`:link`), не
  * експортується; кнопки ігнорують дотики крізь чужі вікна поверх (захист від tapjacking).
  */
 class ConsentActivity : Activity() {
@@ -25,20 +26,47 @@ class ConsentActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setFinishOnTouchOutside(false)
-        val pad = (24 * resources.displayMetrics.density).toInt()
+        val d = resources.displayMetrics.density
+        fun px(v: Int) = (v * d).toInt()
+        // Повний екран (етап 3): темний фон, картка по центру, великі цілі (≥ 64 dp).
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
+            gravity = Gravity.CENTER
+            setBackgroundColor(0xFF0B0F14.toInt())
         }
-        message = TextView(this).apply { textSize = 24f }
-        root.addView(message)
-        val buttons = LinearLayout(this).apply {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(48), px(40), px(48), px(40))
+            background = GradientDrawable().apply {
+                setColor(0xFF141A22.toInt())
+                cornerRadius = px(28).toFloat()
+            }
+        }
+        card.addView(TextView(this).apply {
+            setText(R.string.consent_title)
+            textSize = 40f
+            setTextColor(0xFFF2F5F8.toInt())
+        })
+        message = TextView(this).apply {
+            textSize = 30f
+            setTextColor(0xFFB4BFCC.toInt())
+            setPadding(0, px(24), 0, px(16))
+        }
+        card.addView(message)
+        card.addView(TextView(this).apply {
+            setText(R.string.consent_note)
+            textSize = 24f
+            setTextColor(0xFF8593A5.toInt())
+            setPadding(0, 0, 0, px(32))
+        })
+        val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
         }
-        buttons.addView(button(R.string.consent_deny) { decide(false) })
-        buttons.addView(button(R.string.consent_allow) { decide(true) })
-        root.addView(buttons)
+        row.addView(button(R.string.consent_deny, 0xFF263142.toInt(), 0xFFF2F5F8.toInt()) { decide(false) })
+        row.addView(button(R.string.consent_allow, 0xFF1FB46A.toInt(), 0xFF04150C.toInt()) { decide(true) })
+        card.addView(row)
+        root.addView(card, LinearLayout.LayoutParams(px(1100), WRAP_CONTENT))
         setContentView(root)
     }
 
@@ -55,11 +83,20 @@ class ConsentActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun button(text: Int, onClick: () -> Unit) = Button(this).apply {
+    private fun button(text: Int, bg: Int, fg: Int, onClick: () -> Unit) = Button(this).apply {
         setText(text)
-        textSize = 20f
+        textSize = 28f
+        setTextColor(fg)
+        isAllCaps = false
+        background = GradientDrawable().apply {
+            setColor(bg)
+            cornerRadius = 12 * resources.displayMetrics.density
+        }
         filterTouchesWhenObscured = true
-        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+        val d = resources.displayMetrics.density
+        minHeight = (88 * d).toInt()
+        setPadding((32 * d).toInt(), 0, (32 * d).toInt(), 0)
+        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, (88 * d).toInt()).apply { leftMargin = (24 * d).toInt() }
         setOnClickListener { onClick() }
     }.also { buttons += it }
 

@@ -1,39 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Treadmil</string>
-    <string name="version_format">Версія %1$s (код %2$d)</string>
-    <string name="build_format">Збірка %1$s · %2$s · канал %3$s</string>
-    <string name="ota_format">OTA: %1$s · %2$s</string>
-    <string name="ota_key_set">ключ маніфесту задано</string>
-    <string name="ota_key_missing">OTA вимкнено (немає ключа маніфесту)</string>
 
     <string name="service_notification_title">Доріжка</string>
     <string name="service_notification_text">Сервіс доріжки працює</string>
-
-    <string name="emulator_switch">Емулятор (без доріжки)</string>
-    <string name="start">Старт 3 км/год</string>
-    <string name="stop">СТОП</string>
-    <string name="resume">Продовжити</string>
-    <string name="speed_up">Швидкість +0.5</string>
-    <string name="speed_down">Швидкість −0.5</string>
-    <string name="incline_up">Нахил +1</string>
-    <string name="incline_down">Нахил −1</string>
-    <string name="emu_start">Емулятор: кнопка Старт</string>
-    <string name="emu_stop">Емулятор: кнопка Стоп</string>
-    <string name="emu_speed_up">Емулятор: кнопка +</string>
-    <string name="emu_key">Емулятор: ключ</string>
-
-    <string name="metric_speed">%1$s\nкм/год</string>
-    <string name="metric_time">%1$d:%2$02d\nчас</string>
-    <string name="metric_distance">%1$s\nкм</string>
-    <string name="metric_pulse">%1$s\nпульс</string>
-    <string name="metric_incline">%1$d\nнахил, %%</string>
-    <string name="connection_format">Зв\'язок: %1$s · %2$s · порт: %3$s</string>
-    <string name="status_format">Полотно: %1$s · старт: %2$s · керує: %3$s%4$s</string>
-    <string name="status_paused">\u0020(пауза після ручної зміни)</string>
-    <string name="status_key_removed">\u0020· ключ вийнято</string>
-    <string name="result_format">%1$s: %2$s</string>
-    <string name="service_disconnected">Сервіс доріжки недоступний</string>
 
     <string name="consent_control">«%1$s» (%2$s) хоче керувати доріжкою: швидкість, нахил, стоп. Дозволити?</string>
     <string name="consent_start">«%1$s» (%2$s) хоче запускати доріжку. Старт полотна — лише коли ви стоїте біля доріжки. Дозволити?</string>
@@ -43,4 +13,6 @@
     <string name="permission_read_description">Швидкість, час, дистанція, пульс і нахил доріжки</string>
     <string name="consent_deferred_title">Запит на керування доріжкою</string>
     <string name="consent_deferred_text">%1$s просить керувати доріжкою. Запит покажемо після зупинки.</string>
+    <string name="consent_title">Дозвіл для застосунку</string>
+    <string name="consent_note">Дозвіл можна відкликати: Налаштування › Дозволи застосунків. Аварійна зупинка — ключ безпеки або кнопка ■ на панелі доріжки.</string>
 </resources>

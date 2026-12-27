@@ -25,6 +25,7 @@ import io.github.lakie.treadmill.control.TransportMode
 import io.github.lakie.treadmill.link.Connection
 import io.github.lakie.treadmill.link.Motion
 import io.github.lakie.treadmill.link.StartPhase
+import io.github.lakie.treadmill.protocol.TreadmillLimits
 
 /**
  * `TreadmillService` (ADR 0001, Р1, Р4, Р5): foreground-сервіс в окремому процесі `:link`,
@@ -185,6 +186,33 @@ class TreadmillService : Service() {
             if (!runtime.core.isTrusted(caller())) return ResultCode.NOT_ALLOWED
             val m = if (mode == TreadmillApi.MODE_EMULATOR) TransportMode.EMULATOR else TransportMode.TREADMILL
             return runtime.setMode(m)
+        }
+
+        override fun setProfileLimits(maxSpeedTenthsKmh: Int, maxInclinePercent: Int): Int {
+            if (!runtime.core.isTrusted(caller())) return ResultCode.NOT_ALLOWED
+            val d = TreadmillLimits.DEFAULT
+            val limits = TreadmillLimits(
+                minSpeedTenthsKmh = d.minSpeedTenthsKmh,
+                maxSpeedTenthsKmh = if (maxSpeedTenthsKmh > 0) maxSpeedTenthsKmh.coerceIn(d.minSpeedTenthsKmh, d.maxSpeedTenthsKmh) else d.maxSpeedTenthsKmh,
+                minInclinePercent = d.minInclinePercent,
+                maxInclinePercent = if (maxInclinePercent > 0) maxInclinePercent.coerceIn(d.minInclinePercent, d.maxInclinePercent) else d.maxInclinePercent,
+            )
+            runtime.core.setLimits(limits)
+            Log.i(TAG, "ліміти профілю: ${limits.maxSpeedTenthsKmh / 10.0} км/год, ${limits.maxInclinePercent} %")
+            return ResultCode.OK
+        }
+
+        override fun grantedApps(): List<String> {
+            if (!runtime.core.isTrusted(caller())) return emptyList()
+            return runtime.core.grantedPackages().map { (pkg, caps) -> pkg + "|" + caps.joinToString(",") { it.name } }
+        }
+
+        override fun revokeApp(packageName: String?): Int {
+            if (!runtime.core.isTrusted(caller())) return ResultCode.NOT_ALLOWED
+            if (packageName.isNullOrEmpty()) return ResultCode.NOT_ALLOWED
+            runtime.core.revokeAll(packageName)
+            Log.i(TAG, "дозволи $packageName відкликано")
+            return ResultCode.OK
         }
 
         override fun emulatorKey(key: Int): Int {

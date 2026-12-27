@@ -340,4 +340,23 @@ class ControlCoreTest {
         assertEquals(ResultCode.OK, rig.core.resume(ui, uiT))
         assertEquals(ArbiterState(ControlSource.Program, paused = false, hold = false), next.arbiterState())
     }
+
+    @Test
+    fun `granted apps are listed per package and revokeAll takes control away without STOP`() {
+        val grants = MemoryGrantStore().apply {
+            grant(kino.packageName, kino.certSha256, Capability.CONTROL)
+            grant(kino.packageName, kino.certSha256, Capability.START)
+        }
+        val rig = Rig(core(grants))
+        rig.run(500)
+        assertEquals(mapOf(kino.packageName to setOf(Capability.CONTROL, Capability.START)), rig.core.grantedPackages())
+        val t = rig.core.requestControl(kino, ClientRole.EXTERNAL, "k").token
+        assertTrue(rig.core.canControl(kino.packageName))
+        rig.core.revokeAll(kino.packageName)
+        assertEquals(emptyMap(), rig.core.grantedPackages())
+        assertFalse(rig.core.canControl(kino.packageName))
+        assertEquals(ResultCode.INVALID_TOKEN, rig.core.setSpeed(kino, t, 50))
+        rig.run(1_000)
+        assertEquals(0, rig.count(CommandCode.STOP))
+    }
 }

@@ -88,6 +88,9 @@ public interface GrantStore {
 
     /** Відкликати дозвіл пакета (з будь-яким сертифікатом). */
     public fun revoke(packageName: String, capability: Capability)
+
+    /** Пакети з виданими дозволами (для сторінки «Дозволи застосунків»). */
+    public fun grantedPackages(): Map<String, Set<Capability>> = emptyMap()
 }
 
 /** [GrantStore] у пам'яті — для тестів; на планшеті — SharedPreferences процесу сервісу. */
@@ -107,6 +110,9 @@ public class MemoryGrantStore : GrantStore {
     override fun revoke(packageName: String, capability: Capability) {
         grants.filterKeys { GrantKeys.packageOf(it) == packageName }.values.forEach { it -= capability }
     }
+
+    @Synchronized
+    override fun grantedPackages(): Map<String, Set<Capability>> = GrantKeys.byPackage(grants)
 }
 
 /** Ключ дозволу: `пакет|sha1,sha2` (сертифікати відсортовано). Застосунок з іншим підписом — інший ключ. */
@@ -115,4 +121,11 @@ public object GrantKeys {
         packageName + "|" + certSha256.map { it.lowercase() }.sorted().joinToString(",")
 
     public fun packageOf(key: String): String = key.substringBefore('|')
+
+    /** Дозволи за пакетом (об'єднання за всіма сертифікатами), без порожніх. */
+    public fun byPackage(grants: Map<String, Set<Capability>>): Map<String, Set<Capability>> {
+        val out = LinkedHashMap<String, MutableSet<Capability>>()
+        for ((key, caps) in grants) if (caps.isNotEmpty()) out.getOrPut(packageOf(key)) { LinkedHashSet() } += caps
+        return out
+    }
 }

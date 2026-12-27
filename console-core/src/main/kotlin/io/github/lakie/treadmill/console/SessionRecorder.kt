@@ -123,3 +123,16 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
         const val MAX_GAP_SECONDS = 5
     }
 }
+
+/** Семпли для БД — компактний текст `сек:швидкість:нахил:пульс;…` (кілька тисяч на тренування). */
+public object SampleCodec {
+    public fun encode(samples: List<Sample>): String =
+        samples.joinToString(";") { "${it.second}:${it.speedTenthsKmh}:${it.inclinePercent}:${it.heartRateBpm}" }
+
+    public fun decode(text: String): List<Sample> = text.split(';').mapNotNull { part ->
+        val p = part.split(':')
+        if (p.size != 4) return@mapNotNull null
+        val n = p.map { it.toIntOrNull() ?: return@mapNotNull null }
+        Sample(n[0], n[1], n[2], n[3])
+    }
+}

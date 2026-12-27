@@ -235,6 +235,13 @@ public class ControlCore(
         }
     }
 
+    /** Відкликати всі дозволи пакета: активний клієнт втрачає керування, STOP не шлеться. */
+    public fun revokeAll(packageName: String) {
+        Capability.entries.forEach { revoke(packageName, it) }
+    }
+
+    public fun grantedPackages(): Map<String, Set<Capability>> = synchronized(lock) { grants.grantedPackages() }
+
     public fun activeClients(): List<Pair<String, ClientRole>> = synchronized(lock) {
         clients.values.map { it.caller.packageName to roleOf(it.source) }
     }

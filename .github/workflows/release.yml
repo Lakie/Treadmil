@@ -361,7 +361,11 @@ jobs:
             # 2. Реліз — оновити на місці або створити (без активів).
             rel_id=$(gh api "$api/releases/tags/$TAG" --jq .id 2>/dev/null || true)
             if [ -n "$rel_id" ]; then
-              retry gh api -X PATCH "$api/releases/$rel_id" -f target_commitish="$GITHUB_SHA" -f name="$title" \
+              # target_commitish — лише коли тег перемістився: інакше GitHub відповідає тим самим 403
+              # (коміт приносить зміни workflow), і реліз не оновився б зовсім.
+              target=()
+              [ "$tag_moved" = true ] && target=(-f target_commitish="$GITHUB_SHA")
+              retry gh api -X PATCH "$api/releases/$rel_id" "${target[@]}" -f name="$title" \
                 -f body="$body" -F prerelease=true -f make_latest=false >/dev/null
             elif [ "$tag_exists" = true ]; then
               retry gh release create "$TAG" "${repo[@]}" --verify-tag --prerelease --latest=false --title "$title" --notes "$body"
