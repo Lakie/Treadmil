@@ -119,7 +119,11 @@ class ConsentActivity : Activity() {
         } catch (_: PackageManager.NameNotFoundException) {
             request.packageName
         }
-        val what = if (request.capability == Capability.START) R.string.consent_start else R.string.consent_control
+        val what = when (request.capability) {
+            Capability.START -> R.string.consent_start
+            Capability.CONTROL -> R.string.consent_control
+            Capability.HISTORY -> R.string.consent_history
+        }
         message.text = getString(what, label, request.packageName)
     }
 

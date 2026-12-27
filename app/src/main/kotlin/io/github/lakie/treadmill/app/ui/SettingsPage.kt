@@ -14,6 +14,9 @@ import android.widget.Toast
 import io.github.lakie.treadmill.BuildConfig
 import io.github.lakie.treadmill.api.TreadmillApi
 import io.github.lakie.treadmill.app.console.ConsoleRuntime
+import io.github.lakie.treadmill.app.export.FileSink
+import io.github.lakie.treadmill.app.garmin.GarminActivity
+import io.github.lakie.treadmill.app.export.StoragePermission
 import io.github.lakie.treadmill.console.Belt
 import io.github.lakie.treadmill.console.Page
 
@@ -36,9 +39,11 @@ class SettingsPage(shell: Shell) : PageView(shell) {
     private val subButtons = LinkedHashMap<Section, TextView>()
     private var diag: TextView? = null
     private var emulatorSwitch: Switch? = null
+    private var emulatorKeys: View? = null
 
     private enum class Section(val title: String) {
         PROFILES("Профілі"),
+        EXPORT("Експорт"),
         UPDATES("Оновлення"),
         COMPANION("Компаньйон і звук"),
         PERMISSIONS("Дозволи застосунків"),
@@ -67,11 +72,17 @@ class SettingsPage(shell: Shell) : PageView(shell) {
 
     override fun render() {
         val moving = rt.telemetry.belt != Belt.IDLE && rt.telemetry.belt != Belt.UNKNOWN
-        lock.visibility = if (moving) View.VISIBLE else View.GONE
-        content.setActive(!moving)
-        setChildrenEnabled(content, !moving)
-        diag?.text = diagnostics()
         val s = rt.state
+        // Під час бігу все заблоковано. Виняток — кнопки панелі емулятора в режимі EMULATOR:
+        // там немає людини на полотні, а перевіркам (наприклад, «Ключ вийняти» під час бігу) вони
+        // потрібні. Перемикач транспорту лишається заблокованим.
+        val emulatorKeysLive = moving && s?.transportMode == TreadmillApi.MODE_EMULATOR && emulatorKeys != null
+        lock.text = if (emulatorKeysLive) "Під час бігу — лише кнопки емулятора" else "Налаштування — після тренування. Зараз полотно рухається."
+        lock.visibility = if (moving) View.VISIBLE else View.GONE
+        content.setActive(!moving || emulatorKeysLive)
+        setChildrenEnabled(content, !moving)
+        if (emulatorKeysLive) emulatorKeys?.let { setChildrenEnabled(it, true) }
+        diag?.text = diagnostics()
         emulatorSwitch?.let { sw ->
             sw.setOnCheckedChangeListener(null)
             sw.isChecked = s?.transportMode == TreadmillApi.MODE_EMULATOR
@@ -93,9 +104,11 @@ class SettingsPage(shell: Shell) : PageView(shell) {
         content.removeAllViews()
         diag = null
         emulatorSwitch = null
+        emulatorKeys = null
         content.addView(a.label(s.title, 36, Palette.TEXT, bold = true), lp(WRAP, WRAP).apply { bottomMargin = a.dp(24) })
         when (s) {
             Section.PROFILES -> profiles()
+            Section.EXPORT -> exportSection()
             Section.UPDATES -> updates()
             Section.COMPANION -> companion()
             Section.PERMISSIONS -> permissions()
@@ -119,6 +132,44 @@ class SettingsPage(shell: Shell) : PageView(shell) {
         text("Зараз: ${p.name}" + if (p.isGuest) " (без історії)" else " · макс. пульс ${p.maxHeartRate}")
         text("Особисті ліміти швидкості й нахилу діють у сервісі доріжки разом із загальними (менше значення).", Palette.TEXT_3, 24)
         action("Усі профілі — керувати") { shell.navigate(Page.PROFILES) }
+        // Garmin Connect — окремо для кожного профілю (гість без історії — без Garmin).
+        val all = rt.profiles.profiles().filter { !it.isGuest }
+        if (all.isNotEmpty()) {
+            content.addView(a.label("Garmin Connect", 28, Palette.TEXT, bold = true), lp(WRAP, WRAP).apply { topMargin = a.dp(16); bottomMargin = a.dp(12) })
+            all.forEach { pr ->
+                val status = rt.garmin.status(pr.id)?.let { "під'єднано (${it.accountLabel})" } ?: "не під'єднано"
+                action("${pr.name} › Garmin Connect — $status") { a.startActivity(GarminActivity.intent(a, pr.id)) }
+            }
+            text("Неофіційний спосіб: Garmin може будь-коли його зламати.", Palette.TEXT_3, 22)
+        }
+    }
+
+    /** Автоекспорт — за замовчуванням вимкнено; дозвіл на сховище просимо, коли людина вмикає перемикач. */
+    private fun exportSection() {
+        val exports = rt.exports
+        content.addView(Switch(a).apply {
+            text = "Автоекспорт після кожного тренування"
+            textSize = 26f
+            setTextColor(Palette.TEXT)
+            isChecked = exports.autoExport && StoragePermission.granted(a)
+            setOnCheckedChangeListener { sw, on ->
+                if (!on) {
+                    exports.autoExport = false
+                    return@setOnCheckedChangeListener
+                }
+                StoragePermission.request(a) { granted ->
+                    exports.autoExport = granted
+                    if (!granted) {
+                        sw.isChecked = false
+                        Toast.makeText(a, "Без дозволу на сховище автоекспорт не працює", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }, lp(MATCH, a.dp(72)).apply { bottomMargin = a.dp(16) })
+        text("Файли з пульсом і тренуваннями потрапляють у загальну теку Download — їх можуть прочитати інші застосунки.", Palette.WARN, 24)
+        text("Збережене тренування профілю одразу записується у ${FileSink.DIR_DISPLAY} як TCX (Strava, Garmin Connect) і CSV (таблиця). Файли видно через USB.", Palette.TEXT_3, 24)
+        text("Одне тренування — кнопки «Експорт» і «Поділитися» на сторінці тренування в Історії.", Palette.TEXT_3, 24)
+        text("Пульс і тренування нікуди не надсилаються без вашої дії. Google Health — у наступних версіях.", Palette.TEXT_3, 24)
     }
 
     private fun updates() {
@@ -193,12 +244,18 @@ class SettingsPage(shell: Shell) : PageView(shell) {
     private fun permissions() {
         val apps = rt.grantedApps()
         if (apps.isEmpty()) {
-            text("Жоден сторонній застосунок не має дозволу керувати доріжкою.", Palette.TEXT_3)
+            text("Жоден сторонній застосунок не має дозволу керувати доріжкою чи читати історію.", Palette.TEXT_3)
             return
         }
         apps.forEach { (pkg, caps) ->
             val row = a.horizontal()
-            val what = caps.split(',').filter { it.isNotEmpty() }.joinToString(", ") { if (it == "START") "запуск" else "керування" }
+            val what = caps.split(',').filter { it.isNotEmpty() }.joinToString(", ") {
+                when (it) {
+                    "START" -> "запуск"
+                    "HISTORY" -> "історія тренувань"
+                    else -> "керування"
+                }
+            }
             row.addView(a.label("${shell.appLabel(pkg)} — $what", 26, Palette.TEXT), lp(0, WRAP, 1f))
             row.addView(a.button("Відкликати", 24, Palette.DANGER_BG, Palette.DANGER) {
                 Results.toast(a, rt.revokeApp(pkg))
@@ -238,8 +295,9 @@ class SettingsPage(shell: Shell) : PageView(shell) {
             "Ключ вийняти" to TreadmillApi.KEY_PULL,
             "Ключ вставити" to TreadmillApi.KEY_INSERT,
         ).forEach { (t, k) -> keys.addView(a.button(t, 22) { Results.toast(a, rt.emulatorKey(k)) }, lp(WRAP, a.dp(72)).apply { rightMargin = a.dp(12) }) }
-        text("Кнопки панелі емулятора (лише в режимі емулятора):", Palette.TEXT_3, 22)
+        text("Кнопки панелі емулятора (лише в режимі емулятора; доступні й під час бігу):", Palette.TEXT_3, 22)
         content.addView(keys, lp(WRAP, WRAP).apply { bottomMargin = a.dp(24) })
+        emulatorKeys = keys
         diag = a.label("", 22, Palette.TEXT_2).also { content.addView(it) }
     }
 

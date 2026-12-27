@@ -18,8 +18,12 @@ public data class Caller(
 /** Роль клієнта. UI і PROGRAM доступні лише нашим застосункам; сторонні — завжди EXTERNAL. */
 public enum class ClientRole { UI, PROGRAM, EXTERNAL }
 
-/** Дозволи стороннього застосунку (ADR 0001, Р3a): видаються окремо, на пару пакет + сертифікат. */
-public enum class Capability { CONTROL, START }
+/**
+ * Дозволи стороннього застосунку (ADR 0001, Р3a): видаються окремо, на пару пакет + сертифікат.
+ * [HISTORY] — читання історії тренувань через `HistoryProvider` (рішення замовника: лише зі згоди
+ * на консолі, як і керування).
+ */
+public enum class Capability { CONTROL, START, HISTORY }
 
 /**
  * Коди результатів `ITreadmill`. Ті самі числа — у `:api` (`TreadmillApi.RESULT_*`); збіг

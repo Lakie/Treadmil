@@ -152,4 +152,16 @@ class NoCommandWithoutActionTest {
         pm.save(Profile(id, "Олег Б."))
         assertEquals("Олег Б.", pm.current().name)
     }
+
+    @Test
+    fun `every refused or ignored start has a human-readable reason`() {
+        assertTrue(StartFeedback.blocker(Telemetry(LinkStatus.LOST, Belt.UNKNOWN))!!.contains("зв'язку"))
+        assertTrue(StartFeedback.blocker(Telemetry(LinkStatus.STALE, Belt.IDLE))!!.contains("зв'язку"))
+        assertEquals("Полотно ще рухається", StartFeedback.blocker(Telemetry(LinkStatus.CONNECTED, Belt.BRAKING)))
+        assertEquals(null, StartFeedback.blocker(Telemetry(LinkStatus.CONNECTED, Belt.IDLE)))
+        val keyOut = Telemetry(LinkStatus.CONNECTED, Belt.IDLE, keyRemovedSinceIdle = true)
+        assertTrue(StartFeedback.noMotion(keyOut)!!.contains("вставте ключ"))
+        assertTrue(StartFeedback.noMotion(Telemetry(LinkStatus.CONNECTED, Belt.IDLE))!!.contains("ключ"))
+        assertEquals(null, StartFeedback.noMotion(Telemetry(LinkStatus.CONNECTED, Belt.COUNTDOWN)))
+    }
 }

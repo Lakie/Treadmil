@@ -11,20 +11,34 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.RemoteException
+import android.os.SystemClock
 import android.util.Log
 import io.github.lakie.treadmill.api.ITreadmill
 import io.github.lakie.treadmill.api.ITreadmillListener
 import io.github.lakie.treadmill.api.TreadmillApi
+import io.github.lakie.treadmill.api.TreadmillEvents
+import io.github.lakie.treadmill.app.export.Exports
+import io.github.lakie.treadmill.app.garmin.GarminSync
 import io.github.lakie.treadmill.api.TreadmillState
 import io.github.lakie.treadmill.app.service.TreadmillService
 import io.github.lakie.treadmill.console.Belt
 import io.github.lakie.treadmill.console.ConsoleController
+import io.github.lakie.treadmill.console.ConsoleEvent
+import io.github.lakie.treadmill.console.ConsoleEventDetector
 import io.github.lakie.treadmill.console.Features
 import io.github.lakie.treadmill.console.HistoryPolicy
 import io.github.lakie.treadmill.console.HistoryStore
 import io.github.lakie.treadmill.console.LinkStatus
 import io.github.lakie.treadmill.console.Profile
+import io.github.lakie.treadmill.console.PanelLogic
+import io.github.lakie.treadmill.console.InterruptedProgramNotice
+import io.github.lakie.treadmill.console.Program
+import io.github.lakie.treadmill.console.ProgramEngine
+import io.github.lakie.treadmill.console.ProgramPhase
+import io.github.lakie.treadmill.console.ProgramPort
+import io.github.lakie.treadmill.console.ProgramTrace
 import io.github.lakie.treadmill.console.ProfileManager
+import io.github.lakie.treadmill.console.RenderGate
 import io.github.lakie.treadmill.console.ScreenMachine
 import io.github.lakie.treadmill.console.SessionRecorder
 import io.github.lakie.treadmill.console.Telemetry
@@ -43,13 +57,40 @@ import java.util.concurrent.Executors
  */
 class ConsoleRuntime private constructor(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
+    private val renderGate = RenderGate()
+    private var wasRunning = false
+    private val settleRender = Runnable { changed() }
     private val io = Executors.newSingleThreadExecutor()
     private val clientKey = Binder()
+
+    /** Окремий клієнт з роллю PROGRAM: рушій програм — автоматичне джерело, ручне втручання ставить його на паузу. */
+    private val programKey = Binder()
+    @Volatile
+    private var programToken = 0L
+
+    /** Пауза між запитами токена PROGRAM після відмови (під [tokenLock]). */
+    private var programBackoffMs = 0L
+    private var programRetryAt = 0L
     val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private val db = ConsoleDb(context)
+    private val db = ConsoleDb.get(context)
     val profiles = ProfileManager(SqlProfileStore(db, prefs))
+    // Змін на URI провайдера не оголошуємо: спостерігач не потребує дозволу (export.md).
     val history: HistoryStore = SqlHistoryStore(db)
+
+    /** Експорт у файл, «Поділитися», автоекспорт (етап 5). */
+    val exports = Exports(context, history, prefs)
+
+    /** Неофіційне вивантаження в Garmin Connect для прив'язаних профілів (docs/dev/garmin.md). */
+    internal val garmin = GarminSync(
+        context, db, history,
+        profileName = { id -> profiles.profiles().firstOrNull { it.id == id }?.name },
+        beltIdle = { telemetry.belt == Belt.IDLE || telemetry.belt == Belt.UNKNOWN },
+        onChanged = { main.post { changed() } },
+    )
+
+    /** Broadcast-події (Р5): лише переходи, без персональних даних. */
+    private val events = ConsoleEventDetector()
     val machine = ScreenMachine()
     val recorder = SessionRecorder()
 
@@ -83,6 +124,33 @@ class ConsoleRuntime private constructor(private val context: Context) {
         override fun setIncline(inclinePercent: Int) = call { s, t -> s.setIncline(t, inclinePercent) }
     })
 
+    /**
+     * Рушій програм тренувань (роль PROGRAM). Порт без зупинки: START лише з [startProgram]
+     * (дотик людини), далі SET_SPEED/SET_INCLINE на межах сегментів. Падіння цього процесу —
+     * сервіс знімає керування програми, полотно їде як було.
+     */
+    val programs = ProgramEngine(
+        object : ProgramPort {
+            override fun start(targetSpeedTenthsKmh: Int, targetInclinePercent: Int) = programCall { s, t -> s.start(t, targetSpeedTenthsKmh, targetInclinePercent) }
+            override fun setSpeed(speedTenthsKmh: Int) = programCall { s, t -> s.setSpeed(t, speedTenthsKmh) }
+            override fun setIncline(inclinePercent: Int) = programCall { s, t -> s.setIncline(t, inclinePercent) }
+            override fun release() = releaseProgram()
+        },
+        { profiles.limits() },
+    )
+
+    /**
+     * Програма йшла, коли процес востаннє її бачив (prefs), — після рестарту процесу банер
+     * «Програму перервано…». Саму програму не відновлюємо.
+     */
+    val interrupted = InterruptedProgramNotice(ProgramTrace.decode(prefs.getString(KEY_PROGRAM_TRACE, null)))
+    private var savedTrace: String? = null
+    private var savedTraceAt = 0L
+
+    init {
+        prefs.edit().remove(KEY_PROGRAM_TRACE).apply()
+    }
+
     val features: Features
         get() = Features(
             pauseEnabled = prefs.getBoolean(KEY_PAUSE, false),
@@ -91,7 +159,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
 
     private val stateListener = object : ITreadmillListener.Stub() {
         override fun onState(s: TreadmillState?) {
-            if (s != null) main.post { onState(s) }
+            if (s != null) main.post { applyState(s) }
         }
     }
 
@@ -109,7 +177,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
                     val st = s.state
                     main.post {
                         if (service !== s) return@post
-                        onState(st)
+                        applyState(st)
                     }
                 } catch (e: RemoteException) {
                     Log.w(TAG, "сервіс доріжки", e)
@@ -123,7 +191,14 @@ class ConsoleRuntime private constructor(private val context: Context) {
             // Процес :link упав — Android перепідключить сам; на доріжку нічого не шлемо.
             service = null
             token = 0
-            onState(null)
+            synchronized(tokenLock) {
+                programToken = 0
+                programBackoffMs = 0
+                programRetryAt = 0
+            }
+            programs.onServiceLost()
+            persistProgram()
+            applyState(null)
         }
     }
 
@@ -164,6 +239,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
     }
 
     fun deleteProfile(id: Long) {
+        garmin.unlink(id)
         profiles.delete(id)
         applyProfileLimits()
         changed()
@@ -183,6 +259,36 @@ class ConsoleRuntime private constructor(private val context: Context) {
 
     /** «Продовжити» після ручного втручання — повернути керування програмі/застосунку. */
     fun resumeAutomatic(): Int = call { s, t -> s.resume(t) }
+
+    /**
+     * Почати програму — лише з дотику кнопки ([HumanTap]). Далі відлік показує доріжка.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun startProgram(tap: HumanTap, program: Program): Int = programs.begin(program).also {
+        persistProgram()
+        changed()
+    }
+
+    /**
+     * «Продовжити» від людини: сервіс знімає паузу й утримання (токен UI), тоді рушій програм
+     * повторює цілі поточного сегмента. Якщо сервіс відмовив — програма лишається на паузі.
+     * Повертає код сервісу або код повтору цілей рушієм.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun resumeProgram(tap: HumanTap): Int {
+        val code = resumeAutomatic()
+        val result = if (code == TreadmillApi.RESULT_OK && programs.status.phase == ProgramPhase.PAUSED) programs.resume() else code
+        persistProgram()
+        changed()
+        return result
+    }
+
+    /** «Завершити програму»: керування відпущено, полотно їде далі як було (нічого не шлемо). */
+    fun cancelProgram() {
+        programs.cancel()
+        persistProgram()
+        changed()
+    }
 
     fun setTransportMode(emulator: Boolean): Int = service?.let {
         try {
@@ -225,6 +331,71 @@ class ConsoleRuntime private constructor(private val context: Context) {
         token
     }
 
+    /**
+     * Токен PROGRAM. Після відмови сервісу наступний запит — не раніше ніж через паузу, що
+     * подвоюється від 1 с до 30 с (рушій програм кличе порт щосекунди). Успіх скидає паузу.
+     */
+    private fun ensureProgramToken(s: ITreadmill): Long = synchronized(tokenLock) {
+        if (programToken > 0) return programToken
+        val now = SystemClock.elapsedRealtime()
+        if (now < programRetryAt) return 0
+        val t = s.requestControl(TreadmillApi.ROLE_PROGRAM, programKey)
+        programToken = if (t > 0) t else 0
+        if (programToken > 0) {
+            programBackoffMs = 0
+        } else {
+            programBackoffMs = (programBackoffMs * 2).coerceIn(PROGRAM_BACKOFF_MIN_MS, PROGRAM_BACKOFF_MAX_MS)
+            programRetryAt = now + programBackoffMs
+        }
+        programToken
+    }
+
+    private fun programCall(action: (ITreadmill, Long) -> Int): Int {
+        val s = service ?: return TreadmillApi.RESULT_UNAVAILABLE
+        return try {
+            val t = ensureProgramToken(s)
+            if (t <= 0) return TreadmillApi.RESULT_INVALID_TOKEN
+            action(s, t).also { r ->
+                // Токен застарів (сервіс перезапустився): наступний виклик попросить новий — з паузою.
+                if (r == TreadmillApi.RESULT_INVALID_TOKEN) synchronized(tokenLock) { if (programToken == t) programToken = 0 }
+            }
+        } catch (_: RemoteException) {
+            TreadmillApi.RESULT_UNAVAILABLE
+        }
+    }
+
+    /** Відпустити токен PROGRAM. `releaseControl` нічого не шле на доріжку. */
+    private fun releaseProgram() {
+        val s = service
+        val t = synchronized(tokenLock) { programToken.also { programToken = 0 } }
+        if (s == null || t <= 0) return
+        try {
+            s.releaseControl(t)
+        } catch (_: RemoteException) {
+            // сервіс зник — керування знято й так
+        }
+    }
+
+    /**
+     * Слід програми в prefs: при зміні сегмента чи фази одразу, у межах сегмента — не частіше
+     * ніж раз на [TRACE_EVERY_MS] (не писати на флеш щосекунди).
+     */
+    private fun persistProgram() {
+        val trace = ProgramTrace.of(programs.status)
+        val encoded = trace?.encode()
+        if (encoded == savedTrace) return
+        val old = ProgramTrace.decode(savedTrace)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (trace != null && old != null && old.programId == trace.programId && old.segmentIndex == trace.segmentIndex &&
+            now - savedTraceAt < TRACE_EVERY_MS
+        ) {
+            return
+        }
+        savedTrace = encoded
+        savedTraceAt = now
+        prefs.edit().apply { if (encoded == null) remove(KEY_PROGRAM_TRACE) else putString(KEY_PROGRAM_TRACE, encoded) }.apply()
+    }
+
     private fun applyProfileLimits() {
         val s = service ?: return
         val l = profiles.limits()
@@ -246,29 +417,68 @@ class ConsoleRuntime private constructor(private val context: Context) {
         }
     }
 
-    private fun onState(s: TreadmillState?) {
+    private fun applyState(s: TreadmillState?) {
         state = s
         val t = s?.let(::toTelemetry) ?: Telemetry.UNKNOWN
         telemetry = t
         controller.onTelemetry(t)
+        val programBefore = programs.status
+        programs.onTelemetry(t)
+        val programChanged = programs.status != programBefore
+        if (programChanged) persistProgram()
+        val noticeBefore = interrupted.visible
+        interrupted.onTelemetry(t, programs.status)
         val profile = profiles.current()
         val finished = recorder.onTelemetry(t, profile.maxHeartRate)
         machine.onTelemetry(t, finished)
+        // Кінець тренування — нижче, після збереження (з ідентифікатором в історії).
+        events.onFrame(t, recorder.isActive).forEach { if (it != ConsoleEvent.WORKOUT_ENDED) broadcast(it, null) }
         if (finished != null) {
             if (HistoryPolicy.shouldSave(profile, finished)) {
                 lastSaved = finished
                 val pid = profile.id
                 io.execute {
-                    try {
+                    val id = try {
                         history.save(pid, finished)
                     } catch (e: RuntimeException) {
                         Log.w(TAG, "історія", e)
+                        null
                     }
+                    broadcast(ConsoleEvent.WORKOUT_ENDED, id)
+                    id?.let(exports::afterSaved)
+                    id?.let { garmin.afterSaved(it, pid) }
                 }
+            } else {
+                broadcast(ConsoleEvent.WORKOUT_ENDED, null)
             }
             finishListeners.forEach { it(finished) }
         }
-        changed()
+        // Однакові кадри спокою не перемальовують екран (R804: ~3 % CPU у спокої).
+        if (renderGate.shouldRender(t, machine.screen(), force = finished != null || s == null || programChanged || interrupted.visible != noticeBefore)) changed()
+        // «Стоп» → «Старт» на тонкій панелі настає за часом, а не за кадром (кадри спокою однакові
+        // й не перемальовуються): примусово перемалювати на межі START_AFTER_IDLE_MS.
+        val running = t.belt == Belt.MOVING || t.belt == Belt.COUNTDOWN || t.belt == Belt.BRAKING
+        if (wasRunning && !running) {
+            main.removeCallbacks(settleRender)
+            main.postDelayed(settleRender, PanelLogic.START_AFTER_IDLE_MS + SETTLE_MARGIN_MS)
+        }
+        wasRunning = running
+    }
+
+    /**
+     * Подія для сторонніх застосунків з дозволом `RECEIVE_EVENTS` (normal). Лише дія, час і —
+     * для кінця тренування — ідентифікатор в історії; жодних значень телеметрії чи профілю.
+     */
+    private fun broadcast(event: ConsoleEvent, workoutId: Long?) {
+        val action = when (event) {
+            ConsoleEvent.WORKOUT_STARTED -> TreadmillEvents.ACTION_WORKOUT_STARTED
+            ConsoleEvent.WORKOUT_ENDED -> TreadmillEvents.ACTION_WORKOUT_ENDED
+            ConsoleEvent.KEY_REMOVED -> TreadmillEvents.ACTION_KEY_REMOVED
+            ConsoleEvent.LINK_LOST -> TreadmillEvents.ACTION_LINK_LOST
+        }
+        val intent = Intent(action).putExtra(TreadmillEvents.EXTRA_TIME_MILLIS, System.currentTimeMillis())
+        if (workoutId != null) intent.putExtra(TreadmillEvents.EXTRA_WORKOUT_ID, workoutId)
+        context.sendBroadcast(intent, context.packageName + TreadmillEvents.RECEIVE_PERMISSION_SUFFIX)
     }
 
     private fun changed() {
@@ -277,8 +487,13 @@ class ConsoleRuntime private constructor(private val context: Context) {
 
     companion object {
         private const val TAG = "Console"
+        private const val SETTLE_MARGIN_MS = 100L
+        private const val PROGRAM_BACKOFF_MIN_MS = 1_000L
+        private const val PROGRAM_BACKOFF_MAX_MS = 30_000L
         const val PREFS = "console"
         const val KEY_PAUSE = "feature.pause"
+        const val KEY_PROGRAM_TRACE = "program.trace"
+        private const val TRACE_EVERY_MS = 10_000L
         const val KEY_COMPANION = "companion.enabled"
         const val KEY_COMPANION_HOST = "companion.host"
         const val KEY_COMPANION_TOKEN = "companion.token"

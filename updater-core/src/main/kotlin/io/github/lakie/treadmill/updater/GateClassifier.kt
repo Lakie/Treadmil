@@ -60,6 +60,14 @@ public data class ServiceGateView(
 public object GateResolver {
     public const val PROBE_MS: Long = 4_500
 
+    /**
+     * Гейт лише зі стану сервісу, без зонда порту: `null` — сервісу немає або він на емуляторі,
+     * і знати стан справжнього порту можна лише зондом. Для частого опитування (сторінка агента):
+     * зонд відкриває `ttyS3`, тож його роблять лише безпосередньо перед встановленням.
+     */
+    public fun fromServiceOnly(service: ServiceGateView?): TreadmillGate? =
+        if (service == null || !service.treadmillPort) null else resolve(service) { error("зонд не потрібен") }
+
     public fun resolve(service: ServiceGateView?, probePort: () -> PortProbe): TreadmillGate = when {
         service == null || !service.treadmillPort -> GateClassifier.classify(probePort())
         !service.portOpen || service.portError -> TreadmillGate.BUSY

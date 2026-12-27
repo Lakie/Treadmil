@@ -149,4 +149,25 @@ class SessionAndScreenTest {
         assertTrue(stale.staleBanner)
         assertEquals(false, stale.controlsEnabled)
     }
+
+    @Test
+    fun `identical idle frames do not redraw the screen, a change or two seconds do`() {
+        var now = 0L
+        val gate = RenderGate { now }
+        val m = ScreenMachine()
+        val idle = Telemetry(LinkStatus.CONNECTED, Belt.IDLE)
+        assertTrue(gate.shouldRender(idle, m.screen()))
+        repeat(9) {
+            now += 200
+            assertEquals(false, gate.shouldRender(idle, m.screen()), "той самий кадр через ${now} мс")
+        }
+        now += 200
+        assertTrue(gate.shouldRender(idle, m.screen()), "раз на 2 с — для діагностики")
+        now += 200
+        assertTrue(gate.shouldRender(idle.copy(keyRemovedSinceIdle = true), m.screen()))
+        now += 200
+        m.navigate(Page.SETTINGS)
+        assertTrue(gate.shouldRender(idle.copy(keyRemovedSinceIdle = true), m.screen()))
+        assertTrue(gate.shouldRender(idle.copy(keyRemovedSinceIdle = true), m.screen(), force = true))
+    }
 }

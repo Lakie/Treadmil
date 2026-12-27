@@ -11,12 +11,14 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import io.github.lakie.treadmill.BuildConfig
+import io.github.lakie.treadmill.app.UpdaterSignals
 import io.github.lakie.treadmill.control.Capability
 import io.github.lakie.treadmill.control.ControlCore
 import io.github.lakie.treadmill.control.EmulatorTransport
 import io.github.lakie.treadmill.control.GrantKeys
 import io.github.lakie.treadmill.control.GrantStore
 import io.github.lakie.treadmill.control.LinkHost
+import io.github.lakie.treadmill.control.ServiceHealthSignal
 import io.github.lakie.treadmill.control.TransportMode
 import io.github.lakie.treadmill.link.Transport
 import io.github.lakie.treadmill.protocol.TreadmillLimits
@@ -48,12 +50,12 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         ownCerts = ownCerts,
         grants = PrefsGrantStore(prefs),
         onConsentRequested = { main.post { showConsent() } },
-        onConsentDeferred = { main.post { notifyDeferredConsent(it.packageName) } },
+        onConsentDeferred = { main.post { notifyDeferredConsent(it) } },
         // Полотно рушило, поки діалог згоди на екрані: закрити його, запит знову чекає зупинки.
         onConsentWithdrawn = {
             main.post {
                 ConsentActivity.refresh()
-                notifyDeferredConsent(it.packageName)
+                notifyDeferredConsent(it)
             }
         },
     )
@@ -65,6 +67,9 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         onChanged = ::scheduleBroadcast,
         log = { Log.i(TAG, it) },
     )
+
+    /** «Здорова» для OTA-агента без консолі на екрані: лінк відкрито й стан розсилається ≥ 20 с. */
+    private val health = ServiceHealthSignal(BuildConfig.VERSION_CODE, prefs.getInt(KEY_HEALTHY_SENT, -1).takeIf { it >= 0 })
 
     private val tick = object : Runnable {
         override fun run() {
@@ -138,10 +143,20 @@ internal class ServiceRuntime private constructor(private val context: Context) 
             lastBroadcastAt = SystemClock.uptimeMillis()
             try {
                 onBroadcast()
+                checkHealth()
             } catch (e: RuntimeException) {
                 Log.w(TAG, "розсилка стану", e)
             }
         }, wait)
+    }
+
+    /** Потік розсилки. Сигнал — один раз на versionCode (prefs цього процесу). */
+    private fun checkHealth() {
+        if (health.sent) return
+        if (!health.onBroadcast(SystemClock.uptimeMillis(), host.state().port.open)) return
+        prefs.edit().putInt(KEY_HEALTHY_SENT, BuildConfig.VERSION_CODE).apply()
+        UpdaterSignals.send(context, UpdaterSignals.ACTION_APP_HEALTHY, UpdaterSignals.SOURCE_SERVICE)
+        Log.i(TAG, "OTA: «здорова» ${BuildConfig.VERSION_CODE} — лінк відкрито, стан розсилається ${ServiceHealthSignal.STABLE_MS / 1000} с")
     }
 
     /**
@@ -149,12 +164,14 @@ internal class ServiceRuntime private constructor(private val context: Context) 
      * Діалог з'явиться після зупинки — людину на доріжці нічого не перекриває.
      */
     @Suppress("DEPRECATION") // Notification.Builder(Context) — API 23 без каналів.
-    private fun notifyDeferredConsent(pkg: String) {
+    private fun notifyDeferredConsent(request: io.github.lakie.treadmill.control.ConsentRequest) {
+        val pkg = request.packageName
+        val history = request.capability == Capability.HISTORY
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         val n = android.app.Notification.Builder(context)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(context.getString(io.github.lakie.treadmill.R.string.consent_deferred_title))
-            .setContentText(context.getString(io.github.lakie.treadmill.R.string.consent_deferred_text, pkg))
+            .setContentTitle(context.getString(if (history) io.github.lakie.treadmill.R.string.consent_deferred_history_title else io.github.lakie.treadmill.R.string.consent_deferred_title))
+            .setContentText(context.getString(if (history) io.github.lakie.treadmill.R.string.consent_deferred_history_text else io.github.lakie.treadmill.R.string.consent_deferred_text, pkg))
             .setPriority(android.app.Notification.PRIORITY_LOW)
             .build()
         nm.notify(DEFERRED_NOTIFICATION_ID, n)
@@ -173,6 +190,7 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         private const val TAG = "TreadmillService"
         private const val PREFS = "treadmill_service"
         private const val KEY_MODE = "transport_mode"
+        private const val KEY_HEALTHY_SENT = "ota_healthy_sent"
         private const val KEY_LIMIT_SPEED = "profile_limit_speed2"
         private const val KEY_LIMIT_INCLINE = "profile_limit_incline2" // v2: -1 — без ліміту, 0 — 0 %
         private const val NO_LIMIT = -1
@@ -183,6 +201,9 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         @Volatile
         var instance: ServiceRuntime? = null
             private set
+
+        /** Prefs процесу `:link` (дозволи застосунків); той самий екземпляр, що в [ServiceRuntime]. */
+        fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
         @Synchronized
         fun get(context: Context): ServiceRuntime = instance ?: ServiceRuntime(context.applicationContext).also { instance = it }

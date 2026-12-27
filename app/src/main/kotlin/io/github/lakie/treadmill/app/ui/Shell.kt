@@ -15,6 +15,8 @@ import io.github.lakie.treadmill.console.Format
 import io.github.lakie.treadmill.console.HeartZones
 import io.github.lakie.treadmill.console.LinkStatus
 import io.github.lakie.treadmill.console.Page
+import io.github.lakie.treadmill.console.ProgramPhase
+import io.github.lakie.treadmill.console.ProgramTrace
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -46,6 +48,7 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
     private val pageTitle = a.label("", 26, Palette.TEXT_2)
     private val linkPill = a.label("", 22, Palette.TEXT_2)
     private val clock = a.label("", 26, Palette.TEXT, bold = true)
+    private var shownProfile: io.github.lakie.treadmill.console.Profile? = null
 
     // Права смуга
     private val rightStrip = a.vertical()
@@ -68,6 +71,8 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
     private val staleBanner = banner("Немає зв'язку — цифри не оновлюються. Зупинка — кнопкою ■ або ключем.", Palette.WARN, Palette.ON_WARN)
     private val pausedBanner = a.horizontal(Gravity.CENTER)
     private val pausedText = a.label("", 24, Palette.ON_WARN, bold = true)
+    private val programBanner = banner("", Palette.PRIMARY, Palette.ON_PRIMARY)
+    private var dismissedBanner: String? = null
 
     private val layers = Layers(this)
     private val nav = LinkedHashMap<Page, TextView>()
@@ -77,7 +82,12 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         column.addView(statusBar(), lp(MATCH, a.dp(72)))
         val body = a.horizontal(Gravity.NO_GRAVITY)
         body.addView(navigation(), lp(a.dp(152), MATCH))
-        body.addView(center, lp(0, MATCH, 1f))
+        // Банер програми — компактний рядок над вмістом сторінки, не поверх вкладок (run-1102.md, 5).
+        val centerColumn = a.vertical()
+        programBanner.setPadding(a.dp(20), a.dp(8), a.dp(20), a.dp(8))
+        centerColumn.addView(programBanner, lp(MATCH, WRAP).apply { leftMargin = a.dp(16); rightMargin = a.dp(16); topMargin = a.dp(8) })
+        centerColumn.addView(center, lp(MATCH, 0, 1f))
+        body.addView(centerColumn, lp(0, MATCH, 1f))
         buildRightStrip()
         body.addView(rightStrip, lp(a.dp(232), MATCH))
         column.addView(body, lp(MATCH, 0, 1f))
@@ -90,9 +100,16 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         pausedBanner.setPadding(a.dp(24), a.dp(8), a.dp(8), a.dp(8))
         pausedBanner.addView(pausedText)
         pausedBanner.space(a.dp(24))
-        pausedBanner.addView(a.button("Продовжити", 24, Palette.ON_WARN, Palette.WARN) { Results.toast(a, rt.resumeAutomatic()) })
+        pausedBanner.addView(a.button("Продовжити", 24, Palette.ON_WARN, Palette.WARN) {}.apply {
+            onHumanTap(filterObscured = true) { tap -> Results.toast(a, rt.resumeProgram(tap)) }
+        })
         root.addView(staleBanner, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = a.dp(84) })
         root.addView(pausedBanner, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = a.dp(84) })
+        // Дотик ховає банер програми (рух не змінює).
+        programBanner.setOnClickListener {
+            dismissedBanner = programBanner.text.toString()
+            programBanner.visibility = View.GONE
+        }
         layers.attach(root)
 
         pages[Page.HOME] = HomePage(this)
@@ -102,6 +119,7 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         pages[Page.PROFILES] = ProfilesPage(this)
         pages[Page.SETTINGS] = SettingsPage(this)
         pages[Page.ALL_APPS] = AllAppsPage(this)
+        pages[Page.PROGRAMS] = ProgramsPage(this)
         pages.values.forEach { center.addView(it.view.apply { visibility = View.GONE }, flp(MATCH, MATCH)) }
     }
 
@@ -163,7 +181,10 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
             Page.HISTORY to "☰\nІсторія",
             Page.SETTINGS to "⚙\nНалаштування",
         ).forEach { (page, text) ->
-            val b = a.button(text, 20, Palette.SURFACE, Palette.TEXT_2) { navigate(page) }.apply {
+            // Довгий підпис («Налаштування») не вміщався у вузьку смугу й переносився посеред слова.
+            val longest = text.lines().maxOf { it.length }
+            val b = a.button(text, if (longest > 10) 16 else 20, Palette.SURFACE, Palette.TEXT_2) { navigate(page) }.apply {
+                maxLines = 2
                 setLineSpacing(0f, 1.1f)
                 setPadding(0, a.dp(8), 0, a.dp(8))
             }
@@ -218,8 +239,12 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         val profile = rt.profile()
 
         // Статус-бар
-        profileChip.text = profile.name
-        profileChip.setCompoundDrawablesWithIntrinsicBounds(Avatar(a, profile), null, null, null)
+        // Аватар — новий Drawable, тож лише коли профіль змінився (інакше relayout на кожен кадр).
+        if (profile != shownProfile) {
+            shownProfile = profile
+            profileChip.text = profile.name
+            profileChip.setCompoundDrawablesWithIntrinsicBounds(Avatar(a, profile), null, null, null)
+        }
         clock.text = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date())
         val (linkText, linkColor) = when (t.link) {
             LinkStatus.CONNECTED -> "● Доріжка на зв'язку" to Palette.PRIMARY
@@ -269,9 +294,27 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
 
         staleBanner.visibility = if (screen.staleBanner) View.VISIBLE else View.GONE
         val source = t.automaticSource
-        val paused = source != null && t.automaticPaused && t.belt == Belt.MOVING && !screen.staleBanner
+        val program = rt.programs.status
+        // Пауза програми видна й тоді, коли сервіс після рестарту ще не знає джерела (утримання).
+        val programPaused = program.phase == ProgramPhase.PAUSED && t.belt == Belt.MOVING && !screen.staleBanner
+        val paused = programPaused || (source != null && t.automaticPaused && t.belt == Belt.MOVING && !screen.staleBanner)
         pausedBanner.visibility = if (paused) View.VISIBLE else View.GONE
-        if (paused) pausedText.text = "${appLabel(source)} на паузі після ручної зміни"
+        if (paused) pausedText.text = if (programPaused) program.message.orEmpty() else "${appLabel(source)} на паузі після ручної зміни"
+        val finished = program.phase == ProgramPhase.FINISHED && t.belt == Belt.MOVING && !paused && !screen.staleBanner
+        val interrupted = rt.interrupted.visible && !paused && !finished && !screen.staleBanner
+        val bannerText = when {
+            finished -> program.message.orEmpty()
+            interrupted -> ProgramTrace.INTERRUPTED_MESSAGE
+            else -> null
+        }
+        if (bannerText == null) dismissedBanner = null
+        programBanner.visibility = if (bannerText != null && bannerText != dismissedBanner) View.VISIBLE else View.GONE
+        if (bannerText != null) {
+            programBanner.text = bannerText
+            // Перервано — попередження (жовтий), не повідомлення про успіх.
+            programBanner.background = rounded(if (interrupted) Palette.WARN else Palette.PRIMARY, a.dp(12))
+            programBanner.setTextColor(if (interrupted) Palette.ON_WARN else Palette.ON_PRIMARY)
+        }
 
         layers.render(screen, t)
         // Сторінка — після шарів: стрім компаньйона бачить, чи є шар поверх.
@@ -301,6 +344,7 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
             Page.PROFILES to "Хто тренується?",
             Page.SETTINGS to "Налаштування",
             Page.ALL_APPS to "Усі застосунки",
+            Page.PROGRAMS to "Програми",
         )
     }
 }

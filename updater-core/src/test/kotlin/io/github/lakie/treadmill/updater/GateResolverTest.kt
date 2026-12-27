@@ -31,4 +31,12 @@ class GateResolverTest {
         assertEquals(TreadmillGate.BUSY, GateResolver.resolve(null) { PortProbe(opened = false) })
         assertEquals(2, probes)
     }
+
+    @Test
+    fun `polling from the service never probes the port, emulator or no service means unknown`() {
+        assertEquals(null, GateResolver.fromServiceOnly(null))
+        assertEquals(null, GateResolver.fromServiceOnly(ServiceGateView(false, true, false, 10_000, 0, false)))
+        assertEquals(TreadmillGate.SAFE_IDLE, GateResolver.fromServiceOnly(ServiceGateView(true, true, false, 10_000, 500, true)))
+        assertEquals(TreadmillGate.BUSY, GateResolver.fromServiceOnly(ServiceGateView(true, true, false, 10_000, 500, false)))
+    }
 }

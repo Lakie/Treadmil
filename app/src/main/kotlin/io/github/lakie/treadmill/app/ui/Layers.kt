@@ -1,5 +1,7 @@
 package io.github.lakie.treadmill.app.ui
 
+import android.widget.TextView
+import io.github.lakie.treadmill.api.TreadmillApi
 import io.github.lakie.treadmill.app.ui.HumanTap.Companion.onHumanTap
 import android.view.Gravity
 import android.view.View
@@ -49,6 +51,9 @@ class Layers(private val shell: Shell) {
     private val keyOutSaved = a.label("", 28, Palette.TEXT_2).apply { gravity = Gravity.CENTER }
 
     private val noLink = layer(Palette.BG)
+    private val emulatorKeyIn = a.button("Емулятор: ключ вставити", 24, Palette.SURFACE) {
+        Results.toast(a, rt.emulatorKey(TreadmillApi.KEY_INSERT))
+    }
     private var noLinkDismissed = false
 
     init {
@@ -94,6 +99,7 @@ class Layers(private val shell: Shell) {
         col.addView(a.button("Скасувати", 28, Palette.SURFACE_3) {}.apply {
             onHumanTap { tap -> Results.toast(a, rt.stop(tap)) } // STOP-ALLOWED: «Скасувати» на відліку
         }, lp(a.dp(320), a.dp(88)))
+        centerTexts(col)
         countdown.addView(col, flp(MATCH, MATCH, Gravity.CENTER))
     }
 
@@ -106,6 +112,7 @@ class Layers(private val shell: Shell) {
         col.addView(brakingBar, lp(a.dp(900), a.dp(24)))
         col.space(a.dp(32))
         col.addView(a.label("Тримайтеся за поручні, доки полотно не зупиниться.", 32, Palette.TEXT_2))
+        centerTexts(col)
         braking.addView(col, flp(MATCH, MATCH, Gravity.CENTER))
     }
 
@@ -130,7 +137,7 @@ class Layers(private val shell: Shell) {
         actions.addView(a.label("Друге натискання ■ на панелі теж закриває підсумок.", 24, Palette.TEXT_3))
         actions.fill()
         actions.addView(returnButton, lp(WRAP, a.dp(88)).apply { rightMargin = a.dp(16) })
-        actions.addView(a.button("Нове тренування", 28) { Results.toast(a, rt.controller.start()) }, lp(WRAP, a.dp(88)).apply { rightMargin = a.dp(16) })
+        actions.addView(a.button("Нове тренування", 28) { Results.start(a, rt) { rt.controller.start() } }, lp(WRAP, a.dp(88)).apply { rightMargin = a.dp(16) })
         actions.addView(a.button("Готово", 30, Palette.PRIMARY, Palette.ON_PRIMARY) { done() }, lp(a.dp(320), a.dp(88)))
         col.addView(actions)
         summary.addView(col, flp(MATCH, MATCH))
@@ -138,11 +145,11 @@ class Layers(private val shell: Shell) {
 
     private fun buildKeyOut() {
         keyOut.foreground = rounded(0, 0, Palette.DANGER, a.dp(24))
-        val col = a.vertical(Gravity.CENTER)
-        col.addView(a.label("⚿", 160, Palette.DANGER))
-        col.addView(a.label("Ключ безпеки вийнято", 64, Palette.TEXT, bold = true))
+        val col = a.vertical(Gravity.CENTER).apply { setPadding(a.dp(72), a.dp(48), a.dp(72), a.dp(48)) } // текст не під рамкою
+        col.addView(centered(a.label("⚿", 160, Palette.DANGER)))
+        col.addView(centered(a.label("Ключ безпеки вийнято", 64, Palette.TEXT, bold = true)))
         col.space(a.dp(24))
-        col.addView(a.label("Доріжку зупинено. Вставте ключ на місце, щоб почати знову.", 32, Palette.TEXT_2))
+        col.addView(centered(a.label("Доріжку зупинено. Вставте ключ на місце, щоб почати знову.", 32, Palette.TEXT_2)))
         col.space(a.dp(16))
         col.addView(keyOutSaved)
         col.space(a.dp(48))
@@ -150,16 +157,19 @@ class Layers(private val shell: Shell) {
             rt.machine.keyInPlace()
             shell.render()
         }, lp(a.dp(400), a.dp(96)))
+        // Лише в режимі емулятора: «Діагностику» перекриває цей шар, а перевірці потрібно вставити ключ.
+        col.space(a.dp(24))
+        col.addView(emulatorKeyIn, lp(a.dp(400), a.dp(80)))
         keyOut.addView(col, flp(MATCH, MATCH, Gravity.CENTER))
     }
 
     private fun buildNoLink() {
-        val col = a.vertical(Gravity.CENTER)
-        col.addView(a.label("Немає зв'язку з доріжкою", 56, Palette.TEXT, bold = true))
+        val col = a.vertical(Gravity.CENTER).apply { setPadding(a.dp(72), a.dp(48), a.dp(72), a.dp(48)) }
+        col.addView(centered(a.label("Немає зв'язку з доріжкою", 56, Palette.TEXT, bold = true)))
         col.space(a.dp(24))
-        col.addView(a.label("Кнопки на панелі доріжки працюють як завжди — можна йти чи бігти.", 30, Palette.TEXT_2))
+        col.addView(centered(a.label("Кнопки на панелі доріжки працюють як завжди — можна йти чи бігти.", 30, Palette.TEXT_2)))
         col.space(a.dp(16))
-        col.addView(a.label("Пробуємо з'єднатися знову…", 26, Palette.TEXT_3))
+        col.addView(centered(a.label("Пробуємо з'єднатися знову…", 26, Palette.TEXT_3)))
         col.space(a.dp(48))
         val row = a.horizontal(Gravity.CENTER)
         row.addView(a.button("Застосунки", 28) {
@@ -180,6 +190,7 @@ class Layers(private val shell: Shell) {
         show(braking, screen.layer == Layer.BRAKING)
         show(summary, screen.layer == Layer.SUMMARY)
         show(keyOut, screen.layer == Layer.KEY_OUT)
+        emulatorKeyIn.visibility = if (rt.state?.transportMode == TreadmillApi.MODE_EMULATOR) View.VISIBLE else View.GONE
         show(noLink, screen.layer == Layer.NO_LINK && !noLinkDismissed)
         when (screen.layer) {
             Layer.COUNTDOWN -> renderCountdown(screen, t)
@@ -196,6 +207,17 @@ class Layers(private val shell: Shell) {
         }
     }
 
+    private fun centered(v: TextView): TextView = v.apply { gravity = Gravity.CENTER }
+
+    /**
+     * Підписи у вертикальній колонці без явних параметрів розтягуються на всю ширину
+     * (типові параметри LinearLayout), і текст лягав до лівого краю (R804, r01/r03) — центруємо.
+     */
+    private fun centerTexts(v: View) {
+        if (v is TextView) v.gravity = Gravity.CENTER
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) centerTexts(v.getChildAt(i))
+    }
+
     fun anyVisible(): Boolean = listOf(countdown, braking, summary, keyOut, noLink).any { it.visibility == View.VISIBLE }
 
     private fun show(v: View, visible: Boolean) {
@@ -207,7 +229,13 @@ class Layers(private val shell: Shell) {
         val ext = screen.externalStartBy
         externalBanner.visibility = if (ext != null) View.VISIBLE else View.GONE
         if (ext != null) externalText.text = "Старт від ${shell.appLabel(ext)}"
-        countdownHint.text = "Полотно рушить повільно — 0,3 км/год. Далі задайте швидкість."
+        val program = rt.programs.status
+        // Програма сама задає швидкість після відліку: підказка «задайте швидкість» тут хибна.
+        countdownHint.text = if (program.active && program.program != null) {
+            "Програма «${program.program!!.name}» — перший сегмент ${io.github.lakie.treadmill.console.Format.speed(program.targetSpeedTenthsKmh)} км/год"
+        } else {
+            "Полотно рушить повільно — 0,3 км/год. Далі задайте швидкість."
+        }
         // «Хто біжить?» — чіпи профілів, обраний — поточний; старт не блокується.
         val current = rt.profile()
         val all = (rt.profiles.profiles() + io.github.lakie.treadmill.console.Profile.GUEST).take(6)

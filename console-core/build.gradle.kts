@@ -21,6 +21,8 @@ kotlin {
 }
 
 dependencies {
+    // Лише тести: рушій програм проти реального ядра керування й віртуальної доріжки.
+    testImplementation(project(":control"))
     testImplementation(kotlin("test-junit5"))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)

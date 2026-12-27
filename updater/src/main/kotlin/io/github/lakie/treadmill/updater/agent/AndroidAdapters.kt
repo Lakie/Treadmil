@@ -9,8 +9,8 @@ import io.github.lakie.treadmill.link.TreadmillLink
 import io.github.lakie.treadmill.serial.SerialPort
 import io.github.lakie.treadmill.updater.ApkInfo
 import io.github.lakie.treadmill.updater.ApkInspector
+import io.github.lakie.treadmill.updater.ChangeLog
 import io.github.lakie.treadmill.updater.GateClassifier
-import io.github.lakie.treadmill.updater.InstallCommands
 import io.github.lakie.treadmill.updater.InstallResult
 import io.github.lakie.treadmill.updater.Installer
 import io.github.lakie.treadmill.updater.OtaChannel
@@ -99,30 +99,42 @@ class AndroidPackages(private val context: Context) : Packages {
     }
 }
 
-/** Спосіб a (`su 0 pm install -r`) і спосіб c (системний діалог) з Р7.5. */
-class SuInstaller(private val context: Context) : Installer {
-    override fun install(apk: File, allowDowngrade: Boolean): InstallResult = try {
-        val process = ProcessBuilder(InstallCommands.install(apk.absolutePath, allowDowngrade))
-            .redirectErrorStream(true)
-            .start()
-        process.outputStream.close()
-        val output = process.inputStream.bufferedReader().use { it.readText() }
-        val code = process.waitFor()
-        InstallResult(code == 0 && InstallCommands.isSuccess(output), output)
-    } catch (e: IOException) {
-        InstallResult(false, "su недоступний: ${e.message}")
-    } catch (e: IllegalArgumentException) {
-        InstallResult(false, e.message.orEmpty())
-    }
+/**
+ * Встановлення за Р7.5. Основний спосіб — **c**: системний діалог `ACTION_INSTALL_PACKAGE`,
+ * який агент відкриває лише за кнопкою людини «Встановити (доріжка стоїть)», коли гейт і
+ * `prepareForUpdate` підтвердили спокій. Спосіб a (`su 0 pm install`) на R804 недоступний:
+ * `su: not allowed` для uid застосунку (П7 = FAIL, 27.12.2026), тож тихого шляху немає.
+ * Спосіб b (priv-app) — окреме рішення замовника.
+ *
+ * Для діалогу в Android 6 має бути ввімкнено «Невідомі джерела»
+ * (`settings put secure install_non_market_apps 1`), інакше система покаже блокування.
+ */
+class SystemInstaller(private val context: Context) : Installer {
+    override fun silentAvailable(): Boolean = false
 
+    override fun install(apk: File, allowDowngrade: Boolean): InstallResult =
+        InstallResult(false, "тихого встановлення немає (спосіб c — системний діалог за кнопкою)")
+
+    /** Діалог відкриває [InstallPromptActivity]: гейт ще раз, `startActivityForResult`, журнал результату. */
     override fun installInteractively(apk: File): Boolean = try {
-        // До API 24 file:// дозволено; інсталятору потрібен доступ на читання.
+        // До API 24 file:// дозволено; інсталятор (інший uid) має прочитати файл, тож
+        // кожен каталог від files/ до файла потребує права проходу (x) для всіх, а сам файл —
+        // читання. Без цього інсталятор бачить Permission denied і показує «Parse error»
+        // (R804, 27.12.2026: files/ota мав 0700). Вміст каталогів не перелічується (без r).
+        Agent.installProgress = Agent.PROGRESS_PREPARING
         apk.setReadable(true, false)
-        apk.parentFile?.setExecutable(true, false)
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(Uri.fromFile(apk), "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+        val files = context.filesDir.canonicalFile
+        val stop = files.parentFile
+        var dir = apk.canonicalFile.parentFile
+        while (dir != null && dir != stop && dir.path.startsWith(files.path)) {
+            dir.setExecutable(true, false)
+            dir = dir.parentFile
+        }
+        context.startActivity(
+            Intent(context, InstallPromptActivity::class.java)
+                .putExtra(InstallPromptActivity.EXTRA_APK, apk.absolutePath)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
         true
     } catch (_: RuntimeException) {
         false
@@ -195,17 +207,21 @@ class PrefsStore(context: Context, private val defaultChannel: OtaChannel) : Upd
  * ([io.github.lakie.treadmill.updater.GateResolver]): порт лише на читання протягом [PROBE_MS] мс.
  * Поки порт тримає сервіс, агент його не відкриває (два читачі ділять байти).
  */
-class SerialGate(private val log: (String) -> Unit) {
+class SerialGate(private val changes: ChangeLog) {
+    private fun log(state: String, message: String) {
+        changes.log(KEY, state, message)
+    }
+
     fun probe(): TreadmillGate = GateClassifier.classify(probePort())
 
     fun probePort(): PortProbe {
         val port = try {
             SerialPort.openReadOnly()
         } catch (e: IOException) {
-            log("порт доріжки не відкрився: ${e.message}")
+            log("open:${e.message}", "порт доріжки не відкрився: ${e.message}")
             return PortProbe(opened = false)
         } catch (e: UnsatisfiedLinkError) {
-            log("JNI порту недоступний: ${e.message}")
+            log("jni:${e.message}", "JNI порту недоступний: ${e.message}")
             return PortProbe(opened = false)
         }
         val link = TreadmillLink()
@@ -227,17 +243,20 @@ class SerialGate(private val log: (String) -> Unit) {
             }
         } catch (e: IOException) {
             readError = true
-            log("читання порту: ${e.message}")
+            log("read:${e.message}", "читання порту: ${e.message}")
         } finally {
             port.close()
         }
         val s = link.snapshot(System.nanoTime())
         val probe = PortProbe(opened = true, readError = readError, bytesRead = bytes, safeIdle = s.safeForUpdate)
-        log("зонд порту: ${GateClassifier.classify(probe)} (байтів $bytes, ${s.connection}, ${s.motion})")
+        val gate = GateClassifier.classify(probe)
+        // У журнал — лише зміна (рухається ↔ стоїть, помилка), не кожна перевірка; байти — не стан.
+        log("$gate ${s.connection} ${s.motion} $readError", "зонд порту: $gate (байтів $bytes, ${s.connection}, ${s.motion})")
         return probe
     }
 
     private companion object {
+        const val KEY = "probe"
         const val PROBE_MS = 4_500L
         const val READ_TIMEOUT_MS = 200
         const val BUFFER = 256

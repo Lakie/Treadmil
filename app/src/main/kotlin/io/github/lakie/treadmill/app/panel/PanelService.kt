@@ -21,6 +21,7 @@ import io.github.lakie.treadmill.app.console.ConsoleRuntime
 import io.github.lakie.treadmill.app.ui.HumanTap
 import io.github.lakie.treadmill.app.ui.HumanTap.Companion.onHumanTap
 import io.github.lakie.treadmill.app.ui.MATCH
+import io.github.lakie.treadmill.app.ui.Results
 import io.github.lakie.treadmill.app.ui.Palette
 import io.github.lakie.treadmill.app.ui.WRAP
 import io.github.lakie.treadmill.app.ui.button
@@ -252,13 +253,19 @@ class PanelService : Service() {
     private fun addCountdown(): View? {
         val size = dp(520)
         val box = FrameLayout(this).apply {
-            alpha = 0.8f // весь шар — прозорість 0,8 (5.8)
-            background = rounded(0x80000000.toInt(), size / 2)
+            alpha = 0.8f // прозорість шару ≤ 0,8 за специфікацією (5.8); читабельність — темна підкладка підпису
+            background = rounded(0xD0000000.toInt(), size / 2)
         }
         val col = vertical(Gravity.CENTER)
-        refs.digit = label("3", 320, Palette.SPEED, bold = true).apply { gravity = Gravity.CENTER }
-        col.addView(refs.digit)
-        col.addView(label("Полотно рушить повільно — 0,3 км/год", 24, Palette.TEXT_2).apply { gravity = Gravity.CENTER })
+        refs.digit = label("3", 240, Palette.SPEED, bold = true).apply { gravity = Gravity.CENTER }
+        col.addView(refs.digit, lp(WRAP, WRAP))
+        // Підпис — на темній підкладці і в межах кола (вписаний квадрат ~0,7 діаметра), з переносом.
+        col.addView(label("Полотно рушить повільно — 0,3 км/год", 24, Palette.TEXT, bold = true).apply {
+            gravity = Gravity.CENTER
+            maxLines = 2
+            background = rounded(0xE0000000.toInt(), dp(12))
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }, lp((size * 0.68f).toInt(), WRAP))
         box.addView(col, flp(MATCH, MATCH, Gravity.CENTER))
         return add(box, params(size, size, Gravity.CENTER, touchable = false))
     }
@@ -278,7 +285,7 @@ class PanelService : Service() {
 
     private fun primary(tap: HumanTap) {
         val m = shownModel ?: return
-        if (m.primary == PanelPrimary.STOP) rt.stop(tap) else rt.controller.start() // STOP-ALLOWED: «Стоп» тонкої панелі
+        if (m.primary == PanelPrimary.STOP) rt.stop(tap) else Results.start(this, rt) { rt.controller.start() } // STOP-ALLOWED: «Стоп» тонкої панелі
     }
 
     private fun back() {

@@ -199,6 +199,17 @@ class TreadmillService : Service() {
             return runtime.core.grantedPackages().map { (pkg, caps) -> pkg + "|" + caps.joinToString(",") { it.name } }
         }
 
+        override fun requestHistoryAccess(): Int {
+            val caller = caller()
+            // Лише ті, хто оголосив READ_HISTORY: інакше будь-який застосунок смикав би діалог згоди.
+            if (!runtime.core.isTrusted(caller) &&
+                checkCallingPermission(packageName + TreadmillApi.HISTORY_PERMISSION_SUFFIX) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return ResultCode.NOT_ALLOWED
+            }
+            return runtime.core.requestHistoryAccess(caller)
+        }
+
         override fun revokeApp(packageName: String?): Int {
             if (!runtime.core.isTrusted(caller())) return ResultCode.NOT_ALLOWED
             if (packageName.isNullOrEmpty()) return ResultCode.NOT_ALLOWED

@@ -62,4 +62,13 @@ interface ITreadmill {
 
     /** Відкликати всі дозволи пакета (лише наші). Активний клієнт втрачає керування, STOP не шлеться. */
     int revokeApp(String packageName);
+
+    /**
+     * Запит читання історії тренувань (API 2). Потрібен оголошений дозвіл `READ_HISTORY`.
+     * RESULT_OK — можна читати провайдер `<пакет консолі>.history`; RESULT_NEEDS_CONSENT — діалог
+     * на консолі показано, повторіть після згоди; RESULT_NEEDS_CONSENT_LATER — покажемо, коли
+     * полотно зупиниться; RESULT_NOT_ALLOWED — відмовлено (повтор — не раніше ніж за 10 хв).
+     * Наші застосунки — RESULT_OK без діалогу.
+     */
+    int requestHistoryAccess();
 }

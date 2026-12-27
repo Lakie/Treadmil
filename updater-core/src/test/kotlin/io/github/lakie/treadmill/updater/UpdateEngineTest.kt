@@ -73,7 +73,10 @@ class UpdateEngineTest {
     private inner class FakeInstaller(val packages: FakePackages) : Installer {
         val installs = ArrayList<Pair<String, Boolean>>()
         var succeed = true
+        var silent = true
         var interactive = 0
+
+        override fun silentAvailable(): Boolean = silent
         var installAs: (File) -> Pair<String, Int>? = { null }
 
         override fun install(apk: File, allowDowngrade: Boolean): InstallResult {
@@ -115,6 +118,39 @@ class UpdateEngineTest {
         assertEquals(1042, pending.newVersionCode)
         assertEquals("old apk", File(requireNotNull(pending.previousApkPath)).readText())
         assertTrue(http.requested.all { it.startsWith("https://github.com/Lakie/Treadmil/releases/download/dev-main/") })
+    }
+
+    @Test
+    fun `fresh install - the work dir does not exist yet, free space is still measured and the update goes`() {
+        http.publish(manifestJson(1042))
+        installer.installAs = { appPkg to 1042 }
+        val work = File(dir, "fresh/files/ota")
+        assertTrue(!work.exists())
+        val e = UpdateEngine(
+            EngineConfig("Lakie/Treadmil", verifier, appPkg, updPkg, 1041, workDir = work),
+            http, packages, installer, store, gate = { gate }, clock = { now }, log = { logs += it },
+        )
+        assertEquals(CheckOutcome.INSTALLED, e.check(), logs.joinToString("\n"))
+        assertTrue(logs.none { it.contains("мало місця") })
+    }
+
+    @Test
+    fun `the gate (and the agent's port probe) is asked only when there is a candidate to install`() {
+        var gateCalls = 0
+        fun e() = UpdateEngine(
+            EngineConfig("Lakie/Treadmil", verifier, appPkg, updPkg, 1041, workDir = File(dir, "ota")),
+            http, packages, installer, store, { gateCalls++; gate }, { now }, { Long.MAX_VALUE }, log = { logs += it },
+        )
+        http.publish(manifestJson(1041))
+        assertEquals(CheckOutcome.UP_TO_DATE, e().check())
+        assertEquals(0, gateCalls, "актуальна версія — порт не зондуємо")
+        http.publish(manifestJson(1042))
+        installer.silent = false
+        assertEquals(CheckOutcome.AWAITING_USER, e().check())
+        assertEquals(0, gateCalls, "спосіб c з розкладу лише готує файл")
+        gate = TreadmillGate.BUSY
+        assertEquals(CheckOutcome.DEFERRED, e().check(userConfirmed = true, allowInteractive = true))
+        assertTrue(gateCalls >= 1, "перед встановленням гейт обов'язковий")
     }
 
     @Test
@@ -168,6 +204,50 @@ class UpdateEngineTest {
         assertEquals(CheckOutcome.INTERACTIVE, engine().check(userConfirmed = true, allowInteractive = true))
         assertEquals(1, installer.interactive)
         assertNull(store.pending)
+    }
+
+    @Test
+    fun `way c - the schedule only prepares the file, the dialog opens on the human button without closing the link`() {
+        http.publish(manifestJson(1042))
+        installer.silent = false
+        var prepared = 0
+        val e = UpdateEngine(
+            EngineConfig("Lakie/Treadmil", verifier, appPkg, updPkg, 1041, workDir = File(dir, "ota")),
+            http, packages, installer, store, { gate }, { now }, { Long.MAX_VALUE },
+            beforeInstall = { prepared++; true }, log = { logs += it },
+        )
+        assertEquals(CheckOutcome.AWAITING_USER, e.check())
+        assertEquals(0, prepared, "з розкладу лінк не закриваємо")
+        assertEquals(0, installer.interactive)
+        assertNull(store.pending)
+        gate = TreadmillGate.BUSY
+        assertEquals(CheckOutcome.DEFERRED, e.check(userConfirmed = true, allowInteractive = true), "полотно рухається — діалогу немає")
+        assertEquals(0, installer.interactive)
+        gate = TreadmillGate.SAFE_IDLE
+        val downloads = http.requested.count { it.endsWith(".apk") }
+        assertEquals(CheckOutcome.INTERACTIVE, e.check(userConfirmed = true, allowInteractive = true))
+        assertEquals(downloads, http.requested.count { it.endsWith(".apk") }, "перевірений файл не качаємо вдруге")
+        assertEquals(0, prepared, "спосіб c: лінк не закриваємо — консоль бачить полотно, поки висить діалог")
+        assertEquals(1, installer.interactive)
+        assertTrue(installer.installs.isEmpty(), "тихого встановлення не пробуємо")
+        assertEquals(1042, requireNotNull(store.pending).newVersionCode, "чекаємо здоров'я нової версії")
+        e.onInteractiveResult(installed = false, detail = "скасовано")
+        assertNull(store.pending, "діалог скасовано — нічого не чекаємо")
+    }
+
+    @Test
+    fun `way c - a bad version cannot be rolled back automatically, it is only marked bad`() {
+        http.publish(manifestJson(1042))
+        installer.silent = false
+        val e = engine()
+        assertEquals(CheckOutcome.INTERACTIVE, e.check(userConfirmed = true, allowInteractive = true))
+        packages.versions[appPkg] = 1042 // людина підтвердила діалог
+        now += HealthCheck.DEFAULT_TIMEOUT_MILLIS + 60_000
+        assertTrue(e.evaluateHealth() is HealthVerdict.RollBack)
+        assertTrue(installer.installs.isEmpty())
+        assertEquals(setOf(1042), store.badVersions)
+        assertNull(store.pending)
+        assertEquals(false, e.rollBackManually())
     }
 
     private fun engineWith(inspector: ApkInspector?, signers: Set<String>, onWatch: () -> Unit = {}) = UpdateEngine(

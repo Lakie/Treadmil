@@ -1,7 +1,12 @@
 package io.github.lakie.treadmill.console
 
-/** Одна секунда тренування (для графіка й історії). */
-public data class Sample(val second: Int, val speedTenthsKmh: Int, val inclinePercent: Int, val heartRateBpm: Int)
+/**
+ * Одна секунда тренування (для графіка, історії й експорту).
+ *
+ * @property distanceMeters дистанція від початку сесії за лічильником доріжки; null — невідома
+ * (записи до версії БД 2).
+ */
+public data class Sample(val second: Int, val speedTenthsKmh: Int, val inclinePercent: Int, val heartRateBpm: Int, val distanceMeters: Int? = null)
 
 /** Підсумок тренування (екран 5.5 і запис в історії). */
 public data class WorkoutSummary(
@@ -43,6 +48,9 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
     private var startedAt = 0L
     private var maxElapsed = 0
     private var maxDistance = 0
+    /** Власні монотонні лічильники сесії: лічильники доріжки переповнюються (BUG-25) і скидаються після стопу. */
+    private val elapsed = SessionCounter(ELAPSED_MODULUS, MAX_WRAP_STEP_SECONDS)
+    private val distance = SessionCounter(DISTANCE_MODULUS, MAX_WRAP_STEP_METERS)
     private var maxCalories = 0
     private var endedByKey = false
     private var lastSecond = -1
@@ -76,6 +84,8 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
         startedAt = wallClock() - t.elapsedSeconds * 1000L
         maxElapsed = 0
         maxDistance = 0
+        elapsed.start(t.elapsedSeconds)
+        distance.start(t.distanceMeters)
         maxCalories = 0
         endedByKey = false
         lastSecond = -1
@@ -85,15 +95,19 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
     }
 
     private fun track(t: Telemetry) {
-        // Після стопу доріжка обнуляє калорії, а згодом час і дистанцію — тримаємо максимум.
-        maxElapsed = maxOf(maxElapsed, t.elapsedSeconds)
-        maxDistance = maxOf(maxDistance, t.distanceMeters)
+        // Після стопу доріжка обнуляє калорії, а згодом час і дистанцію: лічильники сесії скидання
+        // не рахують, а переповнення (256 хв, 25 600 м) розгортають.
+        val second = elapsed.step(t.elapsedSeconds)
+        val meters = distance.step(t.distanceMeters)
+        maxElapsed = maxOf(maxElapsed, second)
+        maxDistance = maxOf(maxDistance, meters)
         if (t.belt == Belt.MOVING) maxCalories = maxOf(maxCalories, t.caloriesKcal)
-        if (t.belt == Belt.MOVING && t.elapsedSeconds != lastSecond && t.elapsedSeconds >= 0) {
-            val dt = if (lastSecond < 0) 0 else (t.elapsedSeconds - lastSecond).let { if (it in 0..MAX_GAP_SECONDS) it else 0 }
-            lastSecond = t.elapsedSeconds
+        // Гальмування теж у семплах: інакше останні секунди й метри підсумку не потрапляють у рядки експорту.
+        if ((t.belt == Belt.MOVING || t.belt == Belt.BRAKING) && second != lastSecond && second >= 0) {
+            val dt = if (lastSecond < 0) 0 else (second - lastSecond).let { if (it in 0..MAX_GAP_SECONDS) it else 0 }
+            lastSecond = second
             elevationMeters += t.speedTenthsKmh / 36.0 * dt * t.inclinePercent / 100.0
-            samples += Sample(t.elapsedSeconds, t.speedTenthsKmh, t.inclinePercent, t.heartRateBpm)
+            samples += Sample(second, t.speedTenthsKmh, t.inclinePercent, t.heartRateBpm, meters)
         }
     }
 
@@ -121,6 +135,43 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
     private companion object {
         /** Пропуск у кадрах довший за 5 с у набір висоти не рахуємо (зв'язок переривався). */
         const val MAX_GAP_SECONDS = 5
+
+        /** Хвилини — один байт (b11): 256 × 60 с. Дистанція — b13·100 + b14: 256 × 100 м. */
+        const val ELAPSED_MODULUS = 256 * 60
+        const val DISTANCE_MODULUS = 256 * 100
+
+        /** Найбільший крок через переповнення, який вважаємо правдоподібним (розрив кадрів). */
+        const val MAX_WRAP_STEP_SECONDS = 60
+        const val MAX_WRAP_STEP_METERS = 500
+    }
+}
+
+/**
+ * Монотонний лічильник сесії поверх лічильника доріжки з переповненням за модулем [modulus].
+ * Приріст уперед додається як є (доріжка — первинне джерело). Відкат назад — або переповнення
+ * (якщо через модуль крок не більший за [maxWrapStep]), або скидання після стопу чи збій кадру:
+ * тоді значення сесії не змінюється, а відлік продовжується від нового сирого значення.
+ */
+internal class SessionCounter(private val modulus: Int, private val maxWrapStep: Int) {
+    private var last = 0
+    private var value = 0
+
+    /** Початок сесії; якщо консоль приєдналась посеред бігу — від поточного значення доріжки. */
+    fun start(raw: Int) {
+        last = raw.coerceAtLeast(0)
+        value = last
+    }
+
+    fun step(raw: Int): Int {
+        if (raw < 0) return value
+        val forward = raw - last
+        val wrapped = raw + modulus - last
+        when {
+            forward >= 0 -> value += forward
+            wrapped in 0..maxWrapStep -> value += wrapped
+        }
+        last = raw
+        return value
     }
 }
 
