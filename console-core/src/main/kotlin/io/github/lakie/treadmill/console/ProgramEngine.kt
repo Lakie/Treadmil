@@ -112,8 +112,11 @@ public class ProgramEngine(
 
     private var startedAt = 0L
     private var sawMotion = false
-    private var lastElapsed: Int? = null
-    private var lastDistance: Int? = null
+    private val elapsedCounter = Counter(MAX_DELTA_SECONDS) { dtMs -> ((dtMs + 999) / 1000).toInt() + 2 }
+    private val distanceCounter = Counter(MAX_DELTA_METERS) { dtMs -> (dtMs * MAX_MM_PER_MS / 1000).toInt() + 10 }
+
+    /** Між кадрами, що рахуються, був STALE/LOST чи рестарт сервісу: наздоганяємо до межі [Counter.outageMax]. */
+    private var outage = false
     private var pendingApply = false
     private var pendingApplyAt = 0L
     private var resumedAt: Long? = null
@@ -170,8 +173,9 @@ public class ProgramEngine(
         message = null
         startedAt = clock()
         sawMotion = false
-        lastElapsed = null
-        lastDistance = null
+        elapsedCounter.reset()
+        distanceCounter.reset()
+        outage = false
         pendingApply = false
         resumedAt = null
         return RESULT_OK
@@ -180,7 +184,8 @@ public class ProgramEngine(
     /**
      * «Продовжити» від людини після паузи. Виклик — лише після того, як сервіс зняв паузу й
      * утримання (`ConsoleRuntime.resumeProgram`: спершу `ITreadmill.resume` з токена UI).
-     * Повторно шле цілі поточного сегмента.
+     * Повторно шле цілі поточного сегмента й повертає код саме цього повтору. Полотно не їде —
+     * повтор відкладено до першого кадру руху, код `RESULT_NOT_MOVING`.
      */
     public fun resume(): Int {
         if (phase != ProgramPhase.PAUSED) return RESULT_OK
@@ -188,8 +193,10 @@ public class ProgramEngine(
         pause = null
         message = null
         resumedAt = clock()
-        if (telemetry.belt == Belt.MOVING) apply() else pendingApply = true
-        return lastResult
+        if (telemetry.belt == Belt.MOVING) return apply()
+        pendingApply = true
+        pendingApplyAt = Long.MIN_VALUE / 2
+        return RESULT_NOT_MOVING
     }
 
     /** Людина завершила програму кнопкою: керування відпущено, полотно їде далі як було. */
@@ -202,6 +209,7 @@ public class ProgramEngine(
     /** Процес сервісу доріжки зник: що з лінком — невідомо; далі тільки після «Продовжити». */
     public fun onServiceLost() {
         if (phase == ProgramPhase.STARTING || phase == ProgramPhase.RUNNING) toPause(ProgramPause.SERVICE)
+        outage = true
     }
 
     /** Кадр стану доріжки. Команди — лише на межі сегмента (і повтор невдалої). */
@@ -227,12 +235,15 @@ public class ProgramEngine(
             }
         }
         if (phase == ProgramPhase.FINISHED) return
-        if (t.link != LinkStatus.CONNECTED || t.belt != Belt.MOVING || !t.hasStatus) return
+        if (t.link != LinkStatus.CONNECTED || t.belt != Belt.MOVING || !t.hasStatus) {
+            outage = true
+            return
+        }
 
-        val de = delta(t.elapsedSeconds, lastElapsed, MAX_DELTA_SECONDS)
-        val dd = delta(t.distanceMeters, lastDistance, MAX_DELTA_METERS)
-        lastElapsed = t.elapsedSeconds
-        lastDistance = t.distanceMeters
+        val now = clock()
+        val de = elapsedCounter.step(t.elapsedSeconds, now, outage)
+        val dd = distanceCounter.step(t.distanceMeters, now, outage)
+        outage = false
 
         val source = t.automaticSource
         if (source != null && source != ScreenMachine.PROGRAM) {
@@ -291,8 +302,9 @@ public class ProgramEngine(
         if (moved) apply()
     }
 
-    private fun apply() {
-        val p = program ?: return
+    /** Шле цілі поточного сегмента; повертає перший невдалий код (або OK). */
+    private fun apply(): Int {
+        val p = program ?: return RESULT_OK
         val seg = p.segments[index]
         val l = limits()
         val r1 = port.setSpeed(ProgramTargets.speed(seg, l))
@@ -310,6 +322,7 @@ public class ProgramEngine(
                 pendingApplyAt = clock()
             }
         }
+        return lastResult
     }
 
     private fun toPause(reason: ProgramPause) {
@@ -343,11 +356,54 @@ public class ProgramEngine(
         message = text
     }
 
-    private fun delta(value: Int, last: Int?, max: Int): Int {
-        if (last == null) return 0
-        val d = value - last
-        // Лічильник скинувся чи стрибнув (новий лінк) — не рахуємо.
-        return if (d in 0..max) d else 0
+    /**
+     * Приріст лічильника доріжки (час чи дистанція) між кадрами руху.
+     * - Між сусідніми кадрами приріст не більший за фізично можливий за проміжок годинника
+     *   ([strictMax]): одиничний хибний кадр не проскакує сегмент (BUG-24).
+     * - Після STALE/LOST чи рестарту сервісу ([outage]) наздоганяємо до [outageMax] (120 с / 600 м):
+     *   час, коли кадри не оновлювались, а полотно їхало, зараховується в сегмент.
+     * - Значення, що не вклалось, — кандидат на нову базу: якщо наступний кадр продовжує саме його
+     *   (скидання лічильника новим лінком, переповнення), база переходить на нього.
+     */
+    private class Counter(val outageMax: Int, private val strictMax: (Long) -> Int) {
+        private var base: Int? = null
+        private var baseAt = 0L
+        private var candidate: Int? = null
+        private var candidateAt = 0L
+
+        fun reset() {
+            base = null
+            candidate = null
+        }
+
+        fun step(value: Int, now: Long, outage: Boolean): Int {
+            val b = base
+            if (b == null) {
+                base = value
+                baseAt = now
+                return 0
+            }
+            val d = value - b
+            if (d in 0..limit(now - baseAt, outage)) {
+                base = value
+                baseAt = now
+                candidate = null
+                return d
+            }
+            val c = candidate
+            if (c != null && value - c in 0..limit(now - candidateAt, outage)) {
+                base = value
+                baseAt = now
+                candidate = null
+                return value - c
+            }
+            candidate = value
+            candidateAt = now
+            return 0
+        }
+
+        private fun limit(dtMs: Long, outage: Boolean): Int =
+            if (outage) outageMax else minOf(outageMax, strictMax(maxOf(0L, dtMs)))
     }
 
     public companion object {
@@ -362,12 +418,65 @@ public class ProgramEngine(
         private const val MAX_DELTA_SECONDS = 120
         private const val MAX_DELTA_METERS = 600
 
+        /** 22 км/год ≈ 6,1 м/с; з запасом 7 мм/мс. */
+        private const val MAX_MM_PER_MS = 7L
+
         /** `TreadmillApi.RESULT_*`. */
         public const val RESULT_OK: Int = 0
         public const val RESULT_NO_LINK: Int = 1
         public const val RESULT_NOT_IDLE: Int = 2
+        public const val RESULT_NOT_MOVING: Int = 3
         public const val RESULT_BUSY: Int = 5
         public const val RESULT_PAUSED: Int = 6
         public const val RESULT_NOT_ALLOWED: Int = 7
+    }
+}
+
+/**
+ * Слід програми в prefs головного процесу: чи йшла програма, коли процес востаннє її бачив.
+ * Після рестарту процесу програму **не відновлюємо** (полотно могло змінитися, людина могла
+ * піти) — лише кажемо, що її перервано, поки полотно ще їде.
+ */
+public data class ProgramTrace(val programId: String, val segmentIndex: Int, val segmentDone: Int) {
+    public fun encode(): String = "$programId|$segmentIndex|$segmentDone"
+
+    public companion object {
+        public const val INTERRUPTED_MESSAGE: String =
+            "Програму перервано — полотно їде з останньою швидкістю, натисніть Стоп або керуйте вручну"
+
+        /** Слід для збереження: програма йде (старт, рух, пауза) — інакше null. */
+        public fun of(status: ProgramStatus): ProgramTrace? {
+            val p = status.program ?: return null
+            return if (status.active) ProgramTrace(p.id, status.segmentIndex, status.segmentDone) else null
+        }
+
+        public fun decode(raw: String?): ProgramTrace? {
+            val parts = raw?.split('|') ?: return null
+            if (parts.size != 3 || parts[0].isBlank()) return null
+            val seg = parts[1].toIntOrNull() ?: return null
+            val done = parts[2].toIntOrNull() ?: return null
+            return ProgramTrace(parts[0], seg, done)
+        }
+    }
+}
+
+/**
+ * Банер «Програму перервано…» після рестарту головного процесу: видно, поки полотно їде;
+ * зупинка полотна чи нова програма прибирають його назавжди.
+ */
+public class InterruptedProgramNotice(trace: ProgramTrace?) {
+    private var pending = trace != null
+
+    public var visible: Boolean = false
+        private set
+
+    public fun onTelemetry(t: Telemetry, status: ProgramStatus) {
+        if (!pending) return
+        if (status.active || (t.link == LinkStatus.CONNECTED && t.hasStatus && t.belt != Belt.MOVING && t.belt != Belt.UNKNOWN)) {
+            pending = false
+            visible = false
+            return
+        }
+        visible = t.belt == Belt.MOVING && t.link == LinkStatus.CONNECTED
     }
 }

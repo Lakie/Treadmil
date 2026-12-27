@@ -198,7 +198,9 @@ class ProgramEngineTest {
         run(10, 10) { moving(it, meters = 103) } // 3 м надлишку
         assertEquals(listOf("speed:70", "incline:2"), port.calls)
         assertEquals(3, engine.status.segmentDone)
-        run(11, 11) { moving(it, meters = 150) }
+        run(11, 13) { moving(it, meters = 103 + (it - 10) * 12) }
+        assertEquals(2, port.calls.size)
+        run(14, 14) { moving(it, meters = 150) }
         assertEquals(listOf("speed:70", "incline:2", "speed:40", "incline:0"), port.calls)
         assertEquals(0, engine.status.segmentDone, "інший вид довжини — надлишок не переноситься")
     }
@@ -213,6 +215,46 @@ class ProgramEngineTest {
         run(8, 8) { moving(5000) }
         assertEquals(6, engine.status.segmentDone)
         assertEquals(emptyList(), port.calls)
+    }
+
+    @Test
+    fun `a single glitched frame between good ones is not progress, a real reset is followed`() {
+        started()
+        run(1, 5)
+        run(6, 6) { moving(it + 100, meters = it + 500) } // хибний кадр (BUG-24)
+        run(7, 9)
+        assertEquals(9, engine.status.segmentDone)
+        assertEquals(emptyList(), port.calls)
+        run(10, 10) { moving(0, meters = 0) } // новий лінк: лічильники з нуля
+        run(11, 11) { moving(1, meters = 1) }
+        assertEquals(1, engine.status.segmentIndex, "база перейшла на скинутий лічильник: 9 + 1 = межа 10 с")
+        assertEquals(listOf("speed:80", "incline:3"), port.calls)
+    }
+
+    @Test
+    fun `time and distance under STALE are credited after recovery, up to 120 s`() {
+        started()
+        run(1, 5)
+        run(6, 10) { moving(5).copy(link = LinkStatus.STALE) } // кадри не оновлюються
+        run(11, 11) { moving(9) } // +4 с за час без кадрів
+        assertEquals(9, engine.status.segmentDone)
+        run(12, 12) { moving(9).copy(link = LinkStatus.STALE) }
+        run(13, 13) { moving(9 + 200) }
+        assertEquals(9, engine.status.segmentDone, "більше 120 с — не рух, а скидання")
+        assertEquals(emptyList(), port.calls)
+    }
+
+    @Test
+    fun `resume returns the result of its own repeat`() {
+        started()
+        run(1, 9)
+        port.result = 12
+        run(10, 10) // невдала межа: lastResult = 12
+        port.result = ProgramEngine.RESULT_OK
+        run(11, 11) { moving(it, paused = true) }
+        assertEquals(ProgramPhase.PAUSED, engine.status.phase)
+        port.result = 4
+        assertEquals(4, engine.resume(), "код повтору, а не попередньої команди")
     }
 
     @Test
@@ -407,6 +449,43 @@ class ProgramEngineTest {
             assertTrue(!Regex("""(?i)stop""").containsMatchIn(code.replace(Regex(""""[^"]*""""), "")), "$name згадує stop у коді")
             assertTrue(!code.contains("TreadmillPort") && !code.contains("ConsoleController("), "$name не користується портом людини")
         }
+    }
+
+    @Test
+    fun `a program trace survives encoding and only an active program leaves one`() {
+        assertNull(ProgramTrace.of(engine.status))
+        started()
+        run(1, 12)
+        val trace = ProgramTrace.of(engine.status)!!
+        assertEquals(ProgramTrace("t", 1, 2), trace)
+        assertEquals(trace, ProgramTrace.decode(trace.encode()))
+        assertNull(ProgramTrace.decode("t|x|1"))
+        assertNull(ProgramTrace.decode(null))
+        run(13, 25)
+        assertEquals(ProgramPhase.FINISHED, engine.status.phase)
+        assertNull(ProgramTrace.of(engine.status), "завершена програма сліду не лишає")
+    }
+
+    @Test
+    fun `after a process restart the interrupted notice shows while the belt moves and never restarts the program`() {
+        val notice = InterruptedProgramNotice(ProgramTrace("t", 1, 2))
+        notice.onTelemetry(Telemetry.UNKNOWN, engine.status)
+        assertTrue(!notice.visible)
+        notice.onTelemetry(moving(40, source = null), engine.status)
+        assertTrue(notice.visible)
+        notice.onTelemetry(moving(41, source = null).copy(link = LinkStatus.STALE), engine.status)
+        assertTrue(!notice.visible)
+        notice.onTelemetry(moving(42, source = null), engine.status)
+        assertTrue(notice.visible)
+        notice.onTelemetry(Telemetry(LinkStatus.CONNECTED, Belt.BRAKING), engine.status)
+        assertTrue(!notice.visible)
+        notice.onTelemetry(moving(1, source = null), engine.status)
+        assertTrue(!notice.visible, "після зупинки банер не повертається")
+        assertEquals(emptyList(), port.calls)
+
+        val none = InterruptedProgramNotice(null)
+        none.onTelemetry(moving(5, source = null), engine.status)
+        assertTrue(!none.visible)
     }
 
     // ------------------------------------------------------------------ Мутації

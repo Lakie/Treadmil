@@ -30,10 +30,12 @@ import io.github.lakie.treadmill.console.HistoryStore
 import io.github.lakie.treadmill.console.LinkStatus
 import io.github.lakie.treadmill.console.Profile
 import io.github.lakie.treadmill.console.PanelLogic
+import io.github.lakie.treadmill.console.InterruptedProgramNotice
 import io.github.lakie.treadmill.console.Program
 import io.github.lakie.treadmill.console.ProgramEngine
 import io.github.lakie.treadmill.console.ProgramPhase
 import io.github.lakie.treadmill.console.ProgramPort
+import io.github.lakie.treadmill.console.ProgramTrace
 import io.github.lakie.treadmill.console.ProfileManager
 import io.github.lakie.treadmill.console.RenderGate
 import io.github.lakie.treadmill.console.ScreenMachine
@@ -123,6 +125,18 @@ class ConsoleRuntime private constructor(private val context: Context) {
         { profiles.limits() },
     )
 
+    /**
+     * Програма йшла, коли процес востаннє її бачив (prefs), — після рестарту процесу банер
+     * «Програму перервано…». Саму програму не відновлюємо.
+     */
+    val interrupted = InterruptedProgramNotice(ProgramTrace.decode(prefs.getString(KEY_PROGRAM_TRACE, null)))
+    private var savedTrace: String? = null
+    private var savedTraceAt = 0L
+
+    init {
+        prefs.edit().remove(KEY_PROGRAM_TRACE).apply()
+    }
+
     val features: Features
         get() = Features(
             pauseEnabled = prefs.getBoolean(KEY_PAUSE, false),
@@ -165,6 +179,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
             token = 0
             programToken = 0
             programs.onServiceLost()
+            persistProgram()
             applyState(null)
         }
     }
@@ -230,22 +245,29 @@ class ConsoleRuntime private constructor(private val context: Context) {
      * Почати програму — лише з дотику кнопки ([HumanTap]). Далі відлік показує доріжка.
      */
     @Suppress("UNUSED_PARAMETER")
-    fun startProgram(tap: HumanTap, program: Program): Int = programs.begin(program).also { changed() }
+    fun startProgram(tap: HumanTap, program: Program): Int = programs.begin(program).also {
+        persistProgram()
+        changed()
+    }
 
     /**
      * «Продовжити» від людини: сервіс знімає паузу й утримання (токен UI), тоді рушій програм
      * повторює цілі поточного сегмента. Якщо сервіс відмовив — програма лишається на паузі.
+     * Повертає код сервісу або код повтору цілей рушієм.
      */
-    fun resumeProgram(): Int {
+    @Suppress("UNUSED_PARAMETER")
+    fun resumeProgram(tap: HumanTap): Int {
         val code = resumeAutomatic()
-        if (code == TreadmillApi.RESULT_OK && programs.status.phase == ProgramPhase.PAUSED) programs.resume()
+        val result = if (code == TreadmillApi.RESULT_OK && programs.status.phase == ProgramPhase.PAUSED) programs.resume() else code
+        persistProgram()
         changed()
-        return code
+        return result
     }
 
     /** «Завершити програму»: керування відпущено, полотно їде далі як було (нічого не шлемо). */
     fun cancelProgram() {
         programs.cancel()
+        persistProgram()
         changed()
     }
 
@@ -319,6 +341,26 @@ class ConsoleRuntime private constructor(private val context: Context) {
         }
     }
 
+    /**
+     * Слід програми в prefs: при зміні сегмента чи фази одразу, у межах сегмента — не частіше
+     * ніж раз на [TRACE_EVERY_MS] (не писати на флеш щосекунди).
+     */
+    private fun persistProgram() {
+        val trace = ProgramTrace.of(programs.status)
+        val encoded = trace?.encode()
+        if (encoded == savedTrace) return
+        val old = ProgramTrace.decode(savedTrace)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (trace != null && old != null && old.programId == trace.programId && old.segmentIndex == trace.segmentIndex &&
+            now - savedTraceAt < TRACE_EVERY_MS
+        ) {
+            return
+        }
+        savedTrace = encoded
+        savedTraceAt = now
+        prefs.edit().apply { if (encoded == null) remove(KEY_PROGRAM_TRACE) else putString(KEY_PROGRAM_TRACE, encoded) }.apply()
+    }
+
     private fun applyProfileLimits() {
         val s = service ?: return
         val l = profiles.limits()
@@ -348,6 +390,9 @@ class ConsoleRuntime private constructor(private val context: Context) {
         val programBefore = programs.status
         programs.onTelemetry(t)
         val programChanged = programs.status != programBefore
+        if (programChanged) persistProgram()
+        val noticeBefore = interrupted.visible
+        interrupted.onTelemetry(t, programs.status)
         val profile = profiles.current()
         val finished = recorder.onTelemetry(t, profile.maxHeartRate)
         machine.onTelemetry(t, finished)
@@ -373,7 +418,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
             finishListeners.forEach { it(finished) }
         }
         // Однакові кадри спокою не перемальовують екран (R804: ~3 % CPU у спокої).
-        if (renderGate.shouldRender(t, machine.screen(), force = finished != null || s == null || programChanged)) changed()
+        if (renderGate.shouldRender(t, machine.screen(), force = finished != null || s == null || programChanged || interrupted.visible != noticeBefore)) changed()
         // «Стоп» → «Старт» на тонкій панелі настає за часом, а не за кадром (кадри спокою однакові
         // й не перемальовуються): примусово перемалювати на межі START_AFTER_IDLE_MS.
         val running = t.belt == Belt.MOVING || t.belt == Belt.COUNTDOWN || t.belt == Belt.BRAKING
@@ -409,6 +454,8 @@ class ConsoleRuntime private constructor(private val context: Context) {
         private const val SETTLE_MARGIN_MS = 100L
         const val PREFS = "console"
         const val KEY_PAUSE = "feature.pause"
+        const val KEY_PROGRAM_TRACE = "program.trace"
+        private const val TRACE_EVERY_MS = 10_000L
         const val KEY_COMPANION = "companion.enabled"
         const val KEY_COMPANION_HOST = "companion.host"
         const val KEY_COMPANION_TOKEN = "companion.token"

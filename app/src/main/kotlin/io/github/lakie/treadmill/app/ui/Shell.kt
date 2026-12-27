@@ -16,6 +16,7 @@ import io.github.lakie.treadmill.console.HeartZones
 import io.github.lakie.treadmill.console.LinkStatus
 import io.github.lakie.treadmill.console.Page
 import io.github.lakie.treadmill.console.ProgramPhase
+import io.github.lakie.treadmill.console.ProgramTrace
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -93,7 +94,9 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         pausedBanner.setPadding(a.dp(24), a.dp(8), a.dp(8), a.dp(8))
         pausedBanner.addView(pausedText)
         pausedBanner.space(a.dp(24))
-        pausedBanner.addView(a.button("Продовжити", 24, Palette.ON_WARN, Palette.WARN) { Results.toast(a, rt.resumeProgram()) })
+        pausedBanner.addView(a.button("Продовжити", 24, Palette.ON_WARN, Palette.WARN) {}.apply {
+            onHumanTap(filterObscured = true) { tap -> Results.toast(a, rt.resumeProgram(tap)) }
+        })
         root.addView(staleBanner, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = a.dp(84) })
         root.addView(pausedBanner, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = a.dp(84) })
         root.addView(programBanner, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = a.dp(84) })
@@ -288,8 +291,10 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         pausedBanner.visibility = if (paused) View.VISIBLE else View.GONE
         if (paused) pausedText.text = if (programPaused) program.message.orEmpty() else "${appLabel(source)} на паузі після ручної зміни"
         val finished = program.phase == ProgramPhase.FINISHED && t.belt == Belt.MOVING && !paused && !screen.staleBanner
-        programBanner.visibility = if (finished) View.VISIBLE else View.GONE
+        val interrupted = rt.interrupted.visible && !paused && !finished && !screen.staleBanner
+        programBanner.visibility = if (finished || interrupted) View.VISIBLE else View.GONE
         if (finished) programBanner.text = program.message
+        if (interrupted) programBanner.text = ProgramTrace.INTERRUPTED_MESSAGE
 
         layers.render(screen, t)
         // Сторінка — після шарів: стрім компаньйона бачить, чи є шар поверх.

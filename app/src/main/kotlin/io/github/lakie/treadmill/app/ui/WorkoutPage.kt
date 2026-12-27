@@ -1,5 +1,6 @@
 package io.github.lakie.treadmill.app.ui
 
+import io.github.lakie.treadmill.app.ui.HumanTap.Companion.onHumanTap
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -28,7 +29,9 @@ class WorkoutPage(shell: Shell) : PageView(shell) {
     private val programChart = ProgramChartView(a)
     private val segmentNow = a.label("", 28, Palette.TEXT, bold = true)
     private val segmentNext = a.label("", 24, Palette.TEXT_2)
-    private val programResume = a.button("Продовжити", 24, Palette.WARN, Palette.ON_WARN) { Results.toast(a, rt.resumeProgram()) }
+    private val programResume = a.button("Продовжити", 24, Palette.WARN, Palette.ON_WARN) {}.apply {
+        onHumanTap(filterObscured = true) { tap -> Results.toast(a, rt.resumeProgram(tap)) }
+    }
     private val programCancel = a.button("Завершити програму", 24, Palette.SURFACE_3) { rt.cancelProgram() }
     private val programNone = a.vertical(Gravity.CENTER)
     private var autoTabShown = false
