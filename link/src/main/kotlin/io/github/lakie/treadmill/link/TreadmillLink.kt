@@ -35,11 +35,16 @@ public class TreadmillLink(
     private val config: LinkConfig = LinkConfig(),
     limits: TreadmillLimits = TreadmillLimits.DEFAULT,
     policy: ExternalPolicy = ExternalPolicy.DENY_ALL,
+    /**
+     * Стан арбітра від попереднього лінку (перевідкриття порту, рестарт сервісу). Утримання
+     * автоматичних джерел знімається першим кадром спокою або явним [resumeAutomatic].
+     */
+    arbiterState: ArbiterState = ArbiterState.FRESH,
 ) {
     private val lock = Any()
     private val parser = KeypadStatusParser()
     private val motionTracker = MotionTracker()
-    private val arbiter = Arbiter(policy)
+    private val arbiter = Arbiter(policy, arbiterState)
 
     private var limits: TreadmillLimits = limits
     private var lastStatus: KeypadStatus? = null
@@ -200,6 +205,14 @@ public class TreadmillLink(
 
     /** Повернути керування автоматичному джерелу після ручного втручання (явна дія). */
     public fun resume(source: ControlSource): Boolean = command { arbiter.resume(source) }
+
+    /** Людина повертає керування всім автоматичним джерелам (пауза і утримання після перевідкриття). */
+    public fun resumeAutomatic() {
+        command { arbiter.resumeAll() }
+    }
+
+    /** Стан арбітра — щоб передати новому лінку. */
+    public fun arbiterState(): ArbiterState = synchronized(lock) { ArbiterState(arbiter.automatic, arbiter.paused, arbiter.hold) }
 
     /** Джерело зникло (застосунок закрився, програма завершилась). Його команди руху викидаються; полотно лишається як було. */
     public fun release(source: ControlSource) {
@@ -503,6 +516,7 @@ public class TreadmillLink(
         }
 
         if (motion == Motion.IDLE) {
+            arbiter.onIdleSeen()
             if (idleSinceNanos == null) idleSinceNanos = at
         } else {
             idleSinceNanos = null
@@ -625,7 +639,8 @@ public class TreadmillLink(
             motion = motion,
             status = status,
             automaticSource = arbiter.automatic,
-            automaticPaused = arbiter.paused,
+            automaticPaused = arbiter.paused || arbiter.hold,
+            automaticHold = arbiter.hold,
             startSequence = sequence,
             keyRemovedSinceIdle = keyRemovedSinceIdle,
             closed = closed,

@@ -41,4 +41,6 @@
     <string name="consent_deny">Заборонити</string>
     <string name="permission_read_label">читання стану доріжки</string>
     <string name="permission_read_description">Швидкість, час, дистанція, пульс і нахил доріжки</string>
+    <string name="consent_deferred_title">Запит на керування доріжкою</string>
+    <string name="consent_deferred_text">%1$s просить керувати доріжкою. Запит покажемо після зупинки.</string>
 </resources>

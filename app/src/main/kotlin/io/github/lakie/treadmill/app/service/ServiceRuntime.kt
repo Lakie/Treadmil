@@ -47,6 +47,7 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         ownCerts = ownCerts,
         grants = PrefsGrantStore(prefs),
         onConsentRequested = { main.post { showConsent() } },
+        onConsentDeferred = { main.post { notifyDeferredConsent(it.packageName) } },
     )
 
     val host = LinkHost(
@@ -60,6 +61,13 @@ internal class ServiceRuntime private constructor(private val context: Context) 
     private val tick = object : Runnable {
         override fun run() {
             scheduleBroadcast()
+            // Запити згоди, що прийшли під час бігу, — показати, щойно полотно зупинилось.
+            if (core.releaseDeferredConsents(System.nanoTime()).isNotEmpty()) {
+                main.post {
+                    cancelDeferredNotification()
+                    showConsent()
+                }
+            }
             broadcastHandler.postDelayed(this, TICK_MS)
         }
     }
@@ -108,6 +116,26 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         }, wait)
     }
 
+    /**
+     * Неблокувальне сповіщення: сторонній застосунок просить керування, поки полотно рухається.
+     * Діалог з'явиться після зупинки — людину на доріжці нічого не перекриває.
+     */
+    @Suppress("DEPRECATION") // Notification.Builder(Context) — API 23 без каналів.
+    private fun notifyDeferredConsent(pkg: String) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val n = android.app.Notification.Builder(context)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(context.getString(io.github.lakie.treadmill.R.string.consent_deferred_title))
+            .setContentText(context.getString(io.github.lakie.treadmill.R.string.consent_deferred_text, pkg))
+            .setPriority(android.app.Notification.PRIORITY_LOW)
+            .build()
+        nm.notify(DEFERRED_NOTIFICATION_ID, n)
+    }
+
+    private fun cancelDeferredNotification() {
+        (context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(DEFERRED_NOTIFICATION_ID)
+    }
+
     private fun showConsent() {
         if (core.pendingConsents().isEmpty()) return
         context.startActivity(Intent(context, ConsentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -119,6 +147,7 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         private const val KEY_MODE = "transport_mode"
         private const val MIN_BROADCAST_MS = 100L
         private const val TICK_MS = 1_000L
+        private const val DEFERRED_NOTIFICATION_ID = 2
 
         @Volatile
         var instance: ServiceRuntime? = null

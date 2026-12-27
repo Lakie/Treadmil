@@ -74,12 +74,19 @@ public class LinkHost(
     public fun emulator(): EmulatorTransport? = synchronized(lock) { rawTransport as? EmulatorTransport }
 
     /**
-     * Перемкнути «доріжка / емулятор». Лише коли полотно не рухається за кадрами (IDLE) або
-     * кадрів немає (UNKNOWN): інакше людина лишилася б з полотном, яке ми не бачимо. STOP не шлеться.
+     * Перемкнути «доріжка / емулятор». STOP не шлеться. Дозволено:
+     * - коли полотно стоїть за кадрами (IDLE);
+     * - з емулятора на доріжку — завжди (порт лише відкривається, команд немає);
+     * - зі справжнього порту без кадрів (UNKNOWN) — лише за правилом тихого порту ([StateView.silentPort])
+     *   або коли порт так і не відкрився (лінії ми не тримали). Інакше людина лишилася б з полотном,
+     *   якого сервіс не бачить.
      */
     public fun switchMode(newMode: TransportMode): Int {
-        val motion = state().motion
-        if (motion != Motion.IDLE && motion != Motion.UNKNOWN) return ResultCode.NOT_IDLE
+        val s = state()
+        val allowed = s.motion == Motion.IDLE ||
+            s.port.mode == TransportMode.EMULATOR ||
+            (s.motion == Motion.UNKNOWN && (s.silentPort || (!s.port.open && s.port.error != null)))
+        if (!allowed) return ResultCode.NOT_IDLE
         synchronized(lock) {
             if (closed) return ResultCode.CLOSED
             if (newMode == mode) return ResultCode.OK
@@ -135,7 +142,7 @@ public class LinkHost(
             return
         }
         val counting = CountingTransport(raw, clock)
-        val l = TreadmillLink(config, policy = core)
+        val l = core.newLink(config)
         l.addListener { onChanged() }
         val gen: Int
         synchronized(lock) {

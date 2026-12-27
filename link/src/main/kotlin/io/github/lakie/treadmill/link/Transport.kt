@@ -15,6 +15,12 @@ public interface Transport : Closeable {
     @Throws(IOException::class)
     public fun read(buffer: ByteArray, timeoutMs: Int): Int
 
+    /**
+     * Момент останнього успішного [read] за монотонним годинником (CLOCK_MONOTONIC, та сама шкала,
+     * що `System.nanoTime()`), якщо транспорт його знає; `null` — береться час виклику.
+     */
+    public val readTimestampNanos: Long? get() = null
+
     @Throws(IOException::class)
     public fun write(frame: ByteArray)
 

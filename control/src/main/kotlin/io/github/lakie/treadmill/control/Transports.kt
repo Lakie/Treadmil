@@ -39,6 +39,8 @@ public class CountingTransport(
         return n
     }
 
+    override val readTimestampNanos: Long? get() = inner.readTimestampNanos
+
     override fun write(frame: ByteArray): Unit = inner.write(frame)
 
     override fun close(): Unit = inner.close()

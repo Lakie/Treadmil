@@ -8,10 +8,18 @@ package io.github.lakie.treadmill.link
  * - STOP дозволено лише людині (LOCAL_UI) і сторонньому застосунку з дозволом «керування».
  *   Програма тренування STOP не шле (Р1).
  */
-internal class Arbiter(private val policy: ExternalPolicy) {
-    var automatic: ControlSource? = null
+internal class Arbiter(private val policy: ExternalPolicy, initial: ArbiterState = ArbiterState.FRESH) {
+    var automatic: ControlSource? = initial.automatic
         private set
-    var paused: Boolean = false
+    var paused: Boolean = initial.automatic != null && initial.paused
+        private set
+
+    /**
+     * Утримання **всіх** автоматичних джерел (зокрема тих, що ще не керували): новий лінк після
+     * перевідкриття порту чи рестарту сервісу не знає, що з полотном. Знімається явним
+     * [resumeAll] від людини або першим кадром спокою ([onIdleSeen]).
+     */
+    var hold: Boolean = initial.hold
         private set
 
     enum class Action { CONTROL, START, STOP }
@@ -29,6 +37,7 @@ internal class Arbiter(private val policy: ExternalPolicy) {
                 if (!allowed) return CommandResult.REJECTED_NOT_ALLOWED
             }
         }
+        if (hold && action != Action.STOP) return CommandResult.REJECTED_PAUSED
         val current = automatic
         return when {
             current == null -> CommandResult.ACCEPTED
@@ -55,7 +64,19 @@ internal class Arbiter(private val policy: ExternalPolicy) {
     fun resume(source: ControlSource): Boolean {
         if (source != automatic) return false
         paused = false
+        hold = false
         return true
+    }
+
+    /** Людина (UI) повертає керування автоматичним джерелам: знімає і паузу, і утримання. */
+    fun resumeAll() {
+        paused = false
+        hold = false
+    }
+
+    /** Полотно стоїть: утримання після перевідкриття знімається (пауза після ручного втручання — ні). */
+    fun onIdleSeen() {
+        hold = false
     }
 
     /** Джерело зникло: команди від нього більше не приймаються. Полотно лишається як було. */
@@ -64,5 +85,23 @@ internal class Arbiter(private val policy: ExternalPolicy) {
             automatic = null
             paused = false
         }
+    }
+}
+
+/**
+ * Стан арбітра, що переживає перевідкриття лінку: хто автоматичний, чи він на паузі після ручного
+ * втручання, чи утримуються всі автоматичні джерела (новий лінк, полотно ще не бачили в спокої).
+ */
+public data class ArbiterState(
+    val automatic: ControlSource?,
+    val paused: Boolean,
+    val hold: Boolean,
+) {
+    public companion object {
+        /** Перший лінк у тестах і бібліотеці: без утримання. Сервіс завжди починає з [RESTART]. */
+        public val FRESH: ArbiterState = ArbiterState(null, paused = false, hold = false)
+
+        /** Новий процес сервісу: що з полотном — невідомо, всі автоматичні джерела утримуються. */
+        public val RESTART: ArbiterState = ArbiterState(null, paused = false, hold = true)
     }
 }

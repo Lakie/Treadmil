@@ -94,6 +94,7 @@ public data class LinkSnapshot(
     val status: KeypadStatus?,
     /** Активне автоматичне джерело (програма або сторонній застосунок), якщо є. */
     val automaticSource: ControlSource?,
+    /** Автоматичне джерело на паузі після ручного втручання **або** діє утримання [automaticHold]. */
     val automaticPaused: Boolean,
     val startSequence: StartSequenceState,
     /** Ключ вийнято в поточному спокої: старт від сторонніх заборонено до наступного запуску полотна. */
@@ -101,6 +102,8 @@ public data class LinkSnapshot(
     val closed: Boolean,
     /** Чи можна зараз ставити оновлення (Р7.4). */
     val safeForUpdate: Boolean,
+    /** Новий лінк ще не бачив полотно в спокої: усі автоматичні джерела утримуються до спокою або `resume` людини. */
+    val automaticHold: Boolean = false,
 )
 
 /**

@@ -19,6 +19,7 @@ import io.github.lakie.treadmill.control.ConsentRequest
  */
 class ConsentActivity : Activity() {
     private lateinit var message: TextView
+    private val buttons = ArrayList<Button>()
     private var current: ConsentRequest? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,13 +50,18 @@ class ConsentActivity : Activity() {
     @Deprecated("Activity.onBackPressed застарів з API 33, але minSdk = 23")
     override fun onBackPressed() = decide(false)
 
+    override fun onDestroy() {
+        message.removeCallbacks(arm)
+        super.onDestroy()
+    }
+
     private fun button(text: Int, onClick: () -> Unit) = Button(this).apply {
         setText(text)
         textSize = 20f
         filterTouchesWhenObscured = true
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
         setOnClickListener { onClick() }
-    }
+    }.also { buttons += it }
 
     private fun showNext() {
         val request = ServiceRuntime.instance?.core?.pendingConsents()?.firstOrNull()
@@ -63,6 +69,7 @@ class ConsentActivity : Activity() {
             finish()
             return
         }
+        if (current?.id != request.id) armButtons()
         current = request
         val label = try {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(request.packageName, 0)).toString()
@@ -73,9 +80,25 @@ class ConsentActivity : Activity() {
         message.text = getString(what, label, request.packageName)
     }
 
+    /**
+     * Кнопки оживають лише через [ARM_DELAY_MS] після показу запиту: дотик, що вже летів у
+     * момент появи вікна (людина тиснула щось інше), не стане випадковою згодою.
+     */
+    private fun armButtons() {
+        buttons.forEach { it.isEnabled = false }
+        message.removeCallbacks(arm)
+        message.postDelayed(arm, ARM_DELAY_MS)
+    }
+
+    private val arm = Runnable { buttons.forEach { it.isEnabled = true } }
+
     private fun decide(allow: Boolean) {
         current?.let { ServiceRuntime.instance?.core?.resolveConsent(it.id, allow) }
         current = null
         showNext()
+    }
+
+    private companion object {
+        const val ARM_DELAY_MS = 1_000L
     }
 }

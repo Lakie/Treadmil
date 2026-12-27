@@ -128,4 +128,79 @@ class LinkHostTest {
         assertTrue(waitFor(15_000) { host.state().motion == Motion.IDLE })
         host.close()
     }
+
+    private val program = Caller(10_001, "io.github.lakie.treadmill", ours)
+    private val kino = Caller(10_050, "com.kinomap.app", setOf("bb22"))
+
+    private fun grantedKino(): MemoryGrantStore = MemoryGrantStore().apply {
+        grant(kino.packageName, kino.certSha256, Capability.CONTROL)
+        grant(kino.packageName, kino.certSha256, Capability.START)
+    }
+
+    @Test
+    fun `manual override survives a transport error - after reopen the program stays paused until the human resumes`() {
+        val ports = CopyOnWriteArrayList<FakePort>()
+        val core = ControlCore(ours, MemoryGrantStore())
+        val host = LinkHost(core, { FakePort(30, CopyOnWriteArrayList()).also { ports += it } }, TransportMode.TREADMILL, reopenDelayMs = 100)
+        host.start()
+        assertTrue(waitFor(3_000) { host.state().motion == Motion.MOVING })
+        val uiToken = core.requestControl(ui, ClientRole.UI, "ui").token
+        val prog = core.requestControl(program, ClientRole.PROGRAM, "prog").token
+        assertEquals(ResultCode.PAUSED, core.setSpeed(program, prog, 40), "новий лінк при русі — утримання автоматичних джерел")
+        assertEquals(ResultCode.OK, core.resume(ui, uiToken))
+        assertEquals(ResultCode.OK, core.setSpeed(program, prog, 40))
+        assertEquals(ResultCode.OK, core.setSpeed(ui, uiToken, 50), "ручне втручання")
+        assertEquals(ResultCode.PAUSED, core.setSpeed(program, prog, 60))
+        ports.last().fail = true
+        assertTrue(waitFor(3_000) { ports.size >= 2 && host.state().connection == Connection.CONNECTED && host.state().motion == Motion.MOVING })
+        assertEquals(ResultCode.PAUSED, core.setSpeed(program, prog, 60), "після перевідкриття порту — досі пауза")
+        assertEquals(ResultCode.PAUSED, core.setIncline(program, prog, 2))
+        assertEquals(ResultCode.OK, core.resume(ui, uiToken))
+        assertEquals(ResultCode.OK, core.setSpeed(program, prog, 60))
+        host.close()
+    }
+
+    @Test
+    fun `service restart while the belt moves - every automatic source is held until resume`() {
+        val grants = grantedKino()
+        // «Новий процес :link»: нове ядро, новий хост, полотно вже рухається.
+        val core = ControlCore(ours, grants)
+        val host = LinkHost(core, { FakePort(30, CopyOnWriteArrayList()) }, TransportMode.TREADMILL)
+        host.start()
+        assertTrue(waitFor(3_000) { host.state().motion == Motion.MOVING })
+        val prog = core.requestControl(program, ClientRole.PROGRAM, "prog").token
+        val ext = core.requestControl(kino, ClientRole.EXTERNAL, "kino")
+        assertEquals(ResultCode.OK, ext.code)
+        assertEquals(ResultCode.PAUSED, core.setSpeed(program, prog, 40))
+        assertEquals(ResultCode.PAUSED, core.setSpeed(kino, ext.token, 40))
+        assertEquals(true, host.state().automaticPaused, "UI бачить паузу і може показати «Продовжити»")
+        assertEquals(ResultCode.OK, core.stop(kino, ext.token), "STOP від стороннього з дозволом — завжди")
+        val uiToken = core.requestControl(ui, ClientRole.UI, "ui").token
+        assertEquals(ResultCode.OK, core.resume(ui, uiToken))
+        assertEquals(ResultCode.OK, core.setSpeed(kino, ext.token, 40))
+        host.close()
+    }
+
+    @Test
+    fun `a new link that sees the belt at rest lifts the hold by itself`() {
+        val core = ControlCore(ours, grantedKino())
+        val host = LinkHost(core, { FakePort(0, CopyOnWriteArrayList()) }, TransportMode.TREADMILL)
+        host.start()
+        assertTrue(waitFor(3_000) { host.state().motion == Motion.IDLE })
+        val ext = core.requestControl(kino, ClientRole.EXTERNAL, "kino").token
+        assertEquals(ResultCode.OK, core.start(kino, ext, 40, 0))
+        host.close()
+    }
+
+    @Test
+    fun `switching mode with no frames is allowed only on a silent port`() {
+        val core = ControlCore(ours, MemoryGrantStore())
+        val host = LinkHost(core, { m -> if (m == TransportMode.EMULATOR) EmulatorTransport() else FakePort(null, CopyOnWriteArrayList()) }, TransportMode.TREADMILL)
+        host.start()
+        assertTrue(waitFor(1_000) { host.state().port.open })
+        assertEquals(ResultCode.NOT_IDLE, host.switchMode(TransportMode.EMULATOR), "кадрів немає, але порт ще не тихий")
+        assertTrue(waitFor(StateView.SILENT_PORT_MS + 2_000) { host.state().silentPort })
+        assertEquals(ResultCode.OK, host.switchMode(TransportMode.EMULATOR))
+        host.close()
+    }
 }

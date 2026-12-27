@@ -45,6 +45,8 @@ public class SerialPort private constructor(
         }
     }
 
+    override val readTimestampNanos: Long? get() = lastReadNanos.takeIf { it != 0L }
+
     override fun write(frame: ByteArray) {
         if (readOnly) throw IOException("порт відкрито лише на читання")
         writeLock.withLock {

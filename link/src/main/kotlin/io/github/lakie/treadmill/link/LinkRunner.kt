@@ -49,7 +49,7 @@ public class LinkRunner(
                 val waitMs = ((nextTx - clock.nanoTime()) / NANOS_PER_MS).coerceIn(1, config.txPeriodMs).toInt()
                 val n = transport.read(buffer, waitMs)
                 if (n < 0) break
-                if (n > 0) link.onBytes(buffer, 0, n, clock.nanoTime())
+                if (n > 0) link.onBytes(buffer, 0, n, readTime())
             }
         } catch (e: IOException) {
             link.onTransportError()
@@ -64,13 +64,24 @@ public class LinkRunner(
         }
     }
 
+    /**
+     * Мітка часу прочитаних байтів: від транспорту (момент `read()` у JNI), якщо він її знає й вона
+     * на шкалі [clock]; інакше — зараз. Для байтів, що пролежали в буфері під час простою потоку,
+     * мітка все одно — час вичитування: kernel-час приходу tty не дає.
+     */
+    private fun readTime(): Long {
+        val now = clock.nanoTime()
+        val t = transport.readTimestampNanos ?: return now
+        return if (t in 1..now) t else now
+    }
+
     /** Неблокувальне вичитування RX перед передачею. `false` — канал закрито. */
     private fun drain(buffer: ByteArray): Boolean {
         repeat(MAX_DRAIN_READS) {
             val n = transport.read(buffer, 0)
             if (n < 0) return false
             if (n == 0) return true
-            link.onBytes(buffer, 0, n, clock.nanoTime())
+            link.onBytes(buffer, 0, n, readTime())
         }
         return true
     }

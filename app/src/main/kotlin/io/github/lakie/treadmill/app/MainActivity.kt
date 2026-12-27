@@ -244,6 +244,8 @@ class MainActivity : Activity() {
             TreadmillApi.RESULT_INVALID_TOKEN to "немає керування",
             TreadmillApi.RESULT_NOT_SAFE to "доріжка не в спокої",
             TreadmillApi.RESULT_UNAVAILABLE to "сервіс без лінку",
+            TreadmillApi.RESULT_NEEDS_CONSENT_LATER to "згода — після зупинки",
+            TreadmillApi.RESULT_LIMIT to "забагато клієнтів",
         )
     }
 }

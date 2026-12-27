@@ -31,6 +31,10 @@ object TreadmillApi {
     const val RESULT_INVALID_TOKEN = 10
     const val RESULT_NOT_SAFE = 11
     const val RESULT_UNAVAILABLE = 12
+    /** Запит згоди в черзі: людина побачить його на консолі, коли полотно зупиниться. */
+    const val RESULT_NEEDS_CONSENT_LATER = 13
+    /** Забагато токенів або підписок від одного застосунку. */
+    const val RESULT_LIMIT = 14
 
     // ---- Ролі клієнта.
     const val ROLE_UI = 0

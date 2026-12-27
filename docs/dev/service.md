@@ -51,7 +51,17 @@ bindService(intent, connection, Context.BIND_AUTO_CREATE)
 // у onServiceConnected:
 val t = service.requestControl(TreadmillApi.ROLE_EXTERNAL, Binder())
 if (t == -TreadmillApi.RESULT_NEEDS_CONSENT.toLong()) { /* людина бачить запит на консолі; повторити пізніше */ }
+if (t == -TreadmillApi.RESULT_NEEDS_CONSENT_LATER.toLong()) { /* полотно рухається: запит покажуть після зупинки */ }
 service.start(t, 50, 0) // 5.0 км/год, нахил 0
 ```
 
-У маніфесті клієнта: `<uses-permission android:name="io.github.lakie.treadmill.permission.READ_TREADMILL"/>`.
+У маніфесті клієнта: `<uses-permission android:name="io.github.lakie.treadmill.permission.READ_TREADMILL"/>` — без нього `requestControl` кидає `SecurityException`.
+
+## Виправлення за рев'ю етапу 2
+
+- **Стан арбітра переживає новий лінк.** `ControlCore` тримає `ArbiterState` (хто автоматичний, чи на паузі після ручного втручання) і передає його кожному новому `TreadmillLink` (`ControlCore.newLink`). Новий лінк — після перевідкриття порту, `prepareForUpdate` чи рестарту процесу `:link` — починає з **утримання всіх автоматичних джерел** (`hold`): `setSpeed`/`setIncline`/`start` від PROGRAM і EXTERNAL дають `PAUSED`, доки лінк не побачить полотно в спокої (IDLE) або людина не натисне «Продовжити» (`resume` від ролі UI знімає і паузу, і утримання). STOP від стороннього з дозволом проходить завжди. У `TreadmillState.automaticPaused` утримання видно як паузу.
+- **Згода — лише в спокої.** Запит, що прийшов під час руху (або коли стан полотна невідомий), чекає в черзі: клієнт отримує `RESULT_NEEDS_CONSENT_LATER`, на консолі — неблокувальне сповіщення; діалог з'явиться, щойно полотно зупиниться. Непоказаний запит підтвердити не можна. Кнопки діалогу оживають через 1 с після показу.
+- **Ліміти:** до 8 токенів на uid (`RESULT_LIMIT`), до 4 підписок на стан на uid стороннього застосунку (64 загалом).
+- **`prepareForUpdate` fail-closed:** без лінку — OK лише на тихому порту; агент вважає «сервіс не відповів» відмовою, якщо гейт перед тим брався із сервісу.
+- **Перемикання доріжка/емулятор без кадрів** — лише на тихому порту або коли порт так і не відкрився; з емулятора — завжди.
+- **Мітки часу RX** — з `SerialPort` (момент `read()` у JNI, CLOCK_MONOTONIC).

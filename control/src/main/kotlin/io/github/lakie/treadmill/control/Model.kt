@@ -46,6 +46,12 @@ public object ResultCode {
     /** Сервіс зараз без лінку (перемикання транспорту, оновлення). */
     public const val UNAVAILABLE: Int = 12
 
+    /** Запит згоди в черзі: покажемо на консолі, коли полотно зупиниться. */
+    public const val NEEDS_CONSENT_LATER: Int = 13
+
+    /** Забагато токенів від одного uid. */
+    public const val LIMIT: Int = 14
+
     public fun of(result: CommandResult): Int = when (result) {
         CommandResult.ACCEPTED -> OK
         CommandResult.REJECTED_NO_LINK -> NO_LINK

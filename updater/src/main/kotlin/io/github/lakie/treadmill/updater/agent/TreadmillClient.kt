@@ -22,6 +22,10 @@ import java.util.concurrent.TimeUnit
  */
 class TreadmillClient(private val context: Context, private val appPackage: String, private val log: (String) -> Unit) {
 
+    /** Останній гейт узято із сервісу (а не зондом порту): тоді недоступний сервіс на prepare — «відкласти». */
+    @Volatile
+    private var gateFromService = false
+
     /** Стан для гейту або `null`, якщо сервіс недоступний. */
     fun gateView(): ServiceGateView? = withService { s ->
         val st = s.state
@@ -33,14 +37,17 @@ class TreadmillClient(private val context: Context, private val appPackage: Stri
             bytesSinceOpen = st.bytesSinceOpen,
             safeForUpdate = st.safeForUpdate,
         ).also { log("сервіс доріжки: $st") }
-    }
+    }.also { gateFromService = it != null && it.treadmillPort }
 
     /**
-     * `true` — сервіс закрив порт без STOP (або сервісу немає — тоді гейт уже перевірено зондом);
-     * `false` — сервіс відмовив (доріжка не в спокої).
+     * `true` — сервіс закрив порт без STOP, або сервісу немає, а гейт перевірено зондом порту.
+     * `false` — сервіс відмовив (доріжка не в спокої) **або** гейт брався із сервісу, а тепер він
+     * не відповідає: стан полотна невідомий, відкладаємо (fail-closed).
      */
     fun prepareForUpdate(): Boolean {
-        val code = withService { it.prepareForUpdate() } ?: return true
+        val code = withService { it.prepareForUpdate() } ?: return !gateFromService.also {
+            if (it) log("prepareForUpdate: сервіс доріжки не відповідає — відкладено")
+        }
         log("prepareForUpdate: код $code")
         return code == TreadmillApi.RESULT_OK
     }

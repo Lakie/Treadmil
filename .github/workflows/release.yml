@@ -330,24 +330,46 @@ jobs:
             title="dev: ${GITHUB_REF_NAME}"
             body="Ковзна dev-збірка гілки ${GITHUB_REF_NAME}. ${notes}"
             # 1. Тег — на поточний коміт (перемістити або створити).
-            #    GITHUB_TOKEN не може перемістити тег через коміти, що змінюють .github/workflows
-            #    (403 «Resource not accessible by integration», потрібен дозвіл workflows, якого в
-            #    токена немає). Тоді тег лишається на попередньому коміті, а реліз і активи
-            #    оновлюються як завжди: агент бере коміт зі збірки з manifest.json (gitSha), не з тегу.
+            #    GITHUB_TOKEN не може вказати тег на коміт, що змінює .github/workflows (403 «Resource
+            #    not accessible by integration»: потрібен дозвіл workflows, якого в токена немає).
+            #    Лише ця відмова — попередження: тег лишається, де був, реліз і активи оновлюються,
+            #    а коміт збірки пишемо в тіло релізу (і він є в manifest.json, gitSha). Будь-яка інша
+            #    помилка — падіння кроку.
+            tag_ref() {
+              local out i
+              for i in 1 2 3; do
+                if out=$(gh api "$@" 2>&1 >/dev/null); then return 0; fi
+                if printf '%s' "$out" | grep -q 'Resource not accessible by integration'; then
+                  echo "::warning title=Тег не переміщено::$TAG: GITHUB_TOKEN не має права на коміт ${GITHUB_SHA:0:7} (ймовірно, він змінює workflow). Реліз і активи оновлюються."
+                  return 2
+                fi
+                echo "::warning::Спроба $i: gh api $1 $2: $out"
+                [ "$i" -lt 3 ] && sleep $((i * 15))
+              done
+              echo "::error::Не вдалося оновити тег $TAG: $out"; exit 1
+            }
+            tag_moved=true
+            tag_exists=true
             if gh api "$api/git/ref/tags/$TAG" >/dev/null 2>&1; then
-              if ! retry gh api -X PATCH "$api/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null; then
-                echo "::warning title=Тег не переміщено::$TAG лишається на попередньому коміті (ймовірно, коміт змінює workflow). Реліз і активи оновлюються; коміт збірки — у manifest.json."
-              fi
+              tag_ref -X PATCH "$api/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true || tag_moved=false
             else
-              retry gh api -X POST "$api/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
+              tag_ref -X POST "$api/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" || { tag_moved=false; tag_exists=false; }
+            fi
+            if [ "$tag_moved" != true ]; then
+              body="${body} · Коміт збірки: ${GITHUB_SHA} (тег ${TAG} не переміщено — дивіться gitSha у manifest.json)."
             fi
             # 2. Реліз — оновити на місці або створити (без активів).
             rel_id=$(gh api "$api/releases/tags/$TAG" --jq .id 2>/dev/null || true)
             if [ -n "$rel_id" ]; then
               retry gh api -X PATCH "$api/releases/$rel_id" -f target_commitish="$GITHUB_SHA" -f name="$title" \
                 -f body="$body" -F prerelease=true -f make_latest=false >/dev/null
-            else
+            elif [ "$tag_exists" = true ]; then
               retry gh release create "$TAG" "${repo[@]}" --verify-tag --prerelease --latest=false --title "$title" --notes "$body"
+              rel_id=$(gh api "$api/releases/tags/$TAG" --jq .id)
+            else
+              # Тег створити не дали — реліз створює його сам на коміті збірки (той самий дозвіл;
+              # якщо й тут відмова — крок падає).
+              retry gh release create "$TAG" "${repo[@]}" --target "$GITHUB_SHA" --prerelease --latest=false --title "$title" --notes "$body"
               rel_id=$(gh api "$api/releases/tags/$TAG" --jq .id)
             fi
           elif gh release view "$TAG" "${repo[@]}" >/dev/null 2>&1; then

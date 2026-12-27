@@ -1,6 +1,8 @@
 package io.github.lakie.treadmill.control
 
 import io.github.lakie.treadmill.emulator.VirtualTreadmill
+import io.github.lakie.treadmill.link.ArbiterState
+import io.github.lakie.treadmill.link.ControlSource
 import io.github.lakie.treadmill.link.Motion
 import io.github.lakie.treadmill.link.StartPhase
 import io.github.lakie.treadmill.link.TreadmillLink
@@ -84,7 +86,7 @@ class ControlCoreTest {
     @Test
     fun `a third party needs consent for control, asked once, and the grant is bound to the certificate`() {
         val grants = MemoryGrantStore()
-        val core = core(grants)
+        val core = Rig(core(grants)).apply { run(500) }.core // діалог — лише коли полотно стоїть
         assertEquals(ResultCode.NEEDS_CONSENT, core.requestControl(kino, ClientRole.UI, "k").code)
         assertEquals(ResultCode.NEEDS_CONSENT, core.requestControl(kino, ClientRole.UI, "k").code)
         assertEquals(1, consentLog.size, "той самий запит — один діалог")
@@ -119,7 +121,7 @@ class ControlCoreTest {
 
     @Test
     fun `denied consent is not asked again during the cool-down`() {
-        val core = core()
+        val core = Rig(core()).apply { run(500) }.core
         core.requestControl(kino, ClientRole.EXTERNAL, "k")
         core.resolveConsent(consentLog.single().id, allow = false)
         assertEquals(ResultCode.NOT_ALLOWED, core.requestControl(kino, ClientRole.EXTERNAL, "k").code)
@@ -185,7 +187,7 @@ class ControlCoreTest {
 
     @Test
     fun `link policy allows a third party only while it holds a token`() {
-        val core = core()
+        val core = Rig(core()).apply { run(500) }.core
         core.requestControl(kino, ClientRole.EXTERNAL, "k")
         core.resolveConsent(consentLog.single().id, allow = true)
         assertFalse(core.canControl(kino.packageName), "дозвіл є, але токена ще немає")
@@ -275,5 +277,67 @@ class ControlCoreTest {
             commands += rig.sent.count { it.command != CommandCode.NONE }
         }
         assertTrue(commands > 40, "сценарії справді керують: $commands")
+    }
+
+    @Test
+    fun `consent while the belt moves is queued with a notification and shown only at rest`() {
+        val deferred = ArrayList<ConsentRequest>()
+        val core = ControlCore(ours, MemoryGrantStore(), clock = { clockMs }, onConsentRequested = { consentLog += it }, onConsentDeferred = { deferred += it })
+        val rig = Rig(core)
+        rig.run(500)
+        rig.treadmill.pressStart()
+        assertTrue(rig.runUntil(6_000) { rig.motion() == Motion.MOVING })
+        assertEquals(ResultCode.NEEDS_CONSENT_LATER, core.requestControl(kino, ClientRole.EXTERNAL, "k").code)
+        assertEquals(ResultCode.NEEDS_CONSENT_LATER, core.requestControl(kino, ClientRole.EXTERNAL, "k").code)
+        assertEquals(1, deferred.size, "одне сповіщення")
+        assertTrue(consentLog.isEmpty(), "діалогу під час бігу немає")
+        assertTrue(core.pendingConsents().isEmpty())
+        assertTrue(core.releaseDeferredConsents(rig.now).isEmpty(), "ще рухаємось")
+        assertEquals(false, core.resolveConsent(deferred[0].id, allow = true), "непоказаний запит не можна підтвердити")
+        rig.treadmill.pressStop()
+        assertTrue(rig.runUntil(30_000) { rig.motion() == Motion.IDLE })
+        assertEquals(listOf(deferred[0].id), core.releaseDeferredConsents(rig.now).map { it.id })
+        assertEquals(ResultCode.NEEDS_CONSENT, core.requestControl(kino, ClientRole.EXTERNAL, "k").code)
+        assertTrue(core.resolveConsent(deferred[0].id, allow = true))
+        assertEquals(ResultCode.OK, core.requestControl(kino, ClientRole.EXTERNAL, "k").code)
+        assertEquals(0, rig.count(CommandCode.STOP))
+    }
+
+    @Test
+    fun `without a link the belt state is unknown - no consent dialog, prepareForUpdate only on a silent port`() {
+        val core = core()
+        assertEquals(ResultCode.NEEDS_CONSENT_LATER, core.requestControl(kino, ClientRole.EXTERNAL, "k").code)
+        assertTrue(consentLog.isEmpty())
+        assertEquals(ResultCode.NOT_SAFE, core.prepareForUpdate(updater, 1L, silentPort = false))
+        assertEquals(ResultCode.OK, core.prepareForUpdate(updater, 1L, silentPort = true))
+    }
+
+    @Test
+    fun `tokens per uid are limited, the same client gets its token back`() {
+        val core = core()
+        repeat(ControlCore.MAX_TOKENS_PER_UID) { assertEquals(ResultCode.OK, core.requestControl(ui, ClientRole.UI, "c$it").code) }
+        assertEquals(ResultCode.LIMIT, core.requestControl(ui, ClientRole.UI, "extra").code)
+        assertEquals(ResultCode.OK, core.requestControl(ui, ClientRole.UI, "c0").code)
+    }
+
+    @Test
+    fun `arbiter state is carried to a new link - a paused program stays paused`() {
+        val rig = Rig(core())
+        rig.run(500)
+        val uiT = rig.core.requestControl(ui, ClientRole.UI, "ui").token
+        val prog = rig.core.requestControl(updater.copy(uid = 10_003, packageName = "io.github.lakie.treadmill"), ClientRole.PROGRAM, "p")
+        val progCaller = updater.copy(uid = 10_003, packageName = "io.github.lakie.treadmill")
+        assertEquals(ResultCode.OK, rig.core.start(progCaller, prog.token, 40, 0))
+        assertTrue(rig.runUntil(10_000) { rig.link.snapshot(rig.now).startSequence.phase == StartPhase.DONE })
+        assertEquals(ResultCode.OK, rig.core.setSpeed(ui, uiT, 50))
+        assertEquals(ResultCode.PAUSED, rig.core.setSpeed(progCaller, prog.token, 60))
+        val next = rig.core.newLink()
+        rig.core.attach(next)
+        val carried = next.arbiterState()
+        assertEquals(ControlSource.Program, carried.automatic)
+        assertTrue(carried.paused, "пауза після ручного втручання переноситься")
+        assertTrue(carried.hold, "новий лінк утримує всі автоматичні джерела")
+        assertEquals(ResultCode.OK, rig.core.resume(ui, uiT))
+        assertEquals(ArbiterState(ControlSource.Program, paused = false, hold = false), next.arbiterState())
     }
 }

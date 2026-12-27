@@ -40,7 +40,11 @@ import io.github.lakie.treadmill.link.StartPhase
  */
 class TreadmillService : Service() {
     private lateinit var runtime: ServiceRuntime
-    private val listeners = RemoteCallbackList<ITreadmillListener>()
+    private val listeners = object : RemoteCallbackList<ITreadmillListener>() {
+        override fun onCallbackDied(callback: ITreadmillListener, cookie: Any?) {
+            synchronized(listenerUids) { listenerUids.remove(callback.asBinder()) }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -97,6 +101,11 @@ class TreadmillService : Service() {
         return Caller(uid, pkg, Signing.certsOf(this, pkg), hasSignaturePermission = admin)
     }
 
+    /** Скільки підписок від uid. Окремий лічильник: `beginBroadcast` не можна кликати паралельно з розсилкою. */
+    private val listenerUids = HashMap<IBinder, Int>()
+
+    private fun listenersOf(uid: Int): Int = synchronized(listenerUids) { listenerUids.values.count { it == uid } }
+
     private fun requireRead(caller: Caller) {
         if (runtime.core.isTrusted(caller)) return
         if (checkCallingOrSelfPermission(packageName + TreadmillApi.READ_PERMISSION_SUFFIX) != PackageManager.PERMISSION_GRANTED) {
@@ -113,18 +122,28 @@ class TreadmillService : Service() {
         }
 
         override fun registerListener(listener: ITreadmillListener?) {
-            requireRead(caller())
-            if (listener != null) listeners.register(listener)
+            val caller = caller()
+            requireRead(caller)
+            if (listener != null) {
+                // Ліміт підписок на uid: інакше один застосунок роздує розсилку.
+                if (listeners.registeredCallbackCount >= MAX_LISTENERS_TOTAL ||
+                    (!runtime.core.isTrusted(caller) && listenersOf(caller.uid) >= MAX_LISTENERS_PER_UID)
+                ) {
+                    throw IllegalStateException("забагато підписок")
+                }
+                if (listeners.register(listener, caller.uid)) synchronized(listenerUids) { listenerUids[listener.asBinder()] = caller.uid }
+            }
             runtime.requestBroadcast() // новий підписник одразу отримає стан (розсилка — лише в потоці розсилки)
         }
 
         override fun unregisterListener(listener: ITreadmillListener?) {
-            if (listener != null) listeners.unregister(listener)
+            if (listener != null && listeners.unregister(listener)) synchronized(listenerUids) { listenerUids.remove(listener.asBinder()) }
         }
 
         override fun requestControl(role: Int, client: IBinder?): Long {
             if (client == null) return -ResultCode.NOT_ALLOWED.toLong()
             val caller = caller()
+            requireRead(caller) // керування без права читання стану не має сенсу (рев'ю етапу 2)
             val clientRole = when (role) {
                 TreadmillApi.ROLE_UI -> ClientRole.UI
                 TreadmillApi.ROLE_PROGRAM -> ClientRole.PROGRAM
@@ -189,6 +208,8 @@ class TreadmillService : Service() {
     companion object {
         private const val TAG = "TreadmillService"
         private const val NOTIFICATION_ID = 1
+        private const val MAX_LISTENERS_PER_UID = 4
+        private const val MAX_LISTENERS_TOTAL = 64
 
         /** Запустити сервіс (лаунчер, завантаження, оновлення). */
         fun start(context: Context) {
