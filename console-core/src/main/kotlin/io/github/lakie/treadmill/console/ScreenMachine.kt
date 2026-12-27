@@ -152,3 +152,30 @@ public class ScreenMachine {
         private const val SUMMARY_SETTLE_FRAMES = 8
     }
 }
+
+/**
+ * Чи перемальовувати UI на новий стан. Сервіс шле стан на кожен кадр клавіатури (~5 разів на
+ * секунду), а в спокої кадри однакові — перемальовування без змін тримало ~3 % CPU (R804).
+ * Малюємо, коли змінилась телеметрія чи екран, і не рідше ніж раз на [REFRESH_MS] (діагностика:
+ * лічильник байтів порту).
+ */
+public class RenderGate(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
+    private var lastTelemetry: Telemetry? = null
+    private var lastScreen: Screen? = null
+    private var lastAt = Long.MIN_VALUE / 2
+
+    public fun shouldRender(t: Telemetry, screen: Screen, force: Boolean = false): Boolean {
+        val now = clock()
+        val due = force || t != lastTelemetry || screen != lastScreen || now - lastAt >= REFRESH_MS
+        if (due) {
+            lastTelemetry = t
+            lastScreen = screen
+            lastAt = now
+        }
+        return due
+    }
+
+    public companion object {
+        public const val REFRESH_MS: Long = 2_000
+    }
+}

@@ -25,6 +25,7 @@ import io.github.lakie.treadmill.console.HistoryStore
 import io.github.lakie.treadmill.console.LinkStatus
 import io.github.lakie.treadmill.console.Profile
 import io.github.lakie.treadmill.console.ProfileManager
+import io.github.lakie.treadmill.console.RenderGate
 import io.github.lakie.treadmill.console.ScreenMachine
 import io.github.lakie.treadmill.console.SessionRecorder
 import io.github.lakie.treadmill.console.Telemetry
@@ -43,6 +44,7 @@ import java.util.concurrent.Executors
  */
 class ConsoleRuntime private constructor(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
+    private val renderGate = RenderGate()
     private val io = Executors.newSingleThreadExecutor()
     private val clientKey = Binder()
     val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -268,7 +270,8 @@ class ConsoleRuntime private constructor(private val context: Context) {
             }
             finishListeners.forEach { it(finished) }
         }
-        changed()
+        // Однакові кадри спокою не перемальовують екран (R804: ~3 % CPU у спокої).
+        if (renderGate.shouldRender(t, machine.screen(), force = finished != null || s == null)) changed()
     }
 
     private fun changed() {

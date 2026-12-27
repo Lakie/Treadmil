@@ -160,3 +160,24 @@ public object PanelLogic {
         )
     }
 }
+
+/**
+ * Пояснення для «Старт»: людина завжди бачить, чому полотно не рушило (R804: без ключа «Старт»
+ * мовчав). [blocker] — до команди (START не шлемо), [noMotion] — через [CHECK_AFTER_MS] після
+ * прийнятого START, якщо полотно так і стоїть (клавіатура без ключа START ігнорує мовчки).
+ */
+public object StartFeedback {
+    public const val CHECK_AFTER_MS: Long = 3_500
+
+    public fun blocker(t: Telemetry): String? = when {
+        t.link != LinkStatus.CONNECTED -> "Немає зв'язку з доріжкою — стартуйте кнопкою ▶ на панелі доріжки"
+        t.belt != Belt.IDLE -> "Полотно ще рухається"
+        else -> null
+    }
+
+    public fun noMotion(t: Telemetry): String? = when {
+        t.belt != Belt.IDLE -> null
+        t.keyRemovedSinceIdle -> "Доріжка не стартувала: вставте ключ безпеки"
+        else -> "Доріжка не стартувала. Перевірте ключ безпеки й панель доріжки"
+    }
+}

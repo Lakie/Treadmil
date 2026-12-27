@@ -21,7 +21,7 @@ class HomePage(shell: Shell) : PageView(shell) {
     private val a = activity
     override val view: LinearLayout = a.horizontal(Gravity.NO_GRAVITY).apply { setPadding(a.dp(32), a.dp(24), a.dp(32), a.dp(24)) }
     private val greeting = a.label("", 40, Palette.TEXT, bold = true)
-    private val start = a.button("▶  Старт", 56, Palette.PRIMARY, Palette.ON_PRIMARY, radiusDp = 28) { Results.toast(a, rt.controller.start()) }
+    private val start = a.button("▶  Старт", 56, Palette.PRIMARY, Palette.ON_PRIMARY, radiusDp = 28) { Results.start(a, rt) { rt.controller.start() } }
     private val startNote = a.label("", 24, Palette.WARN)
     private val quick = ArrayList<View>()
     private val lastWorkout = a.label("", 24, Palette.TEXT_2)
@@ -35,7 +35,7 @@ class HomePage(shell: Shell) : PageView(shell) {
         val q = a.horizontal(Gravity.NO_GRAVITY)
         QuickStart.DEFAULTS.forEachIndexed { i, s ->
             val b = a.button("${s.name}\n${Format.speed(s.speedTenthsKmh)} км/год · ${s.inclinePercent} %", 26, Palette.SURFACE_2, radiusDp = 20) {
-                Results.toast(a, rt.controller.start(s))
+                Results.start(a, rt) { rt.controller.start(s) }
             }.apply { setLineSpacing(0f, 1.2f) }
             quick += b
             q.addView(b, lp(0, a.dp(140), 1f).apply { if (i > 0) leftMargin = a.dp(16) })
@@ -86,8 +86,9 @@ class HomePage(shell: Shell) : PageView(shell) {
         val t = rt.telemetry
         greeting.text = "${Greeting.forHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))}, ${rt.profile().name}"
         val canStart = t.link == LinkStatus.CONNECTED && t.belt == Belt.IDLE
-        start.setActive(canStart)
-        quick.forEach { it.setActive(canStart) }
+        // Вигляд «неактивна», але дотик лишається: на нього людина бачить причину (Results.start).
+        start.alpha = if (canStart) 1f else 0.4f
+        quick.forEach { it.alpha = if (canStart) 1f else 0.4f }
         startNote.text = when {
             t.link != LinkStatus.CONNECTED -> "Немає зв'язку з доріжкою — стартуйте кнопкою ▶ на панелі"
             rt.machine.keyHint() -> "Вставте ключ безпеки"

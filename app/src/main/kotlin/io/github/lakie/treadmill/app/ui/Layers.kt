@@ -99,6 +99,7 @@ class Layers(private val shell: Shell) {
         col.addView(a.button("Скасувати", 28, Palette.SURFACE_3) {}.apply {
             onHumanTap { tap -> Results.toast(a, rt.stop(tap)) } // STOP-ALLOWED: «Скасувати» на відліку
         }, lp(a.dp(320), a.dp(88)))
+        centerTexts(col)
         countdown.addView(col, flp(MATCH, MATCH, Gravity.CENTER))
     }
 
@@ -111,6 +112,7 @@ class Layers(private val shell: Shell) {
         col.addView(brakingBar, lp(a.dp(900), a.dp(24)))
         col.space(a.dp(32))
         col.addView(a.label("Тримайтеся за поручні, доки полотно не зупиниться.", 32, Palette.TEXT_2))
+        centerTexts(col)
         braking.addView(col, flp(MATCH, MATCH, Gravity.CENTER))
     }
 
@@ -135,7 +137,7 @@ class Layers(private val shell: Shell) {
         actions.addView(a.label("Друге натискання ■ на панелі теж закриває підсумок.", 24, Palette.TEXT_3))
         actions.fill()
         actions.addView(returnButton, lp(WRAP, a.dp(88)).apply { rightMargin = a.dp(16) })
-        actions.addView(a.button("Нове тренування", 28) { Results.toast(a, rt.controller.start()) }, lp(WRAP, a.dp(88)).apply { rightMargin = a.dp(16) })
+        actions.addView(a.button("Нове тренування", 28) { Results.start(a, rt) { rt.controller.start() } }, lp(WRAP, a.dp(88)).apply { rightMargin = a.dp(16) })
         actions.addView(a.button("Готово", 30, Palette.PRIMARY, Palette.ON_PRIMARY) { done() }, lp(a.dp(320), a.dp(88)))
         col.addView(actions)
         summary.addView(col, flp(MATCH, MATCH))
@@ -206,6 +208,15 @@ class Layers(private val shell: Shell) {
     }
 
     private fun centered(v: TextView): TextView = v.apply { gravity = Gravity.CENTER }
+
+    /**
+     * Підписи у вертикальній колонці без явних параметрів розтягуються на всю ширину
+     * (типові параметри LinearLayout), і текст лягав до лівого краю (R804, r01/r03) — центруємо.
+     */
+    private fun centerTexts(v: View) {
+        if (v is TextView) v.gravity = Gravity.CENTER
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) centerTexts(v.getChildAt(i))
+    }
 
     fun anyVisible(): Boolean = listOf(countdown, braking, summary, keyOut, noLink).any { it.visibility == View.VISIBLE }
 

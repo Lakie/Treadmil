@@ -46,6 +46,7 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
     private val pageTitle = a.label("", 26, Palette.TEXT_2)
     private val linkPill = a.label("", 22, Palette.TEXT_2)
     private val clock = a.label("", 26, Palette.TEXT, bold = true)
+    private var shownProfile: io.github.lakie.treadmill.console.Profile? = null
 
     // Права смуга
     private val rightStrip = a.vertical()
@@ -221,8 +222,12 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         val profile = rt.profile()
 
         // Статус-бар
-        profileChip.text = profile.name
-        profileChip.setCompoundDrawablesWithIntrinsicBounds(Avatar(a, profile), null, null, null)
+        // Аватар — новий Drawable, тож лише коли профіль змінився (інакше relayout на кожен кадр).
+        if (profile != shownProfile) {
+            shownProfile = profile
+            profileChip.text = profile.name
+            profileChip.setCompoundDrawablesWithIntrinsicBounds(Avatar(a, profile), null, null, null)
+        }
         clock.text = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date())
         val (linkText, linkColor) = when (t.link) {
             LinkStatus.CONNECTED -> "● Доріжка на зв'язку" to Palette.PRIMARY
