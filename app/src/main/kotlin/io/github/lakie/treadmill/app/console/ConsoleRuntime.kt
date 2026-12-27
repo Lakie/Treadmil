@@ -54,7 +54,9 @@ class ConsoleRuntime private constructor(private val context: Context) {
     val recorder = SessionRecorder()
 
     private var service: ITreadmill? = null
+    @Volatile
     private var token = 0L
+    private val tokenLock = Any()
     private var bound = false
 
     var telemetry: Telemetry = Telemetry.UNKNOWN
@@ -102,13 +104,11 @@ class ConsoleRuntime private constructor(private val context: Context) {
             io.execute {
                 try {
                     s.registerListener(stateListener)
-                    val t = s.requestControl(TreadmillApi.ROLE_UI, clientKey)
+                    ensureToken(s)
                     s.setProfileLimits(l.maxSpeedTenthsKmh ?: TreadmillApi.NO_LIMIT, l.maxInclinePercent ?: TreadmillApi.NO_LIMIT)
                     val st = s.state
                     main.post {
                         if (service !== s) return@post
-                        token = if (t > 0) t else 0
-                        if (t <= 0) lastResult = (-t).toInt()
                         onState(st)
                     }
                 } catch (e: RemoteException) {
@@ -213,10 +213,16 @@ class ConsoleRuntime private constructor(private val context: Context) {
         TreadmillApi.RESULT_UNAVAILABLE
     }
 
-    private fun requestToken(s: ITreadmill) {
+    /**
+     * Токен UI — один на підключення: фонове підключення і дія кнопки, що прийшла раніше, не
+     * просять його двічі (запит і присвоєння під одним замком).
+     */
+    private fun ensureToken(s: ITreadmill): Long = synchronized(tokenLock) {
+        if (token > 0) return token
         val t = s.requestControl(TreadmillApi.ROLE_UI, clientKey)
         token = if (t > 0) t else 0
         if (t <= 0) lastResult = (-t).toInt()
+        token
     }
 
     private fun applyProfileLimits() {
@@ -234,8 +240,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
     private fun call(action: (ITreadmill, Long) -> Int): Int {
         val s = service ?: return TreadmillApi.RESULT_UNAVAILABLE.also { lastResult = it }
         return try {
-            if (token <= 0) requestToken(s)
-            action(s, token).also { lastResult = it }
+            action(s, ensureToken(s)).also { lastResult = it }
         } catch (_: RemoteException) {
             TreadmillApi.RESULT_UNAVAILABLE.also { lastResult = it }
         }

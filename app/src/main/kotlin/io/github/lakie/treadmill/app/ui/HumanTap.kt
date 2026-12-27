@@ -10,9 +10,16 @@ import android.view.View
  */
 class HumanTap private constructor() {
     companion object {
-        /** Обробник натискання, що отримує [HumanTap]. Дотики крізь чужі вікна поверх ігноруються. */
-        fun View.onHumanTap(block: (HumanTap) -> Unit) {
-            filterTouchesWhenObscured = true
+        /**
+         * Обробник натискання, що отримує [HumanTap].
+         *
+         * [filterObscured] — відкидати дотики, коли кнопку накриває чуже вікно (захист від
+         * tapjacking). Для STOP **завжди false** (типово): на API 23 навіть Toast над кнопкою
+         * змушує систему відкинути дотик, і STOP мовчки пропав би — фільтр, що може з'їсти
+         * STOP, небезпечний. `true` — лише для дій, що запускають рух чи дають дозвіл.
+         */
+        fun View.onHumanTap(filterObscured: Boolean = false, block: (HumanTap) -> Unit) {
+            filterTouchesWhenObscured = filterObscured
             isClickable = true
             setOnClickListener { block(HumanTap()) }
         }

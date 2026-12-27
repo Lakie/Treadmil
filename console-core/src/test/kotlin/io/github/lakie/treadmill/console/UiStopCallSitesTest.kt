@@ -69,6 +69,31 @@ class UiStopCallSitesTest {
     }
 
     @Test
+    fun `STOP buttons accept a tap even under another window, nothing clicks buttons programmatically`() {
+        val src = sources()
+        val tap = src.getValue("ui/HumanTap.kt").joinToString("\n")
+        assertTrue(tap.contains("fun View.onHumanTap(filterObscured: Boolean = false,"), "типово фільтр вимкнено")
+        assertTrue(tap.contains("filterTouchesWhenObscured = filterObscured"))
+        val bad = ArrayList<String>()
+        var stopTaps = 0
+        for ((file, lines) in src) {
+            lines.forEachIndexed { i, line ->
+                if (isComment(line)) return@forEachIndexed
+                val code = line.substringBefore("//")
+                // Toast чи інше вікно над кнопкою не має з'їсти STOP (API 23 відкидає такі дотики).
+                if (line.contains(marker) && line.contains("onHumanTap")) {
+                    stopTaps++
+                    if (Regex("""filterObscured\s*=\s*true|filterTouchesWhenObscured\s*=\s*true""").containsMatchIn(code)) bad += "$file:${i + 1}: STOP з фільтром"
+                }
+                // Програмне «натискання» підробило б дотик людини.
+                if (Regex("""\b(performClick|callOnClick)\s*\(""").containsMatchIn(code)) bad += "$file:${i + 1}: ${line.trim()}"
+            }
+        }
+        assertEquals(4, stopTaps, "«Стоп», «■», «Скасувати» ×2")
+        assertEquals(emptyList(), bad)
+    }
+
+    @Test
     fun `a HumanTap is never stored to be replayed later`() {
         val stored = ArrayList<String>()
         for ((file, lines) in sources()) {

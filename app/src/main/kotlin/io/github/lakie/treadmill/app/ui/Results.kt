@@ -1,6 +1,7 @@
 package io.github.lakie.treadmill.app.ui
 
 import android.content.Context
+import android.view.Gravity
 import android.widget.Toast
 import io.github.lakie.treadmill.api.TreadmillApi
 
@@ -27,6 +28,10 @@ object Results {
 
     /** Показати відмову коротким повідомленням; OK — нічого. */
     fun toast(context: Context, code: Int) {
-        if (code != TreadmillApi.RESULT_OK) Toast.makeText(context, text(code), Toast.LENGTH_SHORT).show()
+        if (code == TreadmillApi.RESULT_OK) return
+        // Угорі, а не внизу по центру: не накриває нижню смугу з кнопкою «Стоп».
+        Toast.makeText(context, text(code), Toast.LENGTH_SHORT).apply {
+            setGravity(Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, (120 * context.resources.displayMetrics.density).toInt())
+        }.show()
     }
 }

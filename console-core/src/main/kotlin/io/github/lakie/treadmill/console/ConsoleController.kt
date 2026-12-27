@@ -10,7 +10,8 @@ package io.github.lakie.treadmill.console
  */
 public class ConsoleController(
     private val port: TreadmillPort,
-    private val clock: () -> Long = System::currentTimeMillis,
+    /** Монотонний годинник, мс: блок START і «запитана» швидкість не залежать від зміни часу на планшеті. */
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     private var telemetry = Telemetry.UNKNOWN
     private var pendingSpeed: Int? = null

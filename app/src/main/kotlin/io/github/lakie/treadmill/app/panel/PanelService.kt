@@ -123,6 +123,8 @@ class PanelService : Service() {
         refs.pulse.text = "♥ ${m.heartRate}"
         refs.tabText.text = "${m.speed} · ${m.time}"
         shownModel = m
+        // «Стоп» приймає дотик навіть під чужим вікном; «Старт» — ні (захист від tapjacking).
+        refs.primary.filterTouchesWhenObscured = m.primary == PanelPrimary.START
         refs.primary.text = if (m.primary == PanelPrimary.STOP) "Стоп" else "Старт"
         refs.primary.background = rounded(if (m.primary == PanelPrimary.STOP) Palette.DANGER else Palette.PRIMARY, dp(12))
         refs.primary.setTextColor(if (m.primary == PanelPrimary.STOP) Palette.TEXT else Palette.ON_PRIMARY)
