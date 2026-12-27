@@ -249,37 +249,73 @@ class QaConsoleTest {
     // ------------------------------------------------------------------ Місця виклику STOP
 
     /**
-     * BUG-19 (minor, слабкий тест): `UiStopCallSitesTest` рахує лише `.stop()` / `.stop(t)`.
-     * Мутанти, що виживають: `rt.controller::stop` + виклик, `service?.stop(token)` у
-     * ConsoleRuntime, перенесення наявного `c.stop()` з кнопки в `Shell.onStop()` (кількість та
-     * сама). Цей тест суворіший: будь-яке згадування `stop` як виклику чи посилання в коді консолі
-     * дозволене лише в рядку з `button(` або в двох відомих місцях.
+     * BUG-19 (minor, слабкий тест; виправлено в 3998cb6 — `HumanTap` і маркер `// STOP-ALLOWED:`).
+     * Що лишилось поза `UiStopCallSitesTest` (мутанти на 3998cb6 виживають):
+     * - `HumanTap` можна зберегти в полі й «відтворити» з не-override `Shell.onStop()` — маркер і
+     *   кількість у файлі ті самі, а друга перевірка дивиться лише `override fun on…`;
+     * - виклик з назвою в зворотних лапках `` s.`stop`(t) `` регулярку оминає.
+     * Цей тест суворіший: виклик STOP — лише в лямбді `onHumanTap { tap -> … }` того ж рядка або в
+     * двох функціях, що приймають `HumanTap` параметром; `HumanTap` не зберігається в полях.
      */
     @Test
-    fun `every stop call or reference in the console code sits in a button handler`() {
+    fun `every stop call sits inside a human tap lambda and a HumanTap is never stored`() {
         val root = File("../app/src/main/kotlin/io/github/lakie/treadmill/app")
         assertTrue(root.isDirectory)
-        val known = setOf(
-            "console/ConsoleRuntime.kt:override fun stop() = call { s, t -> s.stop(t) }",
-            "panel/PanelService.kt:if (m.primary == PanelPrimary.STOP) rt.controller.stop() else rt.controller.start()",
-        )
-        val use = Regex("""(::\s*stop\b)|(\bstop\s*\()""")
+        val use = Regex("""(::\s*`?stop\b)|(\b`?stop`?\s*\()""")
         val bad = ArrayList<String>()
+        var calls = 0
         root.walkTopDown().filter { it.isFile && (it.extension == "kt" || it.extension == "java") }.forEach { f ->
             val rel = f.relativeTo(root).invariantSeparatorsPath
-            if (rel.startsWith("service/")) return@forEach
-            f.readLines().map { it.trim() }.filterNot { it.startsWith("//") || it.startsWith("*") }.forEach { line ->
-                if (use.containsMatchIn(line) && !line.contains("button(") && "$rel:$line" !in known) bad += "$rel: $line"
+            f.readLines().forEachIndexed { n, raw ->
+                val line = raw.trim()
+                if (line.startsWith("//") || line.startsWith("*") || line.startsWith("/*")) return@forEachIndexed
+                val code = line.substringBefore("// ")
+                if (Regex("""\b(var|val)\s+\w+\s*:\s*HumanTap""").containsMatchIn(code) || Regex("""=\s*tap\b""").containsMatchIn(code)) {
+                    bad += "$rel:${n + 1}: HumanTap збережено: $line"
+                }
+                if (!use.containsMatchIn(code)) return@forEachIndexed
+                calls++
+                val ok = when {
+                    rel == "service/TreadmillService.kt" -> code.startsWith("override fun stop(token: Long)")
+                    rel == "console/ConsoleRuntime.kt" -> code.startsWith("fun stop(tap: HumanTap): Int = call { s, t -> s.stop(t) }")
+                    Regex("""onHumanTap \{ tap -> [^}]*\brt\.stop\(tap\)""").containsMatchIn(code) -> true
+                    rel == "panel/PanelService.kt" -> code.startsWith("if (m.primary == PanelPrimary.STOP) rt.stop(tap)") &&
+                        f.readLines().take(n).last { it.contains("fun ") }.trim() == "private fun primary(tap: HumanTap) {"
+                    else -> false
+                }
+                if (!ok) bad += "$rel:${n + 1}: $line"
             }
         }
         assertEquals(emptyList(), bad)
+        assertTrue(calls >= 6, "знайдено лише $calls викликів — сканер зламався?")
     }
 
     @Test
-    fun `panel primary is reached only from the panel button`() {
+    fun `panel primary is reached only from the panel button tap`() {
         val panel = File("../app/src/main/kotlin/io/github/lakie/treadmill/app/panel/PanelService.kt").readLines()
-        val calls = panel.filter { Regex("""\bprimary\(\)""").containsMatchIn(it) && !it.contains("fun primary") }
+        val calls = panel.filter { Regex("""\bprimary\(""").containsMatchIn(it) && !it.contains("fun primary") }
         assertEquals(1, calls.size, calls.toString())
-        assertTrue(calls.single().contains("onClick"))
+        assertTrue(Regex("""onHumanTap \{ tap -> primary\(tap\) \}""").containsMatchIn(calls.single()), calls.single())
+    }
+
+    /**
+     * `TreadmillPort.stop()` з дефолтом «не дозволено» лишився для сумісності: перевіряємо, що він
+     * не веде до доріжки — порт консолі в `:app` його не перевизначає, а код `:console-core`
+     * його не викликає.
+     */
+    @Test
+    fun `the compatibility TreadmillPort stop is never overridden in the app and never called by the console core`() {
+        val port = object : TreadmillPort {
+            override fun start(targetSpeedTenthsKmh: Int, targetInclinePercent: Int) = 0
+            override fun setSpeed(speedTenthsKmh: Int) = 0
+            override fun setIncline(inclinePercent: Int) = 0
+        }
+        assertEquals(TreadmillPort.NOT_ALLOWED, port.stop())
+        val runtime = File("../app/src/main/kotlin/io/github/lakie/treadmill/app/console/ConsoleRuntime.kt").readText()
+        assertTrue(!Regex("""override\s+fun\s+`?stop`?\s*\(\s*\)""").containsMatchIn(runtime), "порт консолі перевизначив stop()")
+        val core = File("src/main/kotlin/io/github/lakie/treadmill/console").walkTopDown().filter { it.isFile }
+            .flatMap { f -> f.readLines().filterNot { it.trim().startsWith("*") || it.trim().startsWith("//") }.map { f.name to it } }
+            .filter { (_, l) -> Regex("""\.\s*`?stop`?\s*\(""").containsMatchIn(l) }.toList()
+        assertEquals(emptyList(), core)
     }
 }
