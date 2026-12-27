@@ -20,6 +20,9 @@ import io.github.lakie.treadmill.control.GrantStore
 import io.github.lakie.treadmill.control.LinkHost
 import io.github.lakie.treadmill.control.ServiceHealthSignal
 import io.github.lakie.treadmill.control.TransportMode
+import io.github.lakie.treadmill.diag.Diag
+import io.github.lakie.treadmill.diag.DiagTransport
+import io.github.lakie.treadmill.app.diag.DiagFiles
 import io.github.lakie.treadmill.link.Transport
 import io.github.lakie.treadmill.protocol.TreadmillLimits
 import io.github.lakie.treadmill.serial.SerialPort
@@ -31,6 +34,10 @@ import java.security.MessageDigest
  * Створюється сервісом; [ConsentActivity] (той самий процес) бере його через [instance].
  */
 internal class ServiceRuntime private constructor(private val context: Context) {
+    // Діагностичний журнал процесу :link — першим, щоб бачити старт (docs/dev/debug-logs.md).
+    private val diag = Diag.install(DiagFiles.dir(context), "link").also {
+        it.log("app", "процес :link стартував, версія ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+    }
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
     private val broadcastThread = HandlerThread("treadmill-broadcast").apply { start() }
@@ -65,7 +72,10 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         openTransport = ::openTransport,
         initialMode = savedMode(),
         onChanged = ::scheduleBroadcast,
-        log = { Log.i(TAG, it) },
+        log = {
+            Log.i(TAG, it)
+            diag.log("port", it)
+        },
     )
 
     /** «Здорова» для OTA-агента без консолі на екрані: лінк відкрито й стан розсилається ≥ 20 с. */
@@ -98,6 +108,7 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         prefs.edit().putInt(KEY_LIMIT_SPEED, maxSpeedTenthsKmh).putInt(KEY_LIMIT_INCLINE, maxInclinePercent).apply()
         core.setLimits(limits)
         Log.i(TAG, "ліміти профілю: ${limits.maxSpeedTenthsKmh / 10.0} км/год, ${limits.maxInclinePercent} %")
+        diag.log("profile", "ліміти сервісу: швидкість ≤ ${limits.maxSpeedTenthsKmh}, нахил ≤ ${limits.maxInclinePercent} (запит $maxSpeedTenthsKmh/$maxInclinePercent)")
     }
 
     private fun limitsOf(maxSpeed: Int, maxIncline: Int): TreadmillLimits {
@@ -122,13 +133,23 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         return saved ?: if (BuildConfig.DEBUG) TransportMode.EMULATOR else TransportMode.TREADMILL
     }
 
-    private fun openTransport(mode: TransportMode): Transport = when (mode) {
-        TransportMode.EMULATOR -> EmulatorTransport()
-        TransportMode.TREADMILL -> try {
-            SerialPort.open()
-        } catch (e: UnsatisfiedLinkError) {
-            throw IOException("JNI порту недоступний: ${e.message}")
+    /** Транспорт у декораторі журналу: кадри TX/RX ідуть у журнал, обмін не змінюється. */
+    private fun openTransport(mode: TransportMode): Transport {
+        diag.log("port", "відкриття транспорту: $mode")
+        val t = try {
+            when (mode) {
+                TransportMode.EMULATOR -> EmulatorTransport()
+                TransportMode.TREADMILL -> try {
+                    SerialPort.open()
+                } catch (e: UnsatisfiedLinkError) {
+                    throw IOException("JNI порту недоступний: ${e.message}")
+                }
+            }
+        } catch (e: IOException) {
+            diag.log("port", "помилка відкриття: ${e.javaClass.simpleName}: ${e.message}")
+            throw e
         }
+        return DiagTransport(t)
     }
 
     fun requestBroadcast() = scheduleBroadcast()
@@ -157,6 +178,7 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         prefs.edit().putInt(KEY_HEALTHY_SENT, BuildConfig.VERSION_CODE).apply()
         UpdaterSignals.send(context, UpdaterSignals.ACTION_APP_HEALTHY, UpdaterSignals.SOURCE_SERVICE)
         Log.i(TAG, "OTA: «здорова» ${BuildConfig.VERSION_CODE} — лінк відкрито, стан розсилається ${ServiceHealthSignal.STABLE_MS / 1000} с")
+        diag.log("ota", "«здорова» ${BuildConfig.VERSION_CODE} надіслано агенту")
     }
 
     /**

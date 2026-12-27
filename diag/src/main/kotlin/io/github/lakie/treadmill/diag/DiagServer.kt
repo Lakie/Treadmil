@@ -116,7 +116,7 @@ public class DiagServer(
     }
 
     @Synchronized
-    public fun stop() {
+    public fun close() {
         val s = server ?: return
         server = null
         runCatching { s.close() }

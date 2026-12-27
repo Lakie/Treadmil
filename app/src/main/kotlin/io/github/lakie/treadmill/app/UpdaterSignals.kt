@@ -27,5 +27,6 @@ object UpdaterSignals {
             .putExtra(EXTRA_VERSION_CODE, BuildConfig.VERSION_CODE)
         if (source != null) intent.putExtra(EXTRA_SOURCE, source)
         context.sendBroadcast(intent)
+        io.github.lakie.treadmill.diag.Diag.log("ota", "сигнал агенту: ${action.substringAfterLast('.')}" + (source?.let { " ($it)" } ?: ""))
     }
 }

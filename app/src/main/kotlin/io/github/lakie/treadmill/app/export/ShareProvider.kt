@@ -34,6 +34,7 @@ class ShareProvider : ContentProvider() {
 
     override fun getType(uri: Uri): String? {
         val name = uri.lastPathSegment ?: return null
+        if (name.endsWith(".zip")) return "application/zip" // журнали для дебагу (docs/dev/debug-logs.md)
         return ExportFormat.entries.firstOrNull { name.endsWith("." + it.extension) }?.mimeType
     }
 

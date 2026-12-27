@@ -22,6 +22,7 @@ import io.github.lakie.treadmill.control.ClientRole
 import io.github.lakie.treadmill.control.ResultCode
 import io.github.lakie.treadmill.control.StateView
 import io.github.lakie.treadmill.control.TransportMode
+import io.github.lakie.treadmill.diag.Diag
 import io.github.lakie.treadmill.link.Connection
 import io.github.lakie.treadmill.link.Motion
 import io.github.lakie.treadmill.link.StartPhase
@@ -150,6 +151,7 @@ class TreadmillService : Service() {
                 else -> ClientRole.EXTERNAL
             }
             val r = runtime.core.requestControl(caller, clientRole, client)
+            Diag.log("cmd", "${caller.packageName} requestControl $clientRole → ${r.code}")
             if (r.code != ResultCode.OK) return -r.code.toLong()
             try {
                 // Смерть клієнта: лише зняти керування, нічого не слати (інваріант Р1).
@@ -161,31 +163,38 @@ class TreadmillService : Service() {
             return r.token
         }
 
-        override fun releaseControl(token: Long): Int = runtime.core.releaseControl(caller(), token)
+        // Рішення арбітра в журнал: хто, що просив, який результат (docs/dev/debug-logs.md).
+        override fun releaseControl(token: Long): Int = caller().let { c -> runtime.core.releaseControl(c, token).also { cmd(c, "releaseControl", "", it) } }
 
-        override fun start(token: Long, targetSpeedTenthsKmh: Int, targetInclinePercent: Int): Int =
-            runtime.core.start(caller(), token, targetSpeedTenthsKmh, targetInclinePercent)
+        override fun start(token: Long, targetSpeedTenthsKmh: Int, targetInclinePercent: Int): Int = caller().let { c ->
+            runtime.core.start(c, token, targetSpeedTenthsKmh, targetInclinePercent).also { cmd(c, "START", "spd=$targetSpeedTenthsKmh incl=$targetInclinePercent", it) }
+        }
 
-        override fun setSpeed(token: Long, speedTenthsKmh: Int): Int = runtime.core.setSpeed(caller(), token, speedTenthsKmh)
+        override fun setSpeed(token: Long, speedTenthsKmh: Int): Int = caller().let { c ->
+            runtime.core.setSpeed(c, token, speedTenthsKmh).also { cmd(c, "SET_SPEED", "spd=$speedTenthsKmh", it) }
+        }
 
-        override fun setIncline(token: Long, inclinePercent: Int): Int = runtime.core.setIncline(caller(), token, inclinePercent)
+        override fun setIncline(token: Long, inclinePercent: Int): Int = caller().let { c ->
+            runtime.core.setIncline(c, token, inclinePercent).also { cmd(c, "SET_INCLINE", "incl=$inclinePercent", it) }
+        }
 
         // STOP від клієнта (людина в нашому UI, сторонній застосунок з дозволом) — сервіс сам не шле.
-        override fun stop(token: Long): Int = runtime.core.stop(caller(), token) // STOP-ALLOWED: AIDL ITreadmill.stop
+        override fun stop(token: Long): Int = caller().let { c -> runtime.core.stop(c, token).also { cmd(c, "STOP", "", it) } } // STOP-ALLOWED: AIDL ITreadmill.stop
 
-        override fun resume(token: Long): Int = runtime.core.resume(caller(), token)
+        override fun resume(token: Long): Int = caller().let { c -> runtime.core.resume(c, token).also { cmd(c, "RESUME", "", it) } }
 
         override fun prepareForUpdate(): Int {
             val caller = caller()
             val code = runtime.host.prepareForUpdate(caller)
             Log.i(TAG, "prepareForUpdate від ${caller.packageName}: $code")
+            Diag.log("ota", "prepareForUpdate від ${caller.packageName}: $code")
             return code
         }
 
         override fun setTransportMode(mode: Int): Int {
             if (!runtime.core.isTrusted(caller())) return ResultCode.NOT_ALLOWED
             val m = if (mode == TreadmillApi.MODE_EMULATOR) TransportMode.EMULATOR else TransportMode.TREADMILL
-            return runtime.setMode(m)
+            return runtime.setMode(m).also { Diag.log("port", "режим транспорту $m → $it") }
         }
 
         override fun setProfileLimits(maxSpeedTenthsKmh: Int, maxInclinePercent: Int): Int {
@@ -221,6 +230,7 @@ class TreadmillService : Service() {
         override fun emulatorKey(key: Int): Int {
             if (!runtime.core.isTrusted(caller())) return ResultCode.NOT_ALLOWED
             val emulator = runtime.host.emulator() ?: return ResultCode.UNAVAILABLE
+            Diag.log("cmd", "клавіша емулятора $key")
             emulator.keypad { t ->
                 when (key) {
                     TreadmillApi.KEY_START -> t.pressStart()
@@ -234,6 +244,10 @@ class TreadmillService : Service() {
             }
             return ResultCode.OK
         }
+    }
+
+    private fun cmd(c: Caller, action: String, detail: String, result: Int) {
+        Diag.log("cmd", "${c.packageName} $action $detail → $result")
     }
 
     companion object {

@@ -14,7 +14,11 @@ import android.widget.Toast
 import io.github.lakie.treadmill.BuildConfig
 import io.github.lakie.treadmill.api.TreadmillApi
 import io.github.lakie.treadmill.app.console.ConsoleRuntime
+import io.github.lakie.treadmill.app.diag.DiagFiles
+import io.github.lakie.treadmill.app.diag.DiagNet
 import io.github.lakie.treadmill.app.export.FileSink
+import io.github.lakie.treadmill.app.export.ShareProvider
+import io.github.lakie.treadmill.diag.DiagServer
 import io.github.lakie.treadmill.app.garmin.GarminActivity
 import io.github.lakie.treadmill.app.export.StoragePermission
 import io.github.lakie.treadmill.console.Belt
@@ -298,7 +302,100 @@ class SettingsPage(shell: Shell) : PageView(shell) {
         text("Кнопки панелі емулятора (лише в режимі емулятора; доступні й під час бігу):", Palette.TEXT_3, 22)
         content.addView(keys, lp(WRAP, WRAP).apply { bottomMargin = a.dp(24) })
         emulatorKeys = keys
+        logsSection()
         diag = a.label("", 22, Palette.TEXT_2).also { content.addView(it) }
+    }
+
+    /**
+     * Журнал для дебагу (docs/dev/debug-logs.md): zip у Download або «Поділитися» — з будь-якої
+     * мережі; «Логи по мережі» — HTTP лише для читання в локальній мережі з PIN, поки ввімкнено.
+     */
+    private fun logsSection() {
+        content.addView(a.label("Журнал для дебагу", 28, Palette.TEXT, bold = true), lp(WRAP, WRAP).apply { topMargin = a.dp(8); bottomMargin = a.dp(12) })
+        val row = a.horizontal()
+        row.addView(a.button("Зберегти логи", 22) { saveLogs() }, lp(WRAP, a.dp(72)).apply { rightMargin = a.dp(12) })
+        row.addView(a.button("Поділитися логами", 22) { shareLogs() }, lp(WRAP, a.dp(72)))
+        content.addView(row, lp(WRAP, WRAP).apply { bottomMargin = a.dp(16) })
+        val status = a.label("", 22, Palette.TEXT_2)
+        lateinit var newPin: View
+        newPin = a.button("Новий PIN", 22) {
+            DiagNet.settings(a).newPin()
+            showNet(status, newPin)
+        }
+        content.addView(Switch(a).apply {
+            text = "Логи по мережі (порт ${DiagServer.DEFAULT_PORT})"
+            textSize = 26f
+            setTextColor(Palette.TEXT)
+            isChecked = DiagNet.settings(a).enabled
+            setOnCheckedChangeListener { _, on -> DiagNet.setEnabled(a, on) { a.runOnUiThread { showNet(status, newPin) } } }
+        }, lp(MATCH, a.dp(72)))
+        content.addView(status, lp(MATCH, WRAP).apply { bottomMargin = a.dp(8) })
+        content.addView(newPin, lp(WRAP, a.dp(64)).apply { bottomMargin = a.dp(8) })
+        text("У журналі немає токенів, email, паролів, серійних номерів, MAC і пульсу. Сервер лише читає журнал і нічого не може зробити з доріжкою.", Palette.TEXT_3, 22)
+        showNet(status, newPin)
+    }
+
+    private fun showNet(status: TextView, newPin: View) {
+        val s = DiagNet.settings(a)
+        newPin.visibility = if (s.enabled) View.VISIBLE else View.GONE
+        if (!s.enabled) {
+            status.text = "Вимкнено. Увімкніть, щоб забирати логи з комп'ютера в тій самій мережі (curl або tools/fetch-logs.sh)."
+            status.setTextColor(Palette.TEXT_3)
+            return
+        }
+        val addr = DiagNet.addresses().ifEmpty { listOf("немає адреси в локальній мережі (Wi-Fi?)") }
+        val running = if (DiagNet.isRunning) "" else " · сервер ще не запущено (порт зайнятий?)"
+        status.text = "Поки перемикач увімкнено, логи доступні в локальній мережі.\n" +
+            addr.joinToString("\n") { "http://$it/logs?pin=${s.pin}" } + "\nPIN: ${s.pin}$running"
+        status.setTextColor(Palette.WARN)
+    }
+
+    private fun saveLogs() {
+        StoragePermission.request(a) { granted ->
+            if (!granted) {
+                Toast.makeText(a, "Без дозволу на сховище файл не зберегти", Toast.LENGTH_LONG).show()
+                return@request
+            }
+            Thread {
+                val msg = try {
+                    val f = java.io.File(DiagFiles.downloadsDir(), DiagFiles.zipName())
+                    DiagFiles.writeZip(a, f)
+                    android.media.MediaScannerConnection.scanFile(a, arrayOf(f.path), null, null)
+                    "Збережено: Download/Treadmil/logs/${f.name}"
+                } catch (e: java.io.IOException) {
+                    "Не вдалося зберегти: ${e.javaClass.simpleName}"
+                }
+                a.runOnUiThread { Toast.makeText(a, msg, Toast.LENGTH_LONG).show() }
+            }.start()
+        }
+    }
+
+    private fun shareLogs() {
+        Thread {
+            val file = try {
+                ShareProvider.cleanup(a, System.currentTimeMillis())
+                java.io.File(ShareProvider.dir(a), DiagFiles.zipName()).also { DiagFiles.writeZip(a, it) }
+            } catch (_: java.io.IOException) {
+                null
+            }
+            a.runOnUiThread {
+                if (file == null) {
+                    Toast.makeText(a, "Не вдалося підготувати логи", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                val uri = ShareProvider.uri(a, file)
+                val send = Intent(Intent.ACTION_SEND).setType("application/zip")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .putExtra(Intent.EXTRA_SUBJECT, file.name)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                send.clipData = android.content.ClipData.newRawUri(file.name, uri)
+                try {
+                    a.startActivity(Intent.createChooser(send, "Поділитися логами").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    Toast.makeText(a, "Немає застосунку, щоб поділитися", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
     }
 
     private fun diagnostics(): String {

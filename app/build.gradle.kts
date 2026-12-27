@@ -127,6 +127,7 @@ dependencies {
     implementation(project(":export"))
     // Неофіційне вивантаження в Garmin Connect (етап 5, docs/dev/garmin.md); OkHttp — той самий, що в :updater.
     implementation(project(":garmin"))
+    implementation(project(":diag"))
     implementation(libs.okhttp)
     // Приймач компаньйона (етап 7) — окремий процес :companion; консоль керує ним через CompanionClient.
     implementation(project(":companion"))

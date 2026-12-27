@@ -1,6 +1,10 @@
 package io.github.lakie.treadmill.app.console
 
 import io.github.lakie.treadmill.app.ui.HumanTap
+import io.github.lakie.treadmill.BuildConfig
+import io.github.lakie.treadmill.app.diag.DiagFiles
+import io.github.lakie.treadmill.app.diag.DiagNet
+import io.github.lakie.treadmill.diag.Diag
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -56,6 +60,11 @@ import java.util.concurrent.Executors
  * чужий застосунок, падіння цього процесу — нічого не шлють: сервіс лише знімає з нас керування.
  */
 class ConsoleRuntime private constructor(private val context: Context) {
+    // Діагностичний журнал головного процесу — першим (docs/dev/debug-logs.md).
+    private val diag = Diag.install(DiagFiles.dir(context), "main").also {
+        it.log("app", "консоль стартувала, версія ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        DiagNet.apply(context)
+    }
     private val main = Handler(Looper.getMainLooper())
     private val renderGate = RenderGate()
     private var wasRunning = false
@@ -119,9 +128,11 @@ class ConsoleRuntime private constructor(private val context: Context) {
     private val finishListeners = CopyOnWriteArrayList<(WorkoutSummary) -> Unit>()
 
     val controller = ConsoleController(object : TreadmillPort {
-        override fun start(targetSpeedTenthsKmh: Int, targetInclinePercent: Int) = call { s, t -> s.start(t, targetSpeedTenthsKmh, targetInclinePercent) }
-        override fun setSpeed(speedTenthsKmh: Int) = call { s, t -> s.setSpeed(t, speedTenthsKmh) }
-        override fun setIncline(inclinePercent: Int) = call { s, t -> s.setIncline(t, inclinePercent) }
+        // Дотики UI на керування: що попросили і що відповів сервіс.
+        override fun start(targetSpeedTenthsKmh: Int, targetInclinePercent: Int) =
+            call { s, t -> s.start(t, targetSpeedTenthsKmh, targetInclinePercent) }.also { diag.log("ui", "Старт spd=$targetSpeedTenthsKmh incl=$targetInclinePercent → $it") }
+        override fun setSpeed(speedTenthsKmh: Int) = call { s, t -> s.setSpeed(t, speedTenthsKmh) }.also { diag.log("ui", "швидкість $speedTenthsKmh → $it") }
+        override fun setIncline(inclinePercent: Int) = call { s, t -> s.setIncline(t, inclinePercent) }.also { diag.log("ui", "нахил $inclinePercent → $it") }
     })
 
     /**
@@ -229,6 +240,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
 
     fun selectProfile(id: Long) {
         profiles.select(id)
+        diag.log("profile", "активний профіль id=$id")
         applyProfileLimits()
         changed()
     }
@@ -255,7 +267,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
      * («Стоп», «Скасувати»). Інших шляхів до `ITreadmill.stop` у консолі немає (інваріант Р1).
      */
     @Suppress("UNUSED_PARAMETER")
-    fun stop(tap: HumanTap): Int = call { s, t -> s.stop(t) } // STOP-ALLOWED: єдиний шлях до ITreadmill.stop
+    fun stop(tap: HumanTap): Int = call { s, t -> s.stop(t) }.also { diag.log("ui", "Стоп → $it") } // STOP-ALLOWED: єдиний шлях до ITreadmill.stop
 
     /** «Продовжити» після ручного втручання — повернути керування програмі/застосунку. */
     fun resumeAutomatic(): Int = call { s, t -> s.resume(t) }
@@ -265,6 +277,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
      */
     @Suppress("UNUSED_PARAMETER")
     fun startProgram(tap: HumanTap, program: Program): Int = programs.begin(program).also {
+        diag.log("ui", "програма «${program.id}» → $it")
         persistProgram()
         changed()
     }
@@ -350,7 +363,9 @@ class ConsoleRuntime private constructor(private val context: Context) {
         programToken
     }
 
-    private fun programCall(action: (ITreadmill, Long) -> Int): Int {
+    private fun programCall(action: (ITreadmill, Long) -> Int): Int = programCallRaw(action).also { diag.log("program", "команда програми → $it") }
+
+    private fun programCallRaw(action: (ITreadmill, Long) -> Int): Int {
         val s = service ?: return TreadmillApi.RESULT_UNAVAILABLE
         return try {
             val t = ensureProgramToken(s)
@@ -399,6 +414,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
     private fun applyProfileLimits() {
         val s = service ?: return
         val l = profiles.limits()
+        diag.log("profile", "профіль id=${profiles.current().id}: ліміти швидкість ${l.maxSpeedTenthsKmh ?: "—"}, нахил ${l.maxInclinePercent ?: "—"}")
         io.execute {
             try {
                 s.setProfileLimits(l.maxSpeedTenthsKmh ?: TreadmillApi.NO_LIMIT, l.maxInclinePercent ?: TreadmillApi.NO_LIMIT)

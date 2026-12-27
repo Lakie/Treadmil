@@ -172,7 +172,7 @@ class DiagTest {
             while (!seen.contains("новий рядок")) seen.appendLine(reader.readLine())
             tail.disconnect()
         } finally {
-            server.stop()
+            server.close()
         }
         assertFalse(server.isRunning)
     }
@@ -186,7 +186,7 @@ class DiagTest {
             repeat(5) { assertEquals(403, (java.net.URI("$base/logs?pin=1").toURL().openConnection() as HttpURLConnection).responseCode) }
             assertEquals(429, (java.net.URI("$base/logs?pin=123456").toURL().openConnection() as HttpURLConnection).responseCode)
         } finally {
-            server.stop()
+            server.close()
         }
     }
 }
