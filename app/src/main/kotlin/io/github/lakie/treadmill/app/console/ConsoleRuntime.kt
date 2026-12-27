@@ -1,5 +1,6 @@
 package io.github.lakie.treadmill.app.console
 
+import io.github.lakie.treadmill.app.ui.HumanTap
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent

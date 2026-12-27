@@ -1,5 +1,6 @@
 package io.github.lakie.treadmill.app.ui
 
+import io.github.lakie.treadmill.app.ui.HumanTap.Companion.onHumanTap
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
