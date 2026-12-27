@@ -190,7 +190,9 @@ public class GarminApi(private val http: OkHttpClient, private val config: Garmi
         }
         val access = json.str("access_token")?.takeIf { it.isNotEmpty() } ?: throw GarminException.Format("немає access_token")
         val expiresIn = json.long("expires_in")?.takeIf { it > 0 } ?: throw GarminException.Format("немає expires_in")
-        return tokens.withAccess(access, clock() + expiresIn * 1000)
+        // Величезне значення (1e300, Long.MAX) не має переповнити строк у минуле (BUG-27):
+        // OAuth2 Garmin живе години, тож більше за рік — обрізаємо.
+        return tokens.withAccess(access, clock() + expiresIn.coerceAtMost(MAX_EXPIRES_IN_S) * 1000)
     }
 
     /**
@@ -244,6 +246,7 @@ public class GarminApi(private val http: OkHttpClient, private val config: Garmi
     public companion object {
         private val OCTET = "application/octet-stream".toMediaType()
         private const val MAX_BODY = 256 * 1024L
+        private const val MAX_EXPIRES_IN_S = 365L * 24 * 3600
 
         private fun Response.bodyText(): String {
             val b = body ?: return ""
@@ -264,7 +267,8 @@ public class GarminApi(private val http: OkHttpClient, private val config: Garmi
                 null
             }
             val result = json?.get("detailedImportResult") as? Map<*, *>
-            val failures = (result?.get("failures") as? List<*>).orEmpty()
+            val rawFailures = result?.get("failures")
+            val failures = (rawFailures as? List<*>).orEmpty()
             val duplicate = code == 409 || failures.any { f ->
                 ((f as? Map<*, *>)?.get("messages") as? List<*>).orEmpty().any { m ->
                     val msg = m as? Map<*, *>
@@ -278,6 +282,8 @@ public class GarminApi(private val http: OkHttpClient, private val config: Garmi
                 code == 400 || code == 422 -> UploadResult.Rejected("HTTP $code")
                 code !in 200..299 -> UploadResult.Unexpected("HTTP $code")
                 result == null -> UploadResult.Unexpected("немає detailedImportResult")
+                // Не масив — Garmin змінив формат; не вважаємо це успіхом (BUG-26).
+                rawFailures != null && rawFailures !is List<*> -> UploadResult.Unexpected("failures не масив")
                 failures.isNotEmpty() -> UploadResult.Rejected("Garmin відхилив файл")
                 else -> UploadResult.Uploaded(
                     (result["uploadId"] as? Double)?.toLong()?.toString() ?: (result["uploadUuid"] as? Map<*, *>)?.get("uuid") as? String,
