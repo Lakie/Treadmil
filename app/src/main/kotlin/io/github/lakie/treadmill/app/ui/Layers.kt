@@ -229,7 +229,13 @@ class Layers(private val shell: Shell) {
         val ext = screen.externalStartBy
         externalBanner.visibility = if (ext != null) View.VISIBLE else View.GONE
         if (ext != null) externalText.text = "Старт від ${shell.appLabel(ext)}"
-        countdownHint.text = "Полотно рушить повільно — 0,3 км/год. Далі задайте швидкість."
+        val program = rt.programs.status
+        // Програма сама задає швидкість після відліку: підказка «задайте швидкість» тут хибна.
+        countdownHint.text = if (program.active && program.program != null) {
+            "Програма «${program.program!!.name}» — перший сегмент ${io.github.lakie.treadmill.console.Format.speed(program.targetSpeedTenthsKmh)} км/год"
+        } else {
+            "Полотно рушить повільно — 0,3 км/год. Далі задайте швидкість."
+        }
         // «Хто біжить?» — чіпи профілів, обраний — поточний; старт не блокується.
         val current = rt.profile()
         val all = (rt.profiles.profiles() + io.github.lakie.treadmill.console.Profile.GUEST).take(6)

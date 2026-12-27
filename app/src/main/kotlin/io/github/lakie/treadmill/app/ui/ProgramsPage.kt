@@ -12,6 +12,7 @@ import io.github.lakie.treadmill.console.Format
 import io.github.lakie.treadmill.console.LinkStatus
 import io.github.lakie.treadmill.console.Program
 import io.github.lakie.treadmill.console.ProgramChart
+import io.github.lakie.treadmill.console.ProgramTargets
 
 /**
  * «Програми» з лаунчера: ліворуч список, праворуч профіль цілей вибраної програми і «▶ Почати».
@@ -33,7 +34,7 @@ class ProgramsPage(shell: Shell) : PageView(shell) {
 
     init {
         BuiltInPrograms.ALL.forEach { p ->
-            val b = a.button("${p.name}\n${summary(p)}", 26, Palette.SURFACE_2, radiusDp = 20) { select(p) }.apply {
+            val b = a.button("${p.name}\n${summary(p, rt.profiles.limits())}", 26, Palette.SURFACE_2, radiusDp = 20) { select(p) }.apply {
                 gravity = Gravity.CENTER_VERTICAL or Gravity.START
                 setPadding(a.dp(24), a.dp(12), a.dp(16), a.dp(12))
                 setLineSpacing(0f, 1.2f)
@@ -70,8 +71,12 @@ class ProgramsPage(shell: Shell) : PageView(shell) {
         view.addView(details, lp(0, MATCH, 3f))
     }
 
-    private fun summary(p: Program): String =
-        "≈ ${p.estimatedSeconds / 60} хв · до ${Format.speed(p.maxSpeedTenthsKmh)} км/год · до ${p.maxInclinePercent} %"
+    /** Максимуми — після лімітів профілю, як на графіку. */
+    private fun summary(p: Program, limits: io.github.lakie.treadmill.console.ProfileLimits): String {
+        val speed = p.segments.maxOf { ProgramTargets.speed(it, limits) }
+        val incline = p.segments.maxOf { ProgramTargets.incline(it, limits) }
+        return "≈ ${p.estimatedSeconds / 60} хв · до ${Format.speed(speed)} км/год · до $incline %"
+    }
 
     private fun select(p: Program) {
         selected = p
@@ -79,10 +84,14 @@ class ProgramsPage(shell: Shell) : PageView(shell) {
     }
 
     override fun onShow() {
-        items.forEach { (p, b) -> b.background = rounded(if (p == selected) Palette.SURFACE_3 else Palette.SURFACE_2, a.dp(20)) }
+        val profileLimits = rt.profiles.limits()
+        items.forEach { (p, b) ->
+            b.background = rounded(if (p == selected) Palette.SURFACE_3 else Palette.SURFACE_2, a.dp(20))
+            b.text = "${p.name}\n${summary(p, profileLimits)}"
+        }
         title.text = selected.name
-        about.text = "${selected.description}\n${summary(selected)} · сегментів: ${selected.segments.size}"
         val limits = rt.profiles.limits()
+        about.text = "${selected.description}\n${summary(selected, limits)} · сегментів: ${selected.segments.size}"
         chart.set(ProgramChart.bars(selected, limits), -1, null)
         val clipped = (limits.maxSpeedTenthsKmh?.let { it < selected.maxSpeedTenthsKmh } ?: false) ||
             (limits.maxInclinePercent?.let { it < selected.maxInclinePercent } ?: false)

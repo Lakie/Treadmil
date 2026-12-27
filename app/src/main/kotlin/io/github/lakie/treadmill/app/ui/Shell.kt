@@ -72,6 +72,7 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
     private val pausedBanner = a.horizontal(Gravity.CENTER)
     private val pausedText = a.label("", 24, Palette.ON_WARN, bold = true)
     private val programBanner = banner("", Palette.PRIMARY, Palette.ON_PRIMARY)
+    private var dismissedBanner: String? = null
 
     private val layers = Layers(this)
     private val nav = LinkedHashMap<Page, TextView>()
@@ -100,6 +101,11 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         root.addView(staleBanner, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = a.dp(84) })
         root.addView(pausedBanner, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = a.dp(84) })
         root.addView(programBanner, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = a.dp(84) })
+        // Банер програми лежить над вкладками «Графік» / «Програма»: дотик ховає його (рух не змінює).
+        programBanner.setOnClickListener {
+            dismissedBanner = programBanner.text.toString()
+            programBanner.visibility = View.GONE
+        }
         layers.attach(root)
 
         pages[Page.HOME] = HomePage(this)
@@ -292,9 +298,19 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         if (paused) pausedText.text = if (programPaused) program.message.orEmpty() else "${appLabel(source)} на паузі після ручної зміни"
         val finished = program.phase == ProgramPhase.FINISHED && t.belt == Belt.MOVING && !paused && !screen.staleBanner
         val interrupted = rt.interrupted.visible && !paused && !finished && !screen.staleBanner
-        programBanner.visibility = if (finished || interrupted) View.VISIBLE else View.GONE
-        if (finished) programBanner.text = program.message
-        if (interrupted) programBanner.text = ProgramTrace.INTERRUPTED_MESSAGE
+        val bannerText = when {
+            finished -> program.message.orEmpty()
+            interrupted -> ProgramTrace.INTERRUPTED_MESSAGE
+            else -> null
+        }
+        if (bannerText == null) dismissedBanner = null
+        programBanner.visibility = if (bannerText != null && bannerText != dismissedBanner) View.VISIBLE else View.GONE
+        if (bannerText != null) {
+            programBanner.text = bannerText
+            // Перервано — попередження (жовтий), не повідомлення про успіх.
+            programBanner.background = rounded(if (interrupted) Palette.WARN else Palette.PRIMARY, a.dp(12))
+            programBanner.setTextColor(if (interrupted) Palette.ON_WARN else Palette.ON_PRIMARY)
+        }
 
         layers.render(screen, t)
         // Сторінка — після шарів: стрім компаньйона бачить, чи є шар поверх.
