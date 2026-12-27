@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Підмножина схеми Garmin TCX v2 (TrainingCenterDatabasev2.xsd) для тестів :export.
+  Написано вручну за публічною структурою схеми: лише типи, які пише TcxWriter, з тим самим
+  порядком елементів (xsd:sequence), кратностями й обмеженнями значень. Оригінал схеми в репозиторій
+  не копіюємо (ліцензія Garmin); перевірку проти повної схеми див. docs/dev/export.md.
+-->
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+    xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"
+    targetNamespace="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"
+    elementFormDefault="qualified">
+
+  <xsd:element name="TrainingCenterDatabase" type="TrainingCenterDatabase_t"/>
+
+  <xsd:complexType name="TrainingCenterDatabase_t">
+    <xsd:sequence>
+      <xsd:element name="Activities" type="ActivityList_t" minOccurs="0"/>
+      <xsd:element name="Extensions" type="Extensions_t" minOccurs="0"/>
+    </xsd:sequence>
+  </xsd:complexType>
+
+  <xsd:complexType name="ActivityList_t">
+    <xsd:sequence>
+      <xsd:element name="Activity" type="Activity_t" minOccurs="0" maxOccurs="unbounded"/>
+    </xsd:sequence>
+  </xsd:complexType>
+
+  <xsd:complexType name="Activity_t">
+    <xsd:sequence>
+      <xsd:element name="Id" type="xsd:dateTime"/>
+      <xsd:element name="Lap" type="ActivityLap_t" maxOccurs="unbounded"/>
+      <xsd:element name="Notes" type="xsd:string" minOccurs="0"/>
+      <xsd:element name="Extensions" type="Extensions_t" minOccurs="0"/>
+    </xsd:sequence>
+    <xsd:attribute name="Sport" type="Sport_t" use="required"/>
+  </xsd:complexType>
+
+  <xsd:simpleType name="Sport_t">
+    <xsd:restriction base="xsd:token">
+      <xsd:enumeration value="Running"/>
+      <xsd:enumeration value="Biking"/>
+      <xsd:enumeration value="Other"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+
+  <xsd:complexType name="ActivityLap_t">
+    <xsd:sequence>
+      <xsd:element name="TotalTimeSeconds" type="xsd:double"/>
+      <xsd:element name="DistanceMeters" type="xsd:double"/>
+      <xsd:element name="MaximumSpeed" type="xsd:double" minOccurs="0"/>
+      <xsd:element name="Calories" type="xsd:unsignedShort"/>
+      <xsd:element name="AverageHeartRateBpm" type="HeartRateInBeatsPerMinute_t" minOccurs="0"/>
+      <xsd:element name="MaximumHeartRateBpm" type="HeartRateInBeatsPerMinute_t" minOccurs="0"/>
+      <xsd:element name="Intensity" type="Intensity_t"/>
+      <xsd:element name="Cadence" type="CadenceValue_t" minOccurs="0"/>
+      <xsd:element name="TriggerMethod" type="TriggerMethod_t"/>
+      <xsd:element name="Track" type="Track_t" minOccurs="0" maxOccurs="unbounded"/>
+      <xsd:element name="Notes" type="xsd:string" minOccurs="0"/>
+      <xsd:element name="Extensions" type="Extensions_t" minOccurs="0"/>
+    </xsd:sequence>
+    <xsd:attribute name="StartTime" type="xsd:dateTime" use="required"/>
+  </xsd:complexType>
+
+  <xsd:simpleType name="Intensity_t">
+    <xsd:restriction base="xsd:token">
+      <xsd:enumeration value="Active"/>
+      <xsd:enumeration value="Resting"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+
+  <xsd:simpleType name="TriggerMethod_t">
+    <xsd:restriction base="xsd:token">
+      <xsd:enumeration value="Manual"/>
+      <xsd:enumeration value="Distance"/>
+      <xsd:enumeration value="Location"/>
+      <xsd:enumeration value="Time"/>
+      <xsd:enumeration value="HeartRate"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+
+  <xsd:simpleType name="CadenceValue_t">
+    <xsd:restriction base="xsd:unsignedByte">
+      <xsd:maxInclusive value="254"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+
+  <xsd:complexType name="HeartRateInBeatsPerMinute_t">
+    <xsd:sequence>
+      <xsd:element name="Value">
+        <xsd:simpleType>
+          <xsd:restriction base="xsd:unsignedByte">
+            <xsd:minInclusive value="1"/>
+          </xsd:restriction>
+        </xsd:simpleType>
+      </xsd:element>
+    </xsd:sequence>
+  </xsd:complexType>
+
+  <xsd:complexType name="Track_t">
+    <xsd:sequence>
+      <xsd:element name="Trackpoint" type="Trackpoint_t" maxOccurs="unbounded"/>
+    </xsd:sequence>
+  </xsd:complexType>
+
+  <xsd:complexType name="Trackpoint_t">
+    <xsd:sequence>
+      <xsd:element name="Time" type="xsd:dateTime"/>
+      <xsd:element name="Position" type="Position_t" minOccurs="0"/>
+      <xsd:element name="AltitudeMeters" type="xsd:double" minOccurs="0"/>
+      <xsd:element name="DistanceMeters" type="xsd:double" minOccurs="0"/>
+      <xsd:element name="HeartRateBpm" type="HeartRateInBeatsPerMinute_t" minOccurs="0"/>
+      <xsd:element name="Cadence" type="CadenceValue_t" minOccurs="0"/>
+      <xsd:element name="Extensions" type="Extensions_t" minOccurs="0"/>
+    </xsd:sequence>
+  </xsd:complexType>
+
+  <xsd:complexType name="Position_t">
+    <xsd:sequence>
+      <xsd:element name="LatitudeDegrees" type="xsd:double"/>
+      <xsd:element name="LongitudeDegrees" type="xsd:double"/>
+    </xsd:sequence>
+  </xsd:complexType>
+
+  <xsd:complexType name="Extensions_t">
+    <xsd:sequence>
+      <xsd:any namespace="##other" processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
+    </xsd:sequence>
+  </xsd:complexType>
+</xsd:schema>

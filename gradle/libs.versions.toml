@@ -6,10 +6,13 @@ junit = "5.13.4"
 junitPlatform = "1.13.4"
 # OkHttp 4.12: minSdk 21; 5.x не беремо (Р2: бібліотеки не повинні піднімати minSdk понад 23).
 okhttp = "4.12.0"
+# Лише тести :export (справжній SQLite на JVM), Apache 2.0.
+sqliteJdbc = "3.47.1.0"
 
 [libraries]
 android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqliteJdbc" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junitPlatform" }
