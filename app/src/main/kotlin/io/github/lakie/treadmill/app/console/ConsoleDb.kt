@@ -10,43 +10,21 @@ import io.github.lakie.treadmill.console.HistoryEntry
 import io.github.lakie.treadmill.console.HistoryStore
 import io.github.lakie.treadmill.console.Profile
 import io.github.lakie.treadmill.console.ProfileStore
+import io.github.lakie.treadmill.console.Sample
 import io.github.lakie.treadmill.console.SampleCodec
 import io.github.lakie.treadmill.console.WorkoutSummary
+import io.github.lakie.treadmill.export.HistorySchema
+import io.github.lakie.treadmill.export.SqlDb
+import io.github.lakie.treadmill.export.SqlRow
 
 /**
- * Локальна БД консолі (ADR 0001, Р8): профілі й історія тренувань. Звичайний SQLiteOpenHelper
- * замість Room — див. docs/dev/ui.md («Чому не Room»). Схема та сама, що планувалась для Room,
- * тож перехід — без міграції даних. Живе в головному процесі консолі.
+ * Локальна БД консолі (ADR 0001, Р8): профілі, історія тренувань, семпли 1 Гц. Звичайний
+ * SQLiteOpenHelper замість Room — див. docs/dev/ui.md («Чому не Room»). Схема й міграції — у
+ * `:export` ([HistorySchema], з тестами на JVM). Одна на процес: її ділять консоль і [HistoryProvider].
  */
-internal class ConsoleDb(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION) {
+internal class ConsoleDb private constructor(context: Context) : SQLiteOpenHelper(context, NAME, null, HistorySchema.VERSION) {
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL(
-            """CREATE TABLE profile (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                color INTEGER NOT NULL DEFAULT 0,
-                weight_kg INTEGER, age INTEGER, max_hr INTEGER,
-                max_speed_tenths INTEGER, max_incline INTEGER,
-                pin TEXT
-            )""",
-        )
-        db.execSQL(
-            """CREATE TABLE workout (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                profile_id INTEGER NOT NULL REFERENCES profile(id) ON DELETE CASCADE,
-                started_at INTEGER NOT NULL,
-                duration_s INTEGER NOT NULL,
-                distance_m INTEGER NOT NULL,
-                calories INTEGER NOT NULL,
-                avg_speed_tenths INTEGER NOT NULL,
-                avg_hr INTEGER, max_hr INTEGER,
-                elevation_m INTEGER NOT NULL,
-                zones TEXT NOT NULL,
-                ended_by_key INTEGER NOT NULL DEFAULT 0,
-                samples TEXT NOT NULL
-            )""",
-        )
-        db.execSQL("CREATE INDEX workout_profile ON workout(profile_id, started_at)")
+        HistorySchema.create(AndroidSqlDb(db))
     }
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -54,13 +32,36 @@ internal class ConsoleDb(context: Context) : SQLiteOpenHelper(context, NAME, nul
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Версія 1 — перша; міграції додаватимуться сюди покроково, дані не видаляємо.
+        // Уже в транзакції SQLiteOpenHelper: помилка відкочує всю міграцію, дані лишаються у v1.
+        HistorySchema.migrate(AndroidSqlDb(db), oldVersion, newVersion)
     }
 
     companion object {
         const val NAME = "console.db"
-        const val VERSION = 1
+
+        @Volatile
+        private var instance: ConsoleDb? = null
+
+        @Synchronized
+        fun get(context: Context): ConsoleDb = instance ?: ConsoleDb(context.applicationContext).also { instance = it }
     }
+}
+
+/** [SqlDb] поверх Android SQLite — для схеми й міграцій з `:export`. */
+internal class AndroidSqlDb(private val db: SQLiteDatabase) : SqlDb {
+    override fun exec(sql: String, args: List<Any?>) {
+        if (args.isEmpty()) db.execSQL(sql) else db.execSQL(sql, args.toTypedArray())
+    }
+
+    override fun <T> query(sql: String, args: List<String>, row: (SqlRow) -> T): List<T> =
+        db.rawQuery(sql, args.toTypedArray()).use { c ->
+            val r = object : SqlRow {
+                override fun isNull(column: Int): Boolean = c.isNull(column)
+                override fun long(column: Int): Long = c.getLong(column)
+                override fun string(column: Int): String? = c.getString(column)
+            }
+            buildList { while (c.moveToNext()) add(row(r)) }
+        }
 }
 
 internal class SqlProfileStore(private val db: ConsoleDb, private val prefs: SharedPreferences) : ProfileStore {
@@ -115,7 +116,13 @@ internal class SqlProfileStore(private val db: ConsoleDb, private val prefs: Sha
     }
 }
 
-internal class SqlHistoryStore(private val db: ConsoleDb) : HistoryStore {
+/**
+ * Історія в SQLite. Семпли — у `workout_sample` (з дистанцією); у `workout.samples` дублюємо їх у
+ * форматі v1, щоб базу v2 міг прочитати код попередньої версії (відкат OTA, Р7).
+ *
+ * @param onChange після запису чи видалення — сповістити спостерігачів ContentProvider.
+ */
+internal class SqlHistoryStore(private val db: ConsoleDb, private val onChange: () -> Unit = {}) : HistoryStore {
     override fun save(profileId: Long, summary: WorkoutSummary): Long {
         val v = ContentValues().apply {
             put("profile_id", profileId)
@@ -131,7 +138,30 @@ internal class SqlHistoryStore(private val db: ConsoleDb) : HistoryStore {
             put("ended_by_key", if (summary.endedByKey) 1 else 0)
             put("samples", SampleCodec.encode(summary.samples))
         }
-        return db.writableDatabase.insertOrThrow("workout", null, v)
+        val w = db.writableDatabase
+        w.beginTransaction()
+        val id = try {
+            val id = w.insertOrThrow(HistorySchema.T_WORKOUT, null, v)
+            w.compileStatement(HistorySchema.INSERT_SAMPLE).use { st ->
+                for (s in summary.samples) {
+                    st.clearBindings()
+                    st.bindLong(1, id)
+                    st.bindLong(2, s.second.toLong())
+                    st.bindLong(3, s.speedTenthsKmh.toLong())
+                    st.bindLong(4, s.inclinePercent.toLong())
+                    st.bindLong(5, s.heartRateBpm.toLong())
+                    val d = s.distanceMeters
+                    if (d == null) st.bindNull(6) else st.bindLong(6, d.toLong())
+                    st.executeInsert()
+                }
+            }
+            w.setTransactionSuccessful()
+            id
+        } finally {
+            w.endTransaction()
+        }
+        onChange()
+        return id
     }
 
     override fun list(profileId: Long): List<HistoryEntry> =
@@ -145,26 +175,38 @@ internal class SqlHistoryStore(private val db: ConsoleDb) : HistoryStore {
         }
 
     override fun delete(id: Long) {
-        db.writableDatabase.delete("workout", "id = ?", arrayOf(id.toString()))
+        // Семпли видаляє ON DELETE CASCADE.
+        db.writableDatabase.delete(HistorySchema.T_WORKOUT, "id = ?", arrayOf(id.toString()))
+        onChange()
     }
 
-    private fun Cursor.entry(withSamples: Boolean) = HistoryEntry(
-        id = getLong(getColumnIndexOrThrow("id")),
-        profileId = getLong(getColumnIndexOrThrow("profile_id")),
-        summary = WorkoutSummary(
-            startedAtMillis = getLong(getColumnIndexOrThrow("started_at")),
-            durationSeconds = getInt(getColumnIndexOrThrow("duration_s")),
-            distanceMeters = getInt(getColumnIndexOrThrow("distance_m")),
-            caloriesKcal = getInt(getColumnIndexOrThrow("calories")),
-            avgSpeedTenthsKmh = getInt(getColumnIndexOrThrow("avg_speed_tenths")),
-            avgHeartRateBpm = intOrNull("avg_hr"),
-            maxHeartRateBpm = intOrNull("max_hr"),
-            elevationGainMeters = getInt(getColumnIndexOrThrow("elevation_m")),
-            zoneSeconds = getString(getColumnIndexOrThrow("zones")).split(',').mapNotNull { it.toIntOrNull() },
-            samples = if (withSamples) SampleCodec.decode(getString(getColumnIndexOrThrow("samples"))) else emptyList(),
-            endedByKey = getInt(getColumnIndexOrThrow("ended_by_key")) != 0,
-        ),
-    )
+    private fun samples(workoutId: Long): List<Sample> =
+        db.readableDatabase.rawQuery(HistorySchema.SELECT_SAMPLES, arrayOf(workoutId.toString())).use { c ->
+            buildList {
+                while (c.moveToNext()) add(Sample(c.getInt(0), c.getInt(1), c.getInt(2), c.getInt(3), if (c.isNull(4)) null else c.getInt(4)))
+            }
+        }
+
+    private fun Cursor.entry(withSamples: Boolean): HistoryEntry {
+        val id = getLong(getColumnIndexOrThrow("id"))
+        return HistoryEntry(
+            id = id,
+            profileId = getLong(getColumnIndexOrThrow("profile_id")),
+            summary = WorkoutSummary(
+                startedAtMillis = getLong(getColumnIndexOrThrow("started_at")),
+                durationSeconds = getInt(getColumnIndexOrThrow("duration_s")),
+                distanceMeters = getInt(getColumnIndexOrThrow("distance_m")),
+                caloriesKcal = getInt(getColumnIndexOrThrow("calories")),
+                avgSpeedTenthsKmh = getInt(getColumnIndexOrThrow("avg_speed_tenths")),
+                avgHeartRateBpm = intOrNull("avg_hr"),
+                maxHeartRateBpm = intOrNull("max_hr"),
+                elevationGainMeters = getInt(getColumnIndexOrThrow("elevation_m")),
+                zoneSeconds = getString(getColumnIndexOrThrow("zones")).split(',').mapNotNull { it.toIntOrNull() },
+                samples = if (withSamples) samples(id) else emptyList(),
+                endedByKey = getInt(getColumnIndexOrThrow("ended_by_key")) != 0,
+            ),
+        )
+    }
 }
 
 private fun ContentValues.putOrNull(key: String, value: Int?) {

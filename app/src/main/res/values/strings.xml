@@ -15,4 +15,8 @@
     <string name="consent_deferred_text">%1$s просить керувати доріжкою. Запит покажемо після зупинки.</string>
     <string name="consent_title">Дозвіл для застосунку</string>
     <string name="consent_note">Дозвіл можна відкликати: Налаштування › Дозволи застосунків. Аварійна зупинка — ключ безпеки або кнопка ■ на панелі доріжки.</string>
+    <string name="permission_history_label">читання історії тренувань</string>
+    <string name="permission_history_description">Тренування, семпли швидкості, нахилу й пульсу, назви профілів</string>
+    <string name="permission_events_label">події доріжки</string>
+    <string name="permission_events_description">Старт і кінець тренування, ключ безпеки, втрата зв\'язку — без даних тренування</string>
 </resources>

@@ -15,10 +15,15 @@ import android.util.Log
 import io.github.lakie.treadmill.api.ITreadmill
 import io.github.lakie.treadmill.api.ITreadmillListener
 import io.github.lakie.treadmill.api.TreadmillApi
+import io.github.lakie.treadmill.api.TreadmillEvents
+import io.github.lakie.treadmill.app.export.Exports
+import io.github.lakie.treadmill.app.export.HistoryProvider
 import io.github.lakie.treadmill.api.TreadmillState
 import io.github.lakie.treadmill.app.service.TreadmillService
 import io.github.lakie.treadmill.console.Belt
 import io.github.lakie.treadmill.console.ConsoleController
+import io.github.lakie.treadmill.console.ConsoleEvent
+import io.github.lakie.treadmill.console.ConsoleEventDetector
 import io.github.lakie.treadmill.console.Features
 import io.github.lakie.treadmill.console.HistoryPolicy
 import io.github.lakie.treadmill.console.HistoryStore
@@ -52,9 +57,15 @@ class ConsoleRuntime private constructor(private val context: Context) {
     private val clientKey = Binder()
     val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private val db = ConsoleDb(context)
+    private val db = ConsoleDb.get(context)
     val profiles = ProfileManager(SqlProfileStore(db, prefs))
-    val history: HistoryStore = SqlHistoryStore(db)
+    val history: HistoryStore = SqlHistoryStore(db) { HistoryProvider.notifyChanged(context) }
+
+    /** Експорт у файл, «Поділитися», автоекспорт (етап 5). */
+    val exports = Exports(context, history, prefs)
+
+    /** Broadcast-події (Р5): лише переходи, без персональних даних. */
+    private val events = ConsoleEventDetector()
     val machine = ScreenMachine()
     val recorder = SessionRecorder()
 
@@ -259,17 +270,24 @@ class ConsoleRuntime private constructor(private val context: Context) {
         val profile = profiles.current()
         val finished = recorder.onTelemetry(t, profile.maxHeartRate)
         machine.onTelemetry(t, finished)
+        // Кінець тренування — нижче, після збереження (з ідентифікатором в історії).
+        events.onFrame(t, recorder.isActive).forEach { if (it != ConsoleEvent.WORKOUT_ENDED) broadcast(it, null) }
         if (finished != null) {
             if (HistoryPolicy.shouldSave(profile, finished)) {
                 lastSaved = finished
                 val pid = profile.id
                 io.execute {
-                    try {
+                    val id = try {
                         history.save(pid, finished)
                     } catch (e: RuntimeException) {
                         Log.w(TAG, "історія", e)
+                        null
                     }
+                    broadcast(ConsoleEvent.WORKOUT_ENDED, id)
+                    id?.let(exports::afterSaved)
                 }
+            } else {
+                broadcast(ConsoleEvent.WORKOUT_ENDED, null)
             }
             finishListeners.forEach { it(finished) }
         }
@@ -283,6 +301,22 @@ class ConsoleRuntime private constructor(private val context: Context) {
             main.postDelayed(settleRender, PanelLogic.START_AFTER_IDLE_MS + SETTLE_MARGIN_MS)
         }
         wasRunning = running
+    }
+
+    /**
+     * Подія для сторонніх застосунків з дозволом `RECEIVE_EVENTS` (normal). Лише дія, час і —
+     * для кінця тренування — ідентифікатор в історії; жодних значень телеметрії чи профілю.
+     */
+    private fun broadcast(event: ConsoleEvent, workoutId: Long?) {
+        val action = when (event) {
+            ConsoleEvent.WORKOUT_STARTED -> TreadmillEvents.ACTION_WORKOUT_STARTED
+            ConsoleEvent.WORKOUT_ENDED -> TreadmillEvents.ACTION_WORKOUT_ENDED
+            ConsoleEvent.KEY_REMOVED -> TreadmillEvents.ACTION_KEY_REMOVED
+            ConsoleEvent.LINK_LOST -> TreadmillEvents.ACTION_LINK_LOST
+        }
+        val intent = Intent(action).putExtra(TreadmillEvents.EXTRA_TIME_MILLIS, System.currentTimeMillis())
+        if (workoutId != null) intent.putExtra(TreadmillEvents.EXTRA_WORKOUT_ID, workoutId)
+        context.sendBroadcast(intent, context.packageName + TreadmillEvents.RECEIVE_PERMISSION_SUFFIX)
     }
 
     private fun changed() {

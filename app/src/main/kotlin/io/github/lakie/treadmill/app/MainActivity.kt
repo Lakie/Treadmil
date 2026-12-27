@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.WindowManager
 import io.github.lakie.treadmill.BuildConfig
 import io.github.lakie.treadmill.app.console.ConsoleRuntime
+import io.github.lakie.treadmill.app.export.StoragePermission
 import io.github.lakie.treadmill.app.panel.PanelService
 import io.github.lakie.treadmill.app.ui.Shell
 import io.github.lakie.treadmill.console.Belt
@@ -66,6 +67,11 @@ class MainActivity : Activity() {
             val belt = rt.telemetry.belt
             shell.navigate(if (belt == Belt.IDLE || belt == Belt.UNKNOWN) Page.HOME else Page.WORKOUT)
         }
+    }
+
+    /** Відповідь на запит дозволу на сховище (кнопка «Експорт» чи перемикач автоекспорту). */
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (!StoragePermission.onResult(requestCode, grantResults)) super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
     private fun renderNow() {

@@ -5,15 +5,20 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Toast
+import io.github.lakie.treadmill.app.export.StoragePermission
 import io.github.lakie.treadmill.console.Format
 import io.github.lakie.treadmill.console.HistoryEntry
+import io.github.lakie.treadmill.export.ExportFormat
+import io.github.lakie.treadmill.export.SinkResult
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
  * Історія (5.9), мінімум v1: ліворуч список тренувань поточного профілю, праворуч деталі —
- * час, км, ккал, графік, «Видалити» з підтвердженням.
+ * час, км, ккал, графік, «Експорт» (TCX і CSV у Download/Treadmil), «Поділитися» (файл іншому
+ * застосунку), «Видалити» з підтвердженням. Експорт і «Поділитися» — лише з дотику людини.
  */
 class HistoryPage(shell: Shell) : PageView(shell) {
     private val a = activity
@@ -27,6 +32,8 @@ class HistoryPage(shell: Shell) : PageView(shell) {
     private val stats = a.label("", 28, Palette.TEXT_2)
     private val graph = GraphView(a)
     private val delete = a.button("Видалити", 24, Palette.DANGER_BG, Palette.DANGER) { confirmDelete() }
+    private val export = a.button("Експорт", 24) { exportSelected() }
+    private val share = a.button("Поділитися", 24) { chooseShareFormat() }
     private val empty = a.label("Тут з'являться ваші тренування. Почніть перше — кнопка «Старт» на головному екрані.", 28, Palette.TEXT_3).apply {
         gravity = Gravity.CENTER
     }
@@ -43,6 +50,9 @@ class HistoryPage(shell: Shell) : PageView(shell) {
         details.addView(stats, lp(MATCH, WRAP).apply { topMargin = a.dp(12) })
         details.addView(graph, lp(MATCH, 0, 1f).apply { topMargin = a.dp(24); bottomMargin = a.dp(24) })
         val actions = a.horizontal()
+        actions.addView(export, lp(WRAP, a.dp(72)))
+        actions.space(a.dp(16))
+        actions.addView(share, lp(WRAP, a.dp(72)))
         actions.fill()
         actions.addView(delete, lp(WRAP, a.dp(72)))
         details.addView(actions)
@@ -90,6 +100,45 @@ class HistoryPage(shell: Shell) : PageView(shell) {
             if (s.endedByKey) "зупинено ключем" else null,
         ).joinToString(" · ")
         graph.setSamples(s.samples, force = true)
+    }
+
+    /** Дозвіл на сховище просимо тут — за дотиком «Експорт», не раніше. */
+    private fun exportSelected() {
+        val id = selected?.id ?: return
+        StoragePermission.request(a) { granted ->
+            if (!granted) {
+                toast("Без дозволу на сховище файл не зберегти. Дозвіл: Налаштування Android › Застосунки › Treadmil › Дозволи.")
+                return@request
+            }
+            export.isEnabled = false
+            rt.exports.toDownloads(id) { r ->
+                export.isEnabled = true
+                toast(
+                    when (r) {
+                        is SinkResult.Done -> "Збережено: ${r.location}"
+                        is SinkResult.NeedsUser -> "Потрібен дозвіл: ${r.reason}"
+                        is SinkResult.Retry -> "Не вдалося зберегти: ${r.reason}. Спробуйте ще раз."
+                        is SinkResult.Failed -> "Не вдалося зберегти: ${r.reason}"
+                    },
+                )
+            }
+        }
+    }
+
+    private fun chooseShareFormat() {
+        val id = selected?.id ?: return
+        val formats = ExportFormat.entries
+        AlertDialog.Builder(a)
+            .setTitle("Поділитися тренуванням")
+            .setItems(formats.map { if (it == ExportFormat.TCX) "TCX — Strava, Garmin, інші сервіси" else "CSV — таблиця" }.toTypedArray()) { _, which ->
+                rt.exports.share(a, id, formats[which]) { toast(it) }
+            }
+            .setNegativeButton("Скасувати", null)
+            .show()
+    }
+
+    private fun toast(text: String) {
+        Toast.makeText(a, text, Toast.LENGTH_LONG).show()
     }
 
     private fun confirmDelete() {

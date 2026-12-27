@@ -14,6 +14,8 @@ import android.widget.Toast
 import io.github.lakie.treadmill.BuildConfig
 import io.github.lakie.treadmill.api.TreadmillApi
 import io.github.lakie.treadmill.app.console.ConsoleRuntime
+import io.github.lakie.treadmill.app.export.FileSink
+import io.github.lakie.treadmill.app.export.StoragePermission
 import io.github.lakie.treadmill.console.Belt
 import io.github.lakie.treadmill.console.Page
 
@@ -40,6 +42,7 @@ class SettingsPage(shell: Shell) : PageView(shell) {
 
     private enum class Section(val title: String) {
         PROFILES("Профілі"),
+        EXPORT("Експорт"),
         UPDATES("Оновлення"),
         COMPANION("Компаньйон і звук"),
         PERMISSIONS("Дозволи застосунків"),
@@ -104,6 +107,7 @@ class SettingsPage(shell: Shell) : PageView(shell) {
         content.addView(a.label(s.title, 36, Palette.TEXT, bold = true), lp(WRAP, WRAP).apply { bottomMargin = a.dp(24) })
         when (s) {
             Section.PROFILES -> profiles()
+            Section.EXPORT -> exportSection()
             Section.UPDATES -> updates()
             Section.COMPANION -> companion()
             Section.PERMISSIONS -> permissions()
@@ -127,6 +131,33 @@ class SettingsPage(shell: Shell) : PageView(shell) {
         text("Зараз: ${p.name}" + if (p.isGuest) " (без історії)" else " · макс. пульс ${p.maxHeartRate}")
         text("Особисті ліміти швидкості й нахилу діють у сервісі доріжки разом із загальними (менше значення).", Palette.TEXT_3, 24)
         action("Усі профілі — керувати") { shell.navigate(Page.PROFILES) }
+    }
+
+    /** Автоекспорт — за замовчуванням вимкнено; дозвіл на сховище просимо, коли людина вмикає перемикач. */
+    private fun exportSection() {
+        val exports = rt.exports
+        content.addView(Switch(a).apply {
+            text = "Автоекспорт після кожного тренування"
+            textSize = 26f
+            setTextColor(Palette.TEXT)
+            isChecked = exports.autoExport && StoragePermission.granted(a)
+            setOnCheckedChangeListener { sw, on ->
+                if (!on) {
+                    exports.autoExport = false
+                    return@setOnCheckedChangeListener
+                }
+                StoragePermission.request(a) { granted ->
+                    exports.autoExport = granted
+                    if (!granted) {
+                        sw.isChecked = false
+                        Toast.makeText(a, "Без дозволу на сховище автоекспорт не працює", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }, lp(MATCH, a.dp(72)).apply { bottomMargin = a.dp(16) })
+        text("Збережене тренування профілю одразу записується у ${FileSink.DIR_DISPLAY} як TCX (Strava, Garmin Connect) і CSV (таблиця). Файли видно через USB.", Palette.TEXT_3, 24)
+        text("Одне тренування — кнопки «Експорт» і «Поділитися» на сторінці тренування в Історії.", Palette.TEXT_3, 24)
+        text("Пульс і тренування нікуди не надсилаються без вашої дії. Google Health — у наступних версіях.", Palette.TEXT_3, 24)
     }
 
     private fun updates() {

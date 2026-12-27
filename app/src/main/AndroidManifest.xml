@@ -14,6 +14,24 @@
         android:name="${applicationId}.permission.TREADMILL_ADMIN"
         android:protectionLevel="signature" />
 
+    <!-- Історія тренувань для наших застосунків і адаптерів (ADR 0001, Р5, Р9): signature —
+         пульс і тренування — персональні дані, стороннім застосункам провайдер не відкривається. -->
+    <permission
+        android:name="${applicationId}.permission.READ_HISTORY"
+        android:description="@string/permission_history_description"
+        android:label="@string/permission_history_label"
+        android:protectionLevel="signature" />
+
+    <!-- Отримання broadcast-подій (старт, кінець, ключ, втрата зв'язку) — без персональних даних, normal (Р5). -->
+    <permission
+        android:name="${applicationId}.permission.RECEIVE_EVENTS"
+        android:description="@string/permission_events_description"
+        android:label="@string/permission_events_label"
+        android:protectionLevel="normal" />
+
+    <!-- Експорт тренування у Download/Treadmil (етап 5). На API 23 — runtime-дозвіл, просимо лише за дією людини. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+
     <!-- Дозвіл слати OTA-агенту «стартувала» / «здорова» (signature, оголошує :updater). -->
     <uses-permission android:name="${updaterPackage}.permission.OTA_SIGNAL" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -71,6 +89,22 @@
         <service
             android:name=".app.panel.PanelService"
             android:exported="false" />
+
+        <!-- Історія для наших застосунків (лише читання, Р5): головний процес, спільна БД з консоллю. -->
+        <provider
+            android:name=".app.export.HistoryProvider"
+            android:authorities="${applicationId}.history"
+            android:exported="true"
+            android:grantUriPermissions="false"
+            android:readPermission="${applicationId}.permission.READ_HISTORY"
+            android:writePermission="${applicationId}.permission.READ_HISTORY" />
+
+        <!-- Файл «Поділитися»: не експортується, доступ лише за тимчасовим дозволом на конкретний URI. -->
+        <provider
+            android:name=".app.export.ShareProvider"
+            android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <receiver
             android:name=".app.service.BootReceiver"

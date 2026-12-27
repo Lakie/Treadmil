@@ -123,6 +123,8 @@ dependencies {
     // Також несе діагностику П8 (TlsCheck), яку tools/checks/p8-tls.sh запускає через app_process.
     implementation(project(":updater-core"))
     implementation(project(":console-core"))
+    // Експорт (TCX, CSV), схема історії з міграціями, запити ContentProvider (етап 5).
+    implementation(project(":export"))
     // Приймач компаньйона (етап 7) — окремий процес :companion; консоль керує ним через CompanionClient.
     implementation(project(":companion"))
 }
