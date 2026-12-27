@@ -78,7 +78,9 @@ class VirtualTreadmillTest {
         val tail = h.frames.drop(before)
         val braking = tail.filter { it.event == KeypadEvent.BRAKING }.map { it.speedTenthsKmh }
         assertTrue(braking.size >= 30, "гальмування: $braking")
-        assertTrue(braking.zipWithNext().all { (a, b) -> b == a - 1 })
+        assertTrue(braking.take(4).all { it == 40 }, "утримання на початку: $braking")
+        assertTrue(braking.drop(4).zipWithNext().all { (a, b) -> b == a - 1 })
+        assertEquals(4, braking.last(), "останній 63 на 0.4, далі стрибок у 0")
         assertEquals(1, tail.count { it.event == KeypadEvent.STOP })
         assertEquals(0, h.frames.last().speedTenthsKmh)
         assertEquals(0, h.frames.last().inclinePercent, "після стопу нахил → 0")

@@ -16,8 +16,9 @@ import io.github.lakie.treadmill.protocol.Protocol
  * - старт (кнопкою або START): подія 01, відлік 3-2-1 у b3, далі 0.3 км/год і таймер;
  *   швидкість у кадрі START ігнорується;
  * - SET_SPEED (21) — швидкість стрибком; SET_INCLINE (22) — нахил стрибком;
- * - стоп (кнопкою або STOP) під час руху: подія 63 і −0.1 км/год за кадр, потім 02;
- *   повторний STOP (зокрема другий кадр команди STOP, яка йде 2 кадри) скидає підсумок
+ * - стоп (кнопкою або STOP) під час руху: подія 63, ~4 кадри швидкість тримається, далі
+ *   −0.1 км/год за кадр до 0.4 і стрибком у 0 з подією 02 (на ≤ 0.3 — одразу 02, без 63);
+ *   повторний STOP (зокрема другий кадр команди STOP, якщо шлеться 2 кадри) скидає підсумок
  *   (час, дистанцію) — так поводилась доріжка з tx.sh; у спокої STOP дає 02;
  *   після стопу нахил → 0, калорії → 0;
  * - ключ вийнято: подія 05;
@@ -72,6 +73,7 @@ public class VirtualTreadmill(startNanos: Long = 0, private val config: Config =
     private var calories = 0.0
     private var summaryShown = false
     private var resetSummaryAfterBraking = false
+    private var brakeHoldFrames = 0
     private var oneShotEvent = 0
     private var heartbeatOn = false
     private var heartbeatAccumulatorMs = 0L
@@ -198,6 +200,8 @@ public class VirtualTreadmill(startNanos: Long = 0, private val config: Config =
             Phase.RUNNING -> {
                 phase = Phase.BRAKING
                 resetSummaryAfterBraking = false
+                // Дамп tx-start-stop: STOP на 0.3 км/год — одразу 02, без 63.
+                brakeHoldFrames = if (speedTenthsKmh <= STOP_WITHOUT_BRAKING_MAX) 0 else BRAKE_HOLD_FRAMES
             }
             // Припущення: STOP під час відліку скасовує старт без гальмування.
             Phase.COUNTDOWN -> {
@@ -239,7 +243,12 @@ public class VirtualTreadmill(startNanos: Long = 0, private val config: Config =
             Phase.RUNNING -> integrate(dtMs)
             Phase.BRAKING -> {
                 integrate(dtMs)
-                speedTenthsKmh--
+                // Дамп tx-speed-cmd21 (STOP з 1.0): 63 на 1.0 ×4, далі −0.1/кадр до 0.4, потім 0 з 02.
+                when {
+                    brakeHoldFrames > 0 -> brakeHoldFrames--
+                    speedTenthsKmh > BRAKE_JUMP_AT -> speedTenthsKmh--
+                    else -> speedTenthsKmh = 0
+                }
                 if (speedTenthsKmh <= 0) {
                     speedTenthsKmh = 0
                     phase = Phase.IDLE
@@ -307,6 +316,9 @@ public class VirtualTreadmill(startNanos: Long = 0, private val config: Config =
         const val COUNTDOWN_DIGITS = 3
         const val HEARTBEAT_ON = 0x07
         const val MAX_DISTANCE = 25_599
+        const val BRAKE_HOLD_FRAMES = 4
+        const val BRAKE_JUMP_AT = 4
+        const val STOP_WITHOUT_BRAKING_MAX = 3
         const val EVENT_SPEED_UP = 6
         const val EVENT_SPEED_DOWN = 7
         const val EVENT_INCLINE_UP = 8

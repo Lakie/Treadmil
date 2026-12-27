@@ -5,7 +5,6 @@ import io.github.lakie.treadmill.protocol.Commands
 import io.github.lakie.treadmill.protocol.KeypadEvent
 import io.github.lakie.treadmill.protocol.KeypadStatus
 import io.github.lakie.treadmill.protocol.KeypadStatusParser
-import org.junit.jupiter.api.Disabled
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -95,7 +94,6 @@ class QaEmulatorVsDumpsTest {
     // Емулятор: перший кадр 63 вже на 0.9, спадає до 0.1, на 0.3 теж гальмує через 63.
     // ------------------------------------------------------------------------------------------
 
-    @Disabled("BUG-6: гальмування в емуляторі закінчується на 0.1, а не стрибком з ≤0.4; немає утримання на початку")
     @Test
     fun `BUG-6a STOP from 1_0 km per h - like the dump, speed held for the first 63 frames and the last 63 frame is at 0_4`() {
         val line = Line()
@@ -108,7 +106,6 @@ class QaEmulatorVsDumpsTest {
         assertEquals(4, braking.last(), "останній кадр 63 на 0.4, далі 0 з 02: $braking")
     }
 
-    @Disabled("BUG-6: STOP на 0.3 км/год у дампі дає одразу 02, без 63")
     @Test
     fun `BUG-6b STOP at 0_3 km per h right after the countdown gives 02 without braking frames`() {
         val line = Line()
