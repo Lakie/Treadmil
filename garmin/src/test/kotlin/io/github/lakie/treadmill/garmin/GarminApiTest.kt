@@ -49,6 +49,8 @@ class GarminApiTest {
         }
         val c = api.consumer(cache)
         assertEquals("k" to "s", c.key to c.secret)
+        assertNull(saved, "до успішного обміну в копію не пишемо")
+        api.adoptConsumer(c, cache)
         assertEquals("k", saved?.key)
         api.consumer(cache)
         assertEquals(1, server.requestCount)
@@ -64,7 +66,11 @@ class GarminApiTest {
         assertEquals("old", api.consumer(cache).key)
         assertEquals(0, server.requestCount, "копія є — мережу не смикаємо")
         server.enqueue(json(200, """{"consumer_key":"new","consumer_secret":"news"}"""))
-        assertEquals("new", api.consumer(cache, refresh = true).key)
+        val fresh = api.consumer(cache, refresh = true)
+        assertEquals("new", fresh.key)
+        assertNull(saved)
+        assertEquals("old", api.consumer(cache).key, "свіжий не прийнято, поки не спрацював")
+        api.adoptConsumer(fresh, cache)
         assertEquals("new", saved?.key)
         assertEquals("new", api.consumer(cache).key)
         server.enqueue(MockResponse().setResponseCode(404))
@@ -158,12 +164,17 @@ class GarminApiTest {
 
     @Test
     fun profileNameIsOptional() {
-        server.enqueue(json(200, """{"displayName":"runner42","userName":"u@x.com"}"""))
-        assertEquals("u@x.com", api.profileName(tokens()))
+        server.enqueue(json(200, """{"displayName":"runner42","userName":"u@x.com","profileId":12345}"""))
+        val a = api.account(tokens())!!
+        assertEquals("u@x.com", a.name)
+        assertEquals(GarminText.hash("pid:12345"), a.id)
+        assertFalse("u@x.com" in a.toString())
+        server.enqueue(json(200, """{"displayName":"runner42","userName":"U@x.com"}"""))
+        assertEquals(GarminText.hash("user:u@x.com"), api.account(tokens())!!.id)
         server.enqueue(json(200, """{"displayName":"runner42","userName":""}"""))
-        assertEquals("runner42", api.profileName(tokens()))
+        assertEquals(GarminAccount("runner42", null), api.account(tokens()))
         server.enqueue(MockResponse().setResponseCode(500))
-        assertNull(api.profileName(tokens()))
+        assertNull(api.account(tokens()))
     }
 
     @Test
@@ -202,12 +213,25 @@ class GarminApiTest {
         server.enqueue(json(200, """{"access_token":"A4","expires_in":3600}"""))
         server.enqueue(json(200, """{"detailedImportResult":{"uploadId":8,"failures":[]}}"""))
         val asked = ArrayList<Boolean>()
-        val r = GarminUploader(api, { refresh -> asked += refresh; if (refresh) OAuthConsumer("ck2", "cs2") else consumer }, { now })
+        var adopted: OAuthConsumer? = null
+        val r = GarminUploader(api, { refresh -> asked += refresh; if (refresh) OAuthConsumer("ck2", "cs2") else consumer }, { now }, { adopted = it })
             .upload(tokens(expiresAt = 0), "w.tcx", ByteArray(1)) {}
         assertEquals(UploadResult.Uploaded("8"), r)
         assertEquals(listOf(false, true), asked)
+        assertEquals("ck2", adopted?.key)
         server.takeRequest()
         assertTrue("oauth_consumer_key=\"ck2\"" in server.takeRequest().getHeader("Authorization")!!)
+    }
+
+    @Test
+    fun rejectedFreshConsumerIsNotAdopted() {
+        server.enqueue(MockResponse().setResponseCode(401))
+        server.enqueue(MockResponse().setResponseCode(401))
+        var adopted: OAuthConsumer? = null
+        val r = GarminUploader(api, { refresh -> if (refresh) OAuthConsumer("ck2", "cs2") else consumer }, { now }, { adopted = it })
+            .upload(tokens(expiresAt = 0), "w.tcx", ByteArray(1)) {}
+        assertEquals(UploadResult.NeedsRelink, r)
+        assertNull(adopted)
     }
 
     @Test

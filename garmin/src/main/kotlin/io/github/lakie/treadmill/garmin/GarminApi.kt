@@ -120,7 +120,8 @@ public class GarminApi(private val http: OkHttpClient, private val config: Garmi
     /**
      * Consumer: спершу пам'ять і збережена копія ([consumerCache]), мережа — лише коли копії немає
      * або [refresh] (Garmin відхилив ключ). Публічний файл контролює третя сторона, тож без потреби
-     * його не смикаємо.
+     * його не смикаємо. Завантажений з мережі consumer **не** запам'ятовується: це робить
+     * [adoptConsumer] лише після успішного обміну квитка чи оновлення токена.
      */
     public fun consumer(consumerCache: ConsumerCache? = null, refresh: Boolean = false): OAuthConsumer {
         if (!refresh) {
@@ -140,12 +141,18 @@ public class GarminApi(private val http: OkHttpClient, private val config: Garmi
         } catch (e: JsonException) {
             throw GarminException.Format("consumer: ${e.message}")
         }
-        consumerCache?.save(loaded)
-        consumer = loaded
         return loaded
     }
 
-    /** Квиток SSO → токени. [accountLabel] — замасковане ім'я (його дає [profileName]). */
+    /** Consumer спрацював (обмін чи оновлення вдались) — у пам'ять і в копію, якщо він новий. */
+    public fun adoptConsumer(c: OAuthConsumer, consumerCache: ConsumerCache? = null) {
+        val cur = consumer
+        if (cur != null && cur.key == c.key && cur.secret == c.secret) return
+        consumer = c
+        consumerCache?.save(c)
+    }
+
+    /** Квиток SSO → токени (без акаунта: його дає [account]). */
     public fun exchangeTicket(ticket: String, consumer: OAuthConsumer): GarminTokens {
         val url = "${config.connectApi}/oauth-service/oauth/preauthorized".toHttpUrl().newBuilder()
             .addQueryParameter("ticket", ticket)
@@ -187,16 +194,19 @@ public class GarminApi(private val http: OkHttpClient, private val config: Garmi
     }
 
     /**
-     * Ім'я акаунта для показу (після маскування): `userName` (зазвичай email), інакше `fullName`
-     * чи `displayName` (у Garmin це часто випадковий ідентифікатор).
+     * Акаунт: ім'я для показу (після маскування) — `userName` (зазвичай email), інакше `fullName`
+     * чи `displayName`; стабільний id — хеш `profileId` (або `userName`). null — профіль не прочитано.
      */
-    public fun profileName(tokens: GarminTokens): String? = try {
+    public fun account(tokens: GarminTokens): GarminAccount? = try {
         val req = Request.Builder().url("${config.connectApi}/userprofile-service/socialProfile")
             .header("User-Agent", config.userAgent)
             .header("Authorization", "Bearer ${tokens.accessToken}")
             .build()
         val json = call(req) { MiniJson.parseObject(it.bodyText()) }
-        listOf("userName", "fullName", "displayName").firstNotNullOfOrNull { k -> json.str(k)?.takeIf { it.isNotBlank() } }
+        val name = listOf("userName", "fullName", "displayName").firstNotNullOfOrNull { k -> json.str(k)?.takeIf { it.isNotBlank() } }
+        val stable = json.long("profileId")?.let { "pid:$it" }
+            ?: json.str("userName")?.takeIf { it.isNotBlank() }?.let { "user:" + it.lowercase() }
+        GarminAccount(name, stable?.let(GarminText::hash))
     } catch (_: GarminException) {
         null
     } catch (_: JsonException) {
@@ -278,6 +288,11 @@ public class GarminApi(private val http: OkHttpClient, private val config: Garmi
         /** Код Garmin «Duplicate Activity» у `failures[].messages[].code`. */
         private const val DUPLICATE_CODE = 202
     }
+}
+
+/** Акаунт Garmin: [name] — лише для маскування й показу; [id] — хеш стабільного id, порівнювати акаунти. */
+public data class GarminAccount(val name: String?, val id: String?) {
+    override fun toString(): String = "GarminAccount(***)"
 }
 
 /** Копія consumer у приватному сховищі :app: якщо публічний файл зникне, вхід і оновлення ще працюють. */

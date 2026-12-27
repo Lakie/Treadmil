@@ -17,6 +17,8 @@ public class GarminTokens(
     public val linkedAt: Long,
     /** Ім'я акаунта Garmin, уже замасковане ([GarminText.maskAccount]). */
     public val accountLabel: String,
+    /** Хеш стабільного id акаунта ([GarminAccount.id]); null — невідомий. */
+    public val accountId: String? = null,
 ) {
     public fun accessExpired(now: Long): Boolean = now >= accessExpiresAt - EXPIRY_MARGIN_MS
 
@@ -24,7 +26,13 @@ public class GarminTokens(
     public val oauth1ExpiresAtEstimate: Long get() = linkedAt + OAUTH1_LIFETIME_MS
 
     public fun withAccess(token: String, expiresAt: Long): GarminTokens =
-        GarminTokens(oauth1Token, oauth1Secret, mfaToken, token, expiresAt, linkedAt, accountLabel)
+        GarminTokens(oauth1Token, oauth1Secret, mfaToken, token, expiresAt, linkedAt, accountLabel, accountId)
+
+    /**
+     * Той самий акаунт, що й [other]? Якщо id хоч одного невідомий — вважаємо, що той самий
+     * (нічого не стираємо).
+     */
+    public fun sameAccountAs(other: GarminTokens): Boolean = accountId == null || other.accountId == null || accountId == other.accountId
 
     /** Рядок для шифрованого сховища (`ключ=значення&…`, відсоткове кодування). */
     public fun serialize(): String = listOf(
@@ -36,6 +44,7 @@ public class GarminTokens(
         "atx" to accessExpiresAt.toString(),
         "linked" to linkedAt.toString(),
         "acc" to accountLabel,
+        "aid" to (accountId ?: ""),
     ).joinToString("&") { OAuth1.encode(it.first) + "=" + OAuth1.encode(it.second) }
 
     override fun toString(): String = "GarminTokens(account=$accountLabel, accessExpiresAt=$accessExpiresAt, ***)"
@@ -56,6 +65,7 @@ public class GarminTokens(
                 accessExpiresAt = m["atx"]?.toLongOrNull() ?: return null,
                 linkedAt = m["linked"]?.toLongOrNull() ?: return null,
                 accountLabel = m["acc"] ?: "",
+                accountId = m["aid"]?.takeIf { it.isNotEmpty() },
             )
         }
     }
@@ -72,6 +82,12 @@ public object GarminText {
         java.net.URLDecoder.decode(s, "UTF-8")
     } catch (_: IllegalArgumentException) {
         s
+    }
+
+    /** SHA-256 (hex, 32 символи) — стабільний id без самого email чи номера. */
+    public fun hash(s: String): String {
+        val d = java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
+        return d.joinToString("") { "%02x".format(it) }.take(32)
     }
 
     /**

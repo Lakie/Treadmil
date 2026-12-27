@@ -89,6 +89,12 @@ class OAuthAndTextTest {
         val back = GarminTokens.deserialize(t.serialize())!!
         assertEquals(listOf("tok&=1", "sec ret", null, "acc", 1000L, 5L, "a•••@x.com"), listOf(back.oauth1Token, back.oauth1Secret, back.mfaToken, back.accessToken, back.accessExpiresAt, back.linkedAt, back.accountLabel))
         for (secret in listOf("tok&=1", "sec ret")) assertFalse(secret in t.toString(), t.toString())
+        assertNull(back.accountId)
+        val withId = GarminTokens("a", "b", null, "c", 1, 1, "x", "id1")
+        assertEquals("id1", GarminTokens.deserialize(withId.serialize())!!.accountId)
+        assertTrue(withId.sameAccountAs(t), "id невідомий — той самий")
+        assertTrue(withId.sameAccountAs(GarminTokens("a", "b", null, "c", 1, 1, "y", "id1")))
+        assertFalse(withId.sameAccountAs(GarminTokens("a", "b", null, "c", 1, 1, "x", "id2")), "маска та сама, id інший")
         assertNull(GarminTokens.deserialize("v=2&o1=a"))
         assertNull(GarminTokens.deserialize("garbage"))
         assertTrue(t.accessExpired(1000))

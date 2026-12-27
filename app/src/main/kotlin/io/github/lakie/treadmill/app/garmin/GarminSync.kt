@@ -71,7 +71,7 @@ internal class GarminSync(
             .build()
     }
     private val api: GarminApi by lazy { GarminApi(http) }
-    private val uploader: GarminUploader by lazy { GarminUploader(api, { refresh -> api.consumer(vault, refresh) }) }
+    private val uploader: GarminUploader by lazy { GarminUploader(api, { refresh -> api.consumer(vault, refresh) }, adopt = { api.adoptConsumer(it, vault) }) }
 
     /** Відкриті постійні проблеми: профіль → причини (для банера; оновлюється у фоні). */
     @Volatile
@@ -147,16 +147,18 @@ internal class GarminSync(
         bg.post {
             val error: String? = try {
                 val raw = exchange(ticket)
-                val label = GarminText.maskAccount(api.profileName(raw))
-                val tokens = GarminTokens(raw.oauth1Token, raw.oauth1Secret, raw.mfaToken, raw.accessToken, raw.accessExpiresAt, raw.linkedAt, label)
-                val previous = vault.load(profileId)?.accountLabel
+                val account = api.account(raw)
+                val label = GarminText.maskAccount(account?.name)
+                val tokens = GarminTokens(raw.oauth1Token, raw.oauth1Secret, raw.mfaToken, raw.accessToken, raw.accessExpiresAt, raw.linkedAt, label, account?.id)
+                val previous = vault.load(profileId)
                 if (!vault.save(profileId, tokens)) {
                     "Не вдалося зберегти ключі: сховище ключів Android недоступне"
                 } else {
                     linked = vault.linkedProfiles()
                     guarded("черга") {
-                        // Інший акаунт: старі недоставлені тренування в нього не перекидаємо.
-                        if (previous != null && previous != label) store().unlinked(profileId)
+                        // Інший акаунт (за стабільним id): старі недоставлені тренування в нього не
+                        // перекидаємо. id невідомий — вважаємо тим самим і нічого не стираємо.
+                        if (previous != null && !previous.sameAccountAs(tokens)) store().unlinked(profileId)
                         else store().relinked(profileId, System.currentTimeMillis())
                     }
                     null
@@ -183,7 +185,7 @@ internal class GarminSync(
     private fun exchange(ticket: String): GarminTokens {
         val c = api.consumer(vault)
         return try {
-            api.exchangeTicket(ticket, c)
+            api.exchangeTicket(ticket, c).also { api.adoptConsumer(c, vault) }
         } catch (e: GarminException.Http) {
             if (e.code != 401 && e.code != 403) throw e
             val fresh = try {
@@ -192,7 +194,7 @@ internal class GarminSync(
                 throw e
             }
             if (fresh.key == c.key && fresh.secret == c.secret) throw e
-            api.exchangeTicket(ticket, fresh)
+            api.exchangeTicket(ticket, fresh).also { api.adoptConsumer(fresh, vault) }
         }
     }
 

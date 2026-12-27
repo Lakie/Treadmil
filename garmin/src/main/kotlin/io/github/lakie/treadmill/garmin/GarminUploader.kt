@@ -13,6 +13,8 @@ public class GarminUploader(
     /** `true` — свіжий consumer з мережі (Garmin відхилив ключ). */
     private val consumer: (refresh: Boolean) -> OAuthConsumer,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Consumer, з яким оновлення вдалось, — запам'ятати ([GarminApi.adoptConsumer]). */
+    private val adopt: (OAuthConsumer) -> Unit = {},
 ) {
     public fun upload(tokens: GarminTokens, fileName: String, content: ByteArray, onTokens: (GarminTokens) -> Unit): UploadResult {
         var t = tokens
@@ -41,7 +43,7 @@ public class GarminUploader(
     private fun refresh(t: GarminTokens): Refresh = try {
         val c = consumer(false)
         try {
-            Refresh.Ok(api.refreshAccess(t, c))
+            Refresh.Ok(api.refreshAccess(t, c)).also { adopt(c) }
         } catch (rejected: GarminException.AuthRejected) {
             // Можливо, змінився сам consumer: беремо файл з мережі один раз.
             val fresh = try {
@@ -50,7 +52,7 @@ public class GarminUploader(
                 throw rejected
             }
             if (fresh.key == c.key && fresh.secret == c.secret) throw rejected
-            Refresh.Ok(api.refreshAccess(t, fresh))
+            Refresh.Ok(api.refreshAccess(t, fresh)).also { adopt(fresh) }
         }
     } catch (_: GarminException.AuthRejected) {
         Refresh.Failed(UploadResult.NeedsRelink)
