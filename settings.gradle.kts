@@ -21,10 +21,10 @@ dependencyResolutionManagement {
 }
 
 // Чисті JVM-модулі збираються без Android SDK.
-include(":protocol", ":link", ":emulator", ":updater-core", ":control", ":companion-core", ":console-core", ":export", ":garmin", ":diag", ":usb-media")
+include(":protocol", ":link", ":emulator", ":updater-core", ":control", ":companion-core", ":console-core", ":export", ":garmin", ":diag", ":usb-media", ":media-plugins")
 
 if (!jvmOnly) {
-    include(":app", ":serial", ":updater", ":api", ":companion", ":companion-demo")
+    include(":app", ":serial", ":updater", ":api", ":companion", ":companion-demo", ":media-plugin-api", ":media-plugin-sample")
     // Приймач компаньйона; тека companion/ зайнята образом Raspberry Pi.
     project(":companion").projectDir = file("companion-android")
 }
