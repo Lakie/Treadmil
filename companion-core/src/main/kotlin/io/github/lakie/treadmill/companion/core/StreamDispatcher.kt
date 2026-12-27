@@ -74,6 +74,14 @@ public class StreamDispatcher(private val sink: StreamSink) : TsListener {
         audioFormat = null
     }
 
+    /**
+     * The decoder could not take an access unit (input full, codec restarted): drop video until
+     * the next IDR so it never decodes P-frames with a missing reference.
+     */
+    public fun requestVideoResync() {
+        gate.onDiscontinuity()
+    }
+
     override fun onProgram(streams: Map<Int, EsKind>) {
         videoPid = streams.entries.firstOrNull { it.value == EsKind.H264 }?.key ?: -1
     }

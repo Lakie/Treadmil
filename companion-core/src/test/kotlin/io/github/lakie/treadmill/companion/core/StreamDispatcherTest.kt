@@ -69,4 +69,21 @@ class StreamDispatcherTest {
         assertEquals(2, sink.configs.size)
         assertEquals(2, sink.audioConfigs.size)
     }
+
+    @Test
+    fun `resync request drops video until the next IDR`() {
+        val sink = Fixtures.Sink()
+        val d = StreamDispatcher(sink)
+        val data = Fixtures.bytes("opus.ts")
+        val half = 188 * 20
+        d.feed(data, 0, half)
+        val before = sink.video.size
+        d.requestVideoResync()
+        d.feed(data, half, data.size - half)
+        val after = sink.video.drop(before)
+        assertTrue(after.isNotEmpty())
+        assertTrue(after.first().second, "after resync the first fed AU is a keyframe")
+        assertTrue(d.droppedVideoUnits > 0)
+        assertEquals(1, sink.configs.size)
+    }
 }

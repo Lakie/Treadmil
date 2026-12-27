@@ -72,6 +72,20 @@ jobs:
           yes | "$sdkmanager" --licenses > /dev/null || true
           "$sdkmanager" --install "ndk;$ndk" "cmake;$cmake" > /dev/null
 
+      # Компаньйон (Raspberry Pi): тести сервісу керування і shellcheck скриптів (companion/).
+      - name: Companion (Pi) tests and shellcheck
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd companion/control
+          if python3 -c 'import pytest' 2>/dev/null; then python3 -m pytest -q; else PYTHONPATH=. python3 -m unittest discover -s tests; fi
+          cd ..
+          if command -v shellcheck >/dev/null; then
+            shellcheck -x -P SCRIPTDIR install.sh bin/*
+          else
+            echo "::notice::shellcheck не встановлено на раннері — пропускаю."
+          fi
+
       # Також перевіряє контрольну суму gradle-wrapper.jar.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
@@ -81,7 +95,7 @@ jobs:
           TREADMILL_GIT_SHA: ${{ github.sha }}
           TREADMILL_BUILD_NUMBER: ci-${{ github.run_number }}
           TREADMILL_OTA_CHANNEL: ci
-        run: ./gradlew --no-daemon --stacktrace :protocol:test :link:test :emulator:test :updater-core:test :control:test :api:assembleDebug :api:lintDebug :serial:assembleDebug :serial:lintDebug :app:assembleDebug :app:lintDebug :updater:assembleDebug :updater:lintDebug
+        run: ./gradlew --no-daemon --stacktrace :protocol:test :link:test :emulator:test :updater-core:test :control:test :api:assembleDebug :api:lintDebug :serial:assembleDebug :serial:lintDebug :app:assembleDebug :app:lintDebug :updater:assembleDebug :updater:lintDebug :companion-core:test :companion:assembleDebug :companion:lintDebug :companion-demo:assembleDebug :companion-demo:lintDebug
 
       # Перевірка шляху підпису релізу без справжніх секретів: одноразовий ключ, який
       # живе лише в $RUNNER_TEMP цього job. Такий APK нікуди не публікується.
@@ -120,6 +134,9 @@ jobs:
             serial/build/intermediates/cxx/
             app/build/reports/
             updater/build/reports/
+            companion-core/build/reports/
+            companion-android/build/reports/
+            companion-demo/build/reports/
           retention-days: 7
 
       - name: Upload debug APK
@@ -129,4 +146,5 @@ jobs:
           path: |
             app/build/outputs/apk/debug/*.apk
             updater/build/outputs/apk/debug/*.apk
+            companion-demo/build/outputs/apk/debug/*.apk
           retention-days: 14

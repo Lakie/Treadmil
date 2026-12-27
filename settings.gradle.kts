@@ -24,5 +24,7 @@ dependencyResolutionManagement {
 include(":protocol", ":link", ":emulator", ":updater-core", ":control", ":companion-core")
 
 if (!jvmOnly) {
-    include(":app", ":serial", ":updater", ":api")
+    include(":app", ":serial", ":updater", ":api", ":companion", ":companion-demo")
+    // Приймач компаньйона; тека companion/ зайнята образом Raspberry Pi.
+    project(":companion").projectDir = file("companion-android")
 }
