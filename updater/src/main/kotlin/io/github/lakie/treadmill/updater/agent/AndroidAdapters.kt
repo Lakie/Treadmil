@@ -191,20 +191,22 @@ class PrefsStore(context: Context, private val defaultChannel: OtaChannel) : Upd
 }
 
 /**
- * Стан доріжки для гейту Р7.4: порт лише на читання протягом [PROBE_MS] мс; класифікація —
- * [GateClassifier] (NO_FRAMES лише при тиші на відкритому порту, решта невизначеності — BUSY).
- * Етап 2 замінить це на `ITreadmill` (читати порт паралельно із сервісом не можна — байти діляться).
+ * Запасний зонд для гейту Р7.4 — лише коли сервіс доріжки недоступний або працює на емуляторі
+ * ([io.github.lakie.treadmill.updater.GateResolver]): порт лише на читання протягом [PROBE_MS] мс.
+ * Поки порт тримає сервіс, агент його не відкриває (два читачі ділять байти).
  */
 class SerialGate(private val log: (String) -> Unit) {
-    fun probe(): TreadmillGate {
+    fun probe(): TreadmillGate = GateClassifier.classify(probePort())
+
+    fun probePort(): PortProbe {
         val port = try {
             SerialPort.openReadOnly()
         } catch (e: IOException) {
             log("порт доріжки не відкрився: ${e.message}")
-            return GateClassifier.classify(PortProbe(opened = false))
+            return PortProbe(opened = false)
         } catch (e: UnsatisfiedLinkError) {
             log("JNI порту недоступний: ${e.message}")
-            return GateClassifier.classify(PortProbe(opened = false))
+            return PortProbe(opened = false)
         }
         val link = TreadmillLink()
         var bytes = 0L
@@ -231,7 +233,8 @@ class SerialGate(private val log: (String) -> Unit) {
         }
         val s = link.snapshot(System.nanoTime())
         val probe = PortProbe(opened = true, readError = readError, bytesRead = bytes, safeIdle = s.safeForUpdate)
-        return GateClassifier.classify(probe).also { log("доріжка: $it (байтів $bytes, ${s.connection}, ${s.motion})") }
+        log("зонд порту: ${GateClassifier.classify(probe)} (байтів $bytes, ${s.connection}, ${s.motion})")
+        return probe
     }
 
     private companion object {

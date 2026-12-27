@@ -8,6 +8,9 @@
         android:name="${applicationId}.permission.OTA_SIGNAL"
         android:protectionLevel="signature" />
 
+    <!-- ITreadmill: стан для гейту і prepareForUpdate (Р7.1, Р7.6). Сервіс довіряє нашому
+         сертифікату й без цього дозволу (на Android 6 його не видадуть, якщо :app став пізніше). -->
+    <uses-permission android:name="${appPackage}.permission.TREADMILL_ADMIN" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 

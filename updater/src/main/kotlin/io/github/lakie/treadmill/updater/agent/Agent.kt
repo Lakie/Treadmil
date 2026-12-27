@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.SystemClock
 import io.github.lakie.treadmill.updater.BundledTrust
 import io.github.lakie.treadmill.updater.EngineConfig
+import io.github.lakie.treadmill.updater.GateResolver
 import io.github.lakie.treadmill.updater.HealthCheck
 import io.github.lakie.treadmill.updater.ManifestVerifier
 import io.github.lakie.treadmill.updater.OtaChannel
@@ -43,6 +44,7 @@ object Agent {
         val app = context.applicationContext
         val log = log(app)
         val trust = BundledTrust.composite(BundledTrust.systemTrustManager())
+        val treadmill = TreadmillClient(app, BuildConfig.APP_PACKAGE, log::append)
         return UpdateEngine(
             config = EngineConfig(
                 repo = BuildConfig.OTA_REPO,
@@ -57,7 +59,10 @@ object Agent {
             packages = AndroidPackages(app),
             installer = SuInstaller(app),
             store = store(app),
-            gate = { SerialGate(log::append).probe() },
+            // Порт має одного власника: поки сервіс його тримає, стан — з ITreadmill (Р7.1).
+            gate = { GateResolver.resolve(treadmill.gateView()) { SerialGate(log::append).probePort() } },
+            // Р7.6: сервіс перевіряє спокій і закриває порт без STOP; відмова — відкласти.
+            beforeInstall = { pkg -> pkg != BuildConfig.APP_PACKAGE || treadmill.prepareForUpdate() },
             log = log::append,
             inspector = AndroidApkInspector(app),
             // До pm install: встановлення :app не вбиває агента, але самооновлення в тому ж проході — так.

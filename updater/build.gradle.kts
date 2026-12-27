@@ -53,6 +53,7 @@ android {
         buildConfigField("String", "GIT_SHA", quoted(gitSha))
         buildConfigField("String", "BUILD_NUMBER", quoted(buildNumber))
         buildConfigField("String", "APP_PACKAGE", quoted(appId))
+        manifestPlaceholders["appPackage"] = appId
     }
 
     signingConfigs {
@@ -78,6 +79,7 @@ android {
             versionNameSuffix = "-debug"
             // debug-агент оновлює debug-збірку :app.
             buildConfigField("String", "APP_PACKAGE", quoted("$appId.debug"))
+            manifestPlaceholders["appPackage"] = "$appId.debug"
         }
     }
 
@@ -105,6 +107,7 @@ kotlin {
 
 dependencies {
     implementation(project(":updater-core"))
+    implementation(project(":api"))
     implementation(project(":link"))
     implementation(project(":serial"))
     implementation(libs.okhttp)

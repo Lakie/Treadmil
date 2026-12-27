@@ -58,6 +58,10 @@ android {
         buildConfigField("String", "BUILD_NUMBER", quoted(buildNumber))
         buildConfigField("String", "UPDATER_PACKAGE", quoted(updaterId))
         manifestPlaceholders["updaterPackage"] = updaterId
+        ndk {
+            // :serial (JNI до /dev/ttyS3) — лише 32-біт, як userspace R804 (ADR 0001, Р2).
+            abiFilters += "armeabi-v7a"
+        }
     }
 
     signingConfigs {
@@ -113,6 +117,9 @@ kotlin {
 
 dependencies {
     implementation(project(":protocol"))
+    implementation(project(":api"))
+    implementation(project(":control"))
+    implementation(project(":serial"))
     // Також несе діагностику П8 (TlsCheck), яку tools/checks/p8-tls.sh запускає через app_process.
     implementation(project(":updater-core"))
 }
