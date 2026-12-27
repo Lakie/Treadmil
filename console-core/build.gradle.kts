@@ -21,10 +21,14 @@ kotlin {
 }
 
 dependencies {
+    // SqlDb для сховища бібліотеки тренувань (WorkoutLibraryStore): та сама БД, що й історія.
+    api(project(":export"))
     // Лише тести: рушій програм проти реального ядра керування й віртуальної доріжки.
     testImplementation(project(":control"))
     testImplementation(kotlin("test-junit5"))
     testImplementation(libs.junit.jupiter)
+    // Лише тести: справжній SQLite для таблиць бібліотеки тренувань.
+    testImplementation(libs.sqlite.jdbc)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
