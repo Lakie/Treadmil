@@ -161,3 +161,22 @@ class WorkoutLibraryStoreTest {
         }
     }
 }
+
+class WorkoutLibraryStaleProgressTest {
+    @Test
+    fun `a stored pointer outside the current plan is clamped, an unknown track restarts the plan`() {
+        val db = Jdbc(DriverManager.getConnection("jdbc:sqlite::memory:")).also { it.exec("PRAGMA foreign_keys = ON") }
+        HistorySchema.create(db)
+        val store = WorkoutLibraryStore(db).also { it.ensureTables() }
+        db.exec("INSERT INTO profile (name) VALUES ('Б')")
+        val pid = db.query("SELECT id FROM profile") { it.long(0) }.single()
+        val lib = WorkoutLibrary(store) { 1L }
+        val plan = PlanCatalog.A
+        store.saveProgress(pid, PlanProgress.notStarted(plan).copy(stageIndex = 40, sessionIndex = 9), 1)
+        val p = lib.progress(pid, plan)
+        assertEquals(3 to 2, p.stageIndex to p.sessionIndex)
+        store.saveProgress(pid, PlanProgress.notStarted(plan).copy(trackId = "gone"), 2)
+        assertEquals(PlanProgress.notStarted(plan), lib.progress(pid, plan))
+        db.c.close()
+    }
+}

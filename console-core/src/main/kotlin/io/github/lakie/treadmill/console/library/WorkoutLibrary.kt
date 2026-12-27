@@ -87,8 +87,14 @@ public class WorkoutLibrary(private val store: WorkoutLibraryStore, private val 
     }
 
     /** Прогрес у плані; ще не розпочатий — перше заняття основної гілки. */
-    public fun progress(profileId: Long, plan: Plan): PlanProgress =
-        (if (profileId == Profile.GUEST_ID) null else store.progress(profileId, plan.id)) ?: PlanProgress.notStarted(plan)
+    public fun progress(profileId: Long, plan: Plan): PlanProgress {
+        val p = (if (profileId == Profile.GUEST_ID) null else store.progress(profileId, plan.id)) ?: return PlanProgress.notStarted(plan)
+        // Вказівник з БД — у межах поточної версії плану (гілку чи етап могли прибрати).
+        val track = plan.tracks.firstOrNull { it.id == p.trackId } ?: return PlanProgress.notStarted(plan)
+        val stage = p.stageIndex.coerceIn(0, track.stages.lastIndex)
+        val session = p.sessionIndex.coerceIn(0, track.stages[stage].sessions.lastIndex)
+        return p.copy(stageIndex = stage, sessionIndex = session)
+    }
 
     public fun startedPlans(profileId: Long): List<PlanProgress> = if (profileId == Profile.GUEST_ID) emptyList() else store.allProgress(profileId)
 

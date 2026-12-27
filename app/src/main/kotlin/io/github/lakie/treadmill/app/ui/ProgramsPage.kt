@@ -483,16 +483,19 @@ class ProgramsPage(shell: Shell) : PageView(shell) {
             right.addView(scroll, lp(MATCH, WRAP).apply { topMargin = a.dp(8) })
         }
 
-        val stage = track.stages[progress.stageIndex]
-        val nextId = stage.sessions[progress.sessionIndex].workoutId
+        // Вказівник з БД — у межах плану, навіть якщо план у новій версії коротший.
+        val stageIndex = progress.stageIndex.coerceIn(0, track.stages.lastIndex)
+        val stage = track.stages[stageIndex]
+        val sessionIndex = progress.sessionIndex.coerceIn(0, stage.sessions.lastIndex)
+        val nextId = stage.sessions[sessionIndex].workoutId
         val next = WorkoutCatalog.get(nextId)
         val box = a.vertical().apply {
             background = rounded(Palette.SURFACE_2, a.dp(16))
             setPadding(a.dp(20), a.dp(16), a.dp(20), a.dp(16))
         }
-        box.addView(a.label("Наступне: етап ${stage.code}, заняття ${progress.sessionIndex + 1} — ${next.nameUk} (${next.totalSeconds / 60} хв)", 26, Palette.TEXT, bold = true))
+        box.addView(a.label("Наступне: етап ${stage.code}, заняття ${sessionIndex + 1} — ${next.nameUk} (${next.totalSeconds / 60} хв)", 26, Palette.TEXT, bold = true))
         box.addView(a.label(progress.reason.uk.replaceFirstChar { it.uppercase() }, 22, Palette.TEXT_2), lp(MATCH, WRAP).apply { topMargin = a.dp(4) })
-        val alternatives = stage.sessions[progress.sessionIndex].alternatives
+        val alternatives = stage.sessions[sessionIndex].alternatives
         if (alternatives.isNotEmpty()) box.addView(a.label("Або: " + alternatives.joinToString { WorkoutCatalog.get(it).nameUk }, 22, Palette.TEXT_2))
         lib.afterBreak(pid, p)?.let { r ->
             box.addView(a.label("Давно не було занять — можна почати з етапу ${track.stages[r.stageIndex].code}: ${WorkoutCatalog.get(r.workoutId).nameUk}", 22, Palette.WARN), lp(MATCH, WRAP).apply { topMargin = a.dp(4) })
@@ -502,7 +505,7 @@ class ProgramsPage(shell: Shell) : PageView(shell) {
         actions.addView(
             a.button("Відкрити заняття", 24, Palette.PRIMARY, Palette.ON_PRIMARY, radiusDp = 20) {
                 tab = Tab.CATALOG
-                selectWorkout(next, PlanRef(p.id, track.id, progress.stageIndex, progress.sessionIndex))
+                selectWorkout(next, PlanRef(p.id, track.id, stageIndex, sessionIndex))
             },
             lp(WRAP, a.dp(80)),
         )
@@ -520,11 +523,11 @@ class ProgramsPage(shell: Shell) : PageView(shell) {
             val row = a.horizontal()
             val comfortable = PlanLogic.twoComfortable(log, si)
             val title = "${st.code}${if (st.optional) " (опц.)" else ""} · ${st.level().name}" + (if (comfortable) " ✓" else "")
-            row.addView(a.label(title, 22, if (si == progress.stageIndex) Palette.PRIMARY else Palette.TEXT_2, bold = si == progress.stageIndex), lp(a.dp(170), WRAP))
+            row.addView(a.label(title, 22, if (si == stageIndex) Palette.PRIMARY else Palette.TEXT_2, bold = si == stageIndex), lp(a.dp(170), WRAP))
             st.sessions.forEachIndexed { ci, session ->
                 val w = WorkoutCatalog.get(session.workoutId)
                 val done = log.count { it.stageIndex == si && it.sessionIndex == ci && PlanLogic.comfortable(it) }
-                val current = si == progress.stageIndex && ci == progress.sessionIndex
+                val current = si == stageIndex && ci == sessionIndex
                 val label = "${w.nameUk}${if (session.easy) " (легке)" else ""}${if (done > 0) " ✓$done" else ""}"
                 row.addView(
                     a.button(label, 20, if (current) Palette.SURFACE_3 else Palette.SURFACE_2, radiusDp = 12) {

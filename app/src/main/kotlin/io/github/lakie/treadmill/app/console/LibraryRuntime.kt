@@ -19,7 +19,7 @@ data class PendingSurvey(val profileId: Long, val historyId: Long?, val logId: L
  * самій БД (`ConsoleDb`, таблиці додаються в `onOpen`), трекер запуску, опитування після заняття.
  * Нічого не шле на доріжку: команди — лише рушій програм з дотику людини (`ConsoleRuntime`).
  */
-class LibraryRuntime(db: ConsoleDb, private val main: Handler) {
+class LibraryRuntime internal constructor(db: ConsoleDb, private val main: Handler) {
     val library = WorkoutLibrary(WorkoutLibraryStore(HelperSqlDb(db)))
     val runs = WorkoutRunTracker()
 
