@@ -1,6 +1,7 @@
 package io.github.lakie.treadmill.export
 
 import java.sql.Connection
+import java.nio.file.Files
 import java.sql.DriverManager
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -14,6 +15,30 @@ internal class JdbcDb(val connection: Connection) : SqlDb {
         connection.prepareStatement(sql).use { st ->
             args.forEachIndexed { i, a -> st.setObject(i + 1, a) }
             st.execute()
+        }
+    }
+
+    override fun execBatch(sql: String, rows: List<List<Any?>>) {
+        connection.prepareStatement(sql).use { st ->
+            for (row in rows) {
+                row.forEachIndexed { i, a -> st.setObject(i + 1, a) }
+                st.addBatch()
+            }
+            st.executeBatch()
+        }
+    }
+
+    override fun <T> inTransaction(block: () -> T): T {
+        val auto = connection.autoCommit
+        if (!auto) return block() // уже в транзакції (емуляція onCreate/onUpgrade)
+        connection.autoCommit = false
+        try {
+            return block().also { connection.commit() }
+        } catch (e: Throwable) {
+            connection.rollback()
+            throw e
+        } finally {
+            connection.autoCommit = true
         }
     }
 
@@ -41,19 +66,55 @@ internal class JdbcDb(val connection: Connection) : SqlDb {
 
     fun columns(table: String): List<String> = query("PRAGMA table_info($table)") { it.string(1)!! }
 
+    var userVersion: Int
+        get() = query("PRAGMA user_version") { it.long(0).toInt() }.single()
+        set(v) = exec("PRAGMA user_version = $v")
+
     companion object {
-        fun memory(): JdbcDb = JdbcDb(DriverManager.getConnection("jdbc:sqlite::memory:")).also { it.exec("PRAGMA foreign_keys = ON") }
+        fun memory(): JdbcDb = open("jdbc:sqlite::memory:")
+
+        fun open(url: String): JdbcDb = JdbcDb(DriverManager.getConnection(url)).also { it.exec("PRAGMA foreign_keys = ON") }
+    }
+}
+
+/**
+ * Логіка `SQLiteOpenHelper.getWritableDatabase` (AOSP): 0 → onCreate; менша → onUpgrade; більша →
+ * onDowngrade (за замовчуванням — виняток «Can't downgrade»); потім версія = [version]; далі onOpen.
+ */
+internal class OpenHelper(
+    private val version: Int,
+    private val onCreate: (JdbcDb) -> Unit,
+    private val onUpgrade: (JdbcDb, Int, Int) -> Unit = { _, _, _ -> },
+    private val onDowngrade: (JdbcDb, Int, Int) -> Unit = { _, old, new -> throw IllegalStateException("Can't downgrade database from version $old to $new") },
+    private val onOpen: (JdbcDb) -> Unit = {},
+) {
+    fun open(db: JdbcDb) {
+        val current = db.userVersion
+        if (current != version) {
+            db.inTransaction {
+                when {
+                    current == 0 -> onCreate(db)
+                    current > version -> onDowngrade(db, current, version)
+                    else -> onUpgrade(db, current, version)
+                }
+                db.userVersion = version
+            }
+        }
+        onOpen(db)
     }
 }
 
 class HistorySchemaTest {
-    private val db = JdbcDb.memory()
+    private val file = Files.createTempFile("console", ".db")
+    private fun connect() = JdbcDb.open("jdbc:sqlite:$file")
 
     @AfterTest
-    fun close() = db.connection.close()
+    fun cleanup() {
+        Files.deleteIfExists(file)
+    }
 
     /** Схема v1 — дослівно з `ConsoleDb.onCreate` етапу 3. */
-    private fun createV1() {
+    private fun createV1(db: JdbcDb) {
         db.exec(
             """CREATE TABLE profile (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -83,67 +144,127 @@ class HistorySchemaTest {
         db.exec("CREATE INDEX workout_profile ON workout(profile_id, started_at)")
     }
 
-    private fun insertV1Workout(profile: Long, startedAt: Long, samples: String): Long {
+    /** Збірка етапу 3: версія 1, без onDowngrade (виняток), без onOpen. */
+    private val oldBuild = OpenHelper(1, ::createV1)
+
+    /** Поточна збірка — як `ConsoleDb`. */
+    private val newBuild = OpenHelper(HistorySchema.VERSION, HistorySchema::create, onDowngrade = { _, _, _ -> }, onOpen = { HistorySchema.ensureSamples(it) })
+
+    private fun insertWorkout(db: JdbcDb, startedAt: Long, samples: String): Long {
         db.exec(
             "INSERT INTO workout (profile_id, started_at, duration_s, distance_m, calories, avg_speed_tenths, avg_hr, max_hr, elevation_m, zones, ended_by_key, samples) " +
-                "VALUES (?, ?, 600, 1000, 50, 60, 120, 150, 3, '0,1,2,3,4', 0, ?)",
-            listOf(profile, startedAt, samples),
+                "VALUES (1, ?, 600, 1000, 50, 60, 120, 150, 3, '0,1,2,3,4', 0, ?)",
+            listOf(startedAt, samples),
         )
         return db.query("SELECT last_insert_rowid()") { it.long(0) }.single()
     }
 
+    private fun samples(db: JdbcDb, workout: Long) =
+        db.query(HistorySchema.SELECT_SAMPLES, listOf(workout.toString())) { r -> listOf(r.long(0), r.long(1), r.long(2), r.long(3)) to r.isNull(4) }
+
+    private fun workouts(db: JdbcDb) = db.rows("SELECT * FROM workout ORDER BY id", emptyList())
+
+    private fun count(db: JdbcDb, table: String) = db.query("SELECT count(*) FROM $table") { it.long(0).toInt() }.single()
+
     @Test
-    fun migration1to2KeepsEveryRowAndMovesSamples() {
-        createV1()
-        db.exec("INSERT INTO profile (name, weight_kg) VALUES ('Аня', 60)")
-        val w1 = insertV1Workout(1, 1000, "0:50:0:0;1:52:1:120;2:55:1:121")
-        val w2 = insertV1Workout(1, 2000, "")
-        val w3 = insertV1Workout(1, 3000, "0:50:0:0;зламано;1:50:0:0;1:60:0:0") // пошкоджена частина й повтор секунди
-        val before = db.query("SELECT * FROM workout ORDER BY id") { r -> (0 until 13).map { r.string(it) } }
-
-        HistorySchema.migrate(db, 1, 2)
-
-        assertEquals(before, db.query("SELECT * FROM workout ORDER BY id") { r -> (0 until 13).map { r.string(it) } }, "workout незмінний (і samples теж — для коду v1)")
-        assertEquals(listOf("Аня"), db.query("SELECT name FROM profile") { it.string(0) })
-        val s1 = db.query(HistorySchema.SELECT_SAMPLES, listOf(w1.toString())) { r -> listOf(r.long(0), r.long(1), r.long(2), r.long(3)) to r.isNull(4) }
-        assertEquals(listOf(listOf(0L, 50L, 0L, 0L), listOf(1L, 52L, 1L, 120L), listOf(2L, 55L, 1L, 121L)), s1.map { it.first })
-        assertTrue(s1.all { it.second }, "дистанція записів v1 невідома (NULL)")
-        assertEquals(0, db.query(HistorySchema.SELECT_SAMPLES, listOf(w2.toString())) { 1 }.size)
-        assertEquals(2, db.query(HistorySchema.SELECT_SAMPLES, listOf(w3.toString())) { 1 }.size)
+    fun oldBaseNewBuildThenOldBuildAgain() {
+        var w1 = 0L
+        var w3 = 0L
+        var before = emptyList<List<String?>>()
+        connect().use { db ->
+            oldBuild.open(db)
+            db.exec("INSERT INTO profile (name, weight_kg) VALUES ('Аня', 60)")
+            w1 = insertWorkout(db, 1000, "0:50:0:0;1:52:1:120;2:55:1:121")
+            insertWorkout(db, 2000, "")
+            w3 = insertWorkout(db, 3000, "0:50:0:0;зламано;1:50:0:0;1:60:0:0") // пошкоджена частина й повтор секунди
+            before = workouts(db)
+        }
+        connect().use { db ->
+            newBuild.open(db)
+            assertEquals(1, db.userVersion, "версія не змінилась")
+            assertEquals(before, workouts(db), "workout незмінний (і samples теж — для старої збірки)")
+            assertEquals(listOf("Аня"), db.query("SELECT name FROM profile") { it.string(0) })
+            val s1 = samples(db, w1)
+            assertEquals(listOf(listOf(0L, 50L, 0L, 0L), listOf(1L, 52L, 1L, 120L), listOf(2L, 55L, 1L, 121L)), s1.map { it.first })
+            assertTrue(s1.all { it.second }, "дистанція старих записів невідома (NULL)")
+            assertEquals(2, samples(db, w3).size)
+        }
+        // Відкат OTA: стара збірка відкриває базу без винятку і пише своє тренування.
+        var w4 = 0L
+        connect().use { db ->
+            oldBuild.open(db)
+            assertEquals(1, db.userVersion)
+            w4 = insertWorkout(db, 4000, "0:40:0:0;1:41:0:0")
+            db.exec("DELETE FROM workout WHERE id = ?", listOf(w1)) // каскад і в старій збірці
+        }
+        connect().use { db ->
+            newBuild.open(db)
+            assertEquals(0, samples(db, w1).size)
+            assertEquals(2, samples(db, w4).size, "тренування старої збірки перенесено")
+            val total = count(db, "workout_sample")
+            newBuild.open(db)
+            assertEquals(total, count(db, "workout_sample"), "повторне відкриття нічого не дублює")
+            assertEquals(0, HistorySchema.ensureSamples(db))
+        }
     }
 
     @Test
-    fun freshSchemaEqualsMigratedSchema() {
-        createV1()
-        HistorySchema.migrate(db, 1, HistorySchema.VERSION)
-        val migrated = listOf("profile", "workout", "workout_sample").associateWith { db.columns(it) }
-        val fresh = JdbcDb.memory()
-        try {
-            HistorySchema.create(fresh)
-            assertEquals(migrated, listOf("profile", "workout", "workout_sample").associateWith { fresh.columns(it) })
-        } finally {
-            fresh.connection.close()
+    fun devBaseAtVersion2GoesBackTo1AndOpensInOldBuild() {
+        connect().use { db ->
+            newBuild.open(db)
+            db.exec("INSERT INTO profile (name) VALUES ('A')")
+            insertWorkout(db, 1, "0:50:0:0")
+            db.userVersion = 2 // dev-збірка етапу 5 до цього рішення
+        }
+        connect().use { db ->
+            newBuild.open(db)
+            assertEquals(1, db.userVersion)
+            assertEquals(1, count(db, "workout_sample"))
+        }
+        connect().use { db ->
+            oldBuild.open(db) // не кидає «Can't downgrade»
+            assertEquals(1, count(db, "workout"))
+        }
+    }
+
+    @Test
+    fun freshSchemaEqualsUpgradedOldSchema() {
+        val tables = listOf("profile", "workout", "workout_sample")
+        val upgraded = connect().use { db ->
+            oldBuild.open(db)
+            newBuild.open(db)
+            tables.associateWith { db.columns(it) }
+        }
+        JdbcDb.memory().use { fresh ->
+            newBuild.open(fresh)
+            assertEquals(upgraded, tables.associateWith { fresh.columns(it) })
+            assertEquals(1, fresh.userVersion)
         }
     }
 
     @Test
     fun deletingWorkoutOrProfileDeletesSamples() {
-        HistorySchema.create(db)
-        db.exec("INSERT INTO profile (name) VALUES ('A')")
-        val w = insertV1Workout(1, 1, "")
-        db.exec(HistorySchema.INSERT_SAMPLE, listOf(w, 0, 50, 0, 0, 0))
-        db.exec(HistorySchema.INSERT_SAMPLE, listOf(w, 0, 99, 0, 0, 0)) // повтор секунди ігнорується
-        db.exec(HistorySchema.INSERT_SAMPLE, listOf(w, 1, 50, 0, 0, 1))
-        assertEquals(2, db.query("SELECT count(*) FROM workout_sample") { it.long(0) }.single().toInt())
-        db.exec("DELETE FROM profile")
-        assertEquals(0, db.query("SELECT count(*) FROM workout_sample") { it.long(0) }.single().toInt())
+        JdbcDb.memory().use { db ->
+            newBuild.open(db)
+            db.exec("INSERT INTO profile (name) VALUES ('A')")
+            val w = insertWorkout(db, 1, "")
+            db.execBatch(HistorySchema.INSERT_SAMPLE, listOf(listOf(w, 0, 50, 0, 0, 0), listOf(w, 0, 99, 0, 0, 0), listOf(w, 1, 50, 0, 0, 1)))
+            assertEquals(2, count(db, "workout_sample"), "повтор секунди ігнорується")
+            db.exec("DELETE FROM profile")
+            assertEquals(0, count(db, "workout_sample"))
+        }
     }
 
     @Test
-    fun unsupportedMigrationsAreRejected() {
-        assertFailsWith<IllegalArgumentException> { HistorySchema.migrate(db, 0, 2) }
-        assertFailsWith<IllegalArgumentException> { HistorySchema.migrate(db, 2, 1) }
-        assertFailsWith<IllegalArgumentException> { HistorySchema.migrate(db, 1, HistorySchema.VERSION + 1) }
+    fun foreignSampleTableFailsWithoutTouchingWorkouts() {
+        JdbcDb.memory().use { db ->
+            oldBuild.open(db)
+            db.exec("INSERT INTO profile (name) VALUES ('A')")
+            insertWorkout(db, 1, "0:50:0:0")
+            db.exec("CREATE TABLE workout_sample (x INTEGER)") // чужа таблиця з тим самим ім'ям
+            assertFailsWith<Exception> { HistorySchema.ensureSamples(db) }
+            assertEquals(1, count(db, "workout"))
+        }
     }
 
     @Test
@@ -152,4 +273,10 @@ class HistorySchemaTest {
         assertEquals(s.map { it.copy(distanceMeters = null) }, LegacySamples.decode(LegacySamples.encode(s)))
         assertEquals(emptyList(), LegacySamples.decode(""))
     }
+}
+
+private inline fun <T> JdbcDb.use(block: (JdbcDb) -> T): T = try {
+    block(this)
+} finally {
+    connection.close()
 }

@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.util.Log
 import io.github.lakie.treadmill.console.HistoryEntry
 import io.github.lakie.treadmill.console.HistoryStore
 import io.github.lakie.treadmill.console.Profile
@@ -19,8 +20,8 @@ import io.github.lakie.treadmill.export.SqlRow
 
 /**
  * Локальна БД консолі (ADR 0001, Р8): профілі, історія тренувань, семпли 1 Гц. Звичайний
- * SQLiteOpenHelper замість Room — див. docs/dev/ui.md («Чому не Room»). Схема й міграції — у
- * `:export` ([HistorySchema], з тестами на JVM). Одна на процес: її ділять консоль і [HistoryProvider].
+ * SQLiteOpenHelper замість Room — див. docs/dev/ui.md («Чому не Room»). Схема — у `:export`
+ * ([HistorySchema], з тестами на JVM): `user_version` завжди 1, таблиця семплів додається в [onOpen]. Одна на процес: її ділять консоль і [HistoryProvider].
  */
 internal class ConsoleDb private constructor(context: Context) : SQLiteOpenHelper(context, NAME, null, HistorySchema.VERSION) {
     override fun onCreate(db: SQLiteDatabase) {
@@ -32,8 +33,19 @@ internal class ConsoleDb private constructor(context: Context) : SQLiteOpenHelpe
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Уже в транзакції SQLiteOpenHelper: помилка відкочує всю міграцію, дані лишаються у v1.
-        HistorySchema.migrate(AndroidSqlDb(db), oldVersion, newVersion)
+        // Версія 1 — єдина: нові таблиці додаються ідемпотентно в onOpen, user_version не росте,
+        // щоб попередня збірка відкривала базу після відкату OTA (Р7).
+    }
+
+    /**
+     * Без дій: схема та сама. Так dev-бази з `user_version = 2` (етап 5 до рішення про відкат)
+     * повертаються до 1 (SQLiteOpenHelper ставить версію сам), і майбутній відкат не падає.
+     */
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    /** Таблиця семплів і перенесення тренувань без семплів — на кожному відкритті, ідемпотентно. */
+    override fun onOpen(db: SQLiteDatabase) {
+        if (!db.isReadOnly) HistorySchema.ensureSamples(AndroidSqlDb(db))
     }
 
     companion object {
@@ -44,6 +56,21 @@ internal class ConsoleDb private constructor(context: Context) : SQLiteOpenHelpe
 
         @Synchronized
         fun get(context: Context): ConsoleDb = instance ?: ConsoleDb(context.applicationContext).also { instance = it }
+
+        /**
+         * Відкрити базу у фоні на старті процесу: перше відкриття може переносити семпли. Якщо UI
+         * звернеться раніше, він дочекається того самого відкриття (getWritableDatabase синхронізований).
+         */
+        fun warmUp(context: Context) {
+            val db = get(context)
+            Thread({
+                try {
+                    db.writableDatabase
+                } catch (e: RuntimeException) {
+                    Log.w("ConsoleDb", "відкриття БД", e)
+                }
+            }, "console-db-open").start()
+        }
     }
 }
 
@@ -51,6 +78,35 @@ internal class ConsoleDb private constructor(context: Context) : SQLiteOpenHelpe
 internal class AndroidSqlDb(private val db: SQLiteDatabase) : SqlDb {
     override fun exec(sql: String, args: List<Any?>) {
         if (args.isEmpty()) db.execSQL(sql) else db.execSQL(sql, args.toTypedArray())
+    }
+
+    override fun execBatch(sql: String, rows: List<List<Any?>>) {
+        if (rows.isEmpty()) return
+        db.compileStatement(sql).use { st ->
+            for (row in rows) {
+                st.clearBindings()
+                row.forEachIndexed { i, v ->
+                    when (v) {
+                        null -> st.bindNull(i + 1)
+                        is Long -> st.bindLong(i + 1, v)
+                        is Int -> st.bindLong(i + 1, v.toLong())
+                        is String -> st.bindString(i + 1, v)
+                        else -> throw IllegalArgumentException("тип ${v.javaClass.simpleName}")
+                    }
+                }
+                st.executeInsert()
+            }
+        }
+    }
+
+    override fun <T> inTransaction(block: () -> T): T {
+        // Вкладені транзакції SQLite на Android підтримує (onCreate уже в транзакції).
+        db.beginTransaction()
+        try {
+            return block().also { db.setTransactionSuccessful() }
+        } finally {
+            db.endTransaction()
+        }
     }
 
     override fun <T> query(sql: String, args: List<String>, row: (SqlRow) -> T): List<T> =
@@ -118,7 +174,7 @@ internal class SqlProfileStore(private val db: ConsoleDb, private val prefs: Sha
 
 /**
  * Історія в SQLite. Семпли — у `workout_sample` (з дистанцією); у `workout.samples` дублюємо їх у
- * форматі v1, щоб базу v2 міг прочитати код попередньої версії (відкат OTA, Р7).
+ * форматі v1, щоб збірка етапу 3 після відкату OTA бачила графіки (Р7).
  *
  * @param onChange після запису чи видалення — сповістити спостерігачів ContentProvider.
  */

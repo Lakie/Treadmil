@@ -24,6 +24,8 @@ class HistoryProvider : ContentProvider() {
     private lateinit var matcher: UriMatcher
 
     override fun onCreate(): Boolean {
+        // Найраніша точка процесу консолі: перше відкриття БД (перенесення семплів) — у фоні.
+        ConsoleDb.warmUp(context!!)
         val authority = authority(context!!)
         matcher = UriMatcher(UriMatcher.NO_MATCH).apply {
             addURI(authority, HistoryContract.PATH_WORKOUTS, WORKOUTS)

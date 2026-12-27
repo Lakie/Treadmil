@@ -155,6 +155,7 @@ class SettingsPage(shell: Shell) : PageView(shell) {
                 }
             }
         }, lp(MATCH, a.dp(72)).apply { bottomMargin = a.dp(16) })
+        text("Файли з пульсом і тренуваннями потрапляють у загальну теку Download — їх можуть прочитати інші застосунки.", Palette.WARN, 24)
         text("Збережене тренування профілю одразу записується у ${FileSink.DIR_DISPLAY} як TCX (Strava, Garmin Connect) і CSV (таблиця). Файли видно через USB.", Palette.TEXT_3, 24)
         text("Одне тренування — кнопки «Експорт» і «Поділитися» на сторінці тренування в Історії.", Palette.TEXT_3, 24)
         text("Пульс і тренування нікуди не надсилаються без вашої дії. Google Health — у наступних версіях.", Palette.TEXT_3, 24)

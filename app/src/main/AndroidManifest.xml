@@ -96,8 +96,7 @@
             android:authorities="${applicationId}.history"
             android:exported="true"
             android:grantUriPermissions="false"
-            android:readPermission="${applicationId}.permission.READ_HISTORY"
-            android:writePermission="${applicationId}.permission.READ_HISTORY" />
+            android:readPermission="${applicationId}.permission.READ_HISTORY" />
 
         <!-- Файл «Поділитися»: не експортується, доступ лише за тимчасовим дозволом на конкретний URI. -->
         <provider
