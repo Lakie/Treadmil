@@ -4,6 +4,7 @@ import android.app.IntentService
 import android.content.Context
 import android.content.Intent
 import io.github.lakie.treadmill.updater.BundledTrust
+import io.github.lakie.treadmill.updater.HealthSignalLog
 import io.github.lakie.treadmill.updater.HealthVerdict
 import io.github.lakie.treadmill.updater.diag.TlsCheck
 import javax.net.ssl.HttpsURLConnection
@@ -39,7 +40,8 @@ class UpdateService : IntentService("treadmill-updater") {
             ACTION_APP_HEALTHY -> {
                 val code = intent.getIntExtra(Agent.EXTRA_VERSION_CODE, -1)
                 // Джерело — щоб на пристрої відрізнити сигнал сервісу :link від консолі (run-1102.md).
-                log.append("сигнал «здорова» $code (${Agent.healthSourceLabel(intent.getStringExtra(Agent.EXTRA_SOURCE))})")
+                // Кожен сигнал, і повторний теж: інакше пізній сигнал :link на пристрої не видно (run-1110.md).
+                log.append(HealthSignalLog.line(code, Agent.healthSourceLabel(intent.getStringExtra(Agent.EXTRA_SOURCE)), Agent.store(this).pending))
                 engine.onHealthy(code)
             }
             ACTION_ROLLBACK -> engine.rollBackManually()
