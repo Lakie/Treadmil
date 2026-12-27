@@ -88,7 +88,7 @@ public class CompanionSession(private val config: CompanionConfig) {
     @Volatile
     private var rttMs = -1L
 
-    private val dispatcher = StreamDispatcher(object : StreamSink {
+    private val dispatcher: StreamDispatcher = StreamDispatcher(object : StreamSink {
         override fun onVideoConfig(config: H264Config) {
             video.configure(config)
             if (config.width != videoWidth || config.height != videoHeight) {

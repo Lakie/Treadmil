@@ -67,7 +67,7 @@ class MainActivity : Activity(), CompanionSession.Listener {
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            setGravity(Gravity.CENTER_VERTICAL)
             listOf(host, connect, route, back, home, centre).forEach { addView(it) }
         }
         val info = LinearLayout(this).apply {
