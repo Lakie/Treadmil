@@ -149,6 +149,8 @@ class GarminApiTest {
     @Test
     fun profileNameIsOptional() {
         server.enqueue(json(200, """{"displayName":"runner42","userName":"u@x.com"}"""))
+        assertEquals("u@x.com", api.profileName(tokens()))
+        server.enqueue(json(200, """{"displayName":"runner42","userName":""}"""))
         assertEquals("runner42", api.profileName(tokens()))
         server.enqueue(MockResponse().setResponseCode(500))
         assertNull(api.profileName(tokens()))

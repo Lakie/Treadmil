@@ -163,14 +163,17 @@ public class GarminApi(private val http: OkHttpClient, private val config: Garmi
         return tokens.withAccess(access, clock() + expiresIn * 1000)
     }
 
-    /** Ім'я акаунта (`displayName` або `userName`) — лише для показу, після маскування. */
+    /**
+     * Ім'я акаунта для показу (після маскування): `userName` (зазвичай email), інакше `fullName`
+     * чи `displayName` (у Garmin це часто випадковий ідентифікатор).
+     */
     public fun profileName(tokens: GarminTokens): String? = try {
         val req = Request.Builder().url("${config.connectApi}/userprofile-service/socialProfile")
             .header("User-Agent", config.userAgent)
             .header("Authorization", "Bearer ${tokens.accessToken}")
             .build()
         val json = call(req) { MiniJson.parseObject(it.bodyText()) }
-        json.str("displayName") ?: json.str("userName")
+        listOf("userName", "fullName", "displayName").firstNotNullOfOrNull { k -> json.str(k)?.takeIf { it.isNotBlank() } }
     } catch (_: GarminException) {
         null
     } catch (_: JsonException) {

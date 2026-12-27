@@ -121,6 +121,17 @@ public class GarminOutboxStore(private val db: SqlDb) {
         )
     }
 
+    /**
+     * Тренування, що чекає понад добу (наприклад, без мережі чи спроб), — постійна проблема
+     * [OutboxProblem.STUCK], навіть якщо жодної невдалої спроби не було.
+     */
+    public fun markStuck(now: Long) {
+        db.exec(
+            "UPDATE garmin_outbox SET problem = ? WHERE state = ? AND problem IS NULL AND queued_at <= ?",
+            listOf(OutboxProblem.STUCK.name, OutboxState.PENDING.name, now - OutboxPolicy.STUCK_AFTER_MS),
+        )
+    }
+
     /** «Надіслати в Garmin» вручну: знову в чергу зараз (і для надісланого — Garmin відповість «вже є»). */
     public fun resend(workoutId: Long, profileId: Long, now: Long) {
         if (!enqueue(workoutId, profileId, now)) {

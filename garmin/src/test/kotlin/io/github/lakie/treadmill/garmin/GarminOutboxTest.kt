@@ -92,6 +92,15 @@ class GarminOutboxTest {
     }
 
     @Test
+    fun stuckWithoutAttempts() {
+        store.enqueue(1, 10, 0)
+        store.enqueue(2, 10, 1000)
+        store.markStuck(OutboxPolicy.STUCK_AFTER_MS)
+        assertEquals(OutboxProblem.STUCK, store.get(1)!!.problem)
+        assertNull(store.get(2)!!.problem)
+    }
+
+    @Test
     fun backoffDoublesAndCaps() {
         assertEquals(60_000L, OutboxPolicy.backoff(1))
         assertEquals(120_000L, OutboxPolicy.backoff(2))
