@@ -330,8 +330,14 @@ jobs:
             title="dev: ${GITHUB_REF_NAME}"
             body="Ковзна dev-збірка гілки ${GITHUB_REF_NAME}. ${notes}"
             # 1. Тег — на поточний коміт (перемістити або створити).
+            #    GITHUB_TOKEN не може перемістити тег через коміти, що змінюють .github/workflows
+            #    (403 «Resource not accessible by integration», потрібен дозвіл workflows, якого в
+            #    токена немає). Тоді тег лишається на попередньому коміті, а реліз і активи
+            #    оновлюються як завжди: агент бере коміт зі збірки з manifest.json (gitSha), не з тегу.
             if gh api "$api/git/ref/tags/$TAG" >/dev/null 2>&1; then
-              retry gh api -X PATCH "$api/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+              if ! retry gh api -X PATCH "$api/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null; then
+                echo "::warning title=Тег не переміщено::$TAG лишається на попередньому коміті (ймовірно, коміт змінює workflow). Реліз і активи оновлюються; коміт збірки — у manifest.json."
+              fi
             else
               retry gh api -X POST "$api/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
             fi
