@@ -27,7 +27,7 @@ USB-вхід на корпусі доріжки фізично під'єднан
 
 ## Рушій: вбудований `MediaPlayer`
 
-Рушій прихований за інтерфейсом `PlaybackEngine` / `PlaybackSession` (`app/.../usb/PlaybackEngine.kt`). Вбудований рушій `BuiltinEngine` — одна з реалізацій. Інший рушій (плагін, див. `media-plugins.md`) підключається ще однією реалізацією в `PlaybackEngines`, без змін в UI.
+Рушій прихований за інтерфейсом `PlaybackEngine` / `PlaybackSession` (`app/.../usb/PlaybackEngine.kt`). Вбудований рушій `BuiltinEngine` — одна з реалізацій. Друга — файлові плагіни (`PluginEngine`, код плагіна лише в ізольованому процесі, `media-plugins.md`). Вибір рушія — у `PlaybackEngines`, UI від нього не залежить.
 
 Чому `MediaPlayer`, а не Media3 ExoPlayer:
 

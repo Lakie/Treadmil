@@ -79,6 +79,7 @@ class MediaPage(shell: Shell) : PageView(shell) {
         usb.view.visibility = View.GONE
         UsbVolumes.start(a)
         MusicPlayer.init(a)
+        io.github.lakie.treadmill.app.plugin.MediaPlugins.init(a)
     }
 
     /** Плитка «Флешка» (лаунчер або цей вибір). */

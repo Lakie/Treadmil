@@ -7,7 +7,11 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
+import io.github.lakie.treadmill.app.plugin.MediaPlugins
+import io.github.lakie.treadmill.app.plugin.PluginEngine
 import io.github.lakie.treadmill.diag.Diag
+import io.github.lakie.treadmill.mediaplugins.EngineChoice
+import io.github.lakie.treadmill.mediaplugins.EngineChooser
 import io.github.lakie.treadmill.usbmedia.MediaFilter
 import io.github.lakie.treadmill.usbmedia.MediaKind
 import io.github.lakie.treadmill.usbmedia.PlaybackError
@@ -47,16 +51,39 @@ interface PlaybackSession {
     fun release()
 }
 
-/** Доступні рушії: першим — вбудований (за замовчуванням). */
+/**
+ * Доступні рушії: вбудований (за замовчуванням) і ввімкнені файлові плагіни (docs/dev/media-plugins.md,
+ * код плагінів — лише в ізольованому процесі). Вибір — [EngineChooser]: пріоритет плагіна для
+ * розширення з налаштувань, інакше вбудований, якщо знає формат, інакше плагін, що його оголосив.
+ */
 object PlaybackEngines {
     val builtin: PlaybackEngine = BuiltinEngine
 
-    val all: List<PlaybackEngine> get() = listOf(builtin)
+    private fun plugins() = MediaPlugins.list()
 
-    /** Перший рушій, що знає цей тип файлу. */
-    fun forFile(fileName: String): PlaybackEngine? = all.firstOrNull { it.kindOf(fileName) != null }
+    /** Рушій для файлу; null — формат ніхто не бере. */
+    fun forFile(fileName: String): PlaybackEngine? = engineFor(
+        EngineChooser.choose(fileName, plugins(), MediaPlugins.priority(PluginManifestExt.of(fileName))),
+    )
 
-    fun kindOf(fileName: String): MediaKind? = all.firstNotNullOfOrNull { it.kindOf(fileName) }
+    /** Що спробувати, коли [failed] не відтворив файл (вбудований → плагін; плагін → інший плагін). */
+    fun fallbackFor(fileName: String, failed: PlaybackEngine): PlaybackEngine? {
+        val exclude = (failed as? PluginEngine)?.let { setOf(it.pluginId) }.orEmpty()
+        val choice = EngineChooser.choose(fileName, plugins(), null, builtinFailed = true, exclude = exclude)
+        return (choice as? EngineChoice.Plugin)?.let { PluginEngine(it.plugin) }
+    }
+
+    fun kindOf(fileName: String): MediaKind? = EngineChooser.kindOf(fileName, plugins())
+
+    private fun engineFor(c: EngineChoice): PlaybackEngine? = when (c) {
+        EngineChoice.Builtin -> builtin
+        is EngineChoice.Plugin -> PluginEngine(c.plugin)
+        is EngineChoice.Unsupported -> null
+    }
+}
+
+private object PluginManifestExt {
+    fun of(name: String): String = name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
 }
 
 /**

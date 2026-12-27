@@ -130,6 +130,10 @@ dependencies {
     implementation(project(":diag"))
     // Музика й відео з флешки: фільтр, черга, томи (docs/dev/usb-media.md).
     implementation(project(":usb-media"))
+    // Файлові плагіни програвання: контракт (Apache) і логіка; код плагіна — лише в ізольованому
+    // процесі :plugin (docs/dev/media-plugins.md).
+    implementation(project(":media-plugin-api"))
+    implementation(project(":media-plugins"))
     implementation(libs.okhttp)
     // Приймач компаньйона (етап 7) — окремий процес :companion; консоль керує ним через CompanionClient.
     implementation(project(":companion"))

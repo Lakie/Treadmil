@@ -116,12 +116,12 @@ object MusicPlayer {
         changed()
     }
 
-    private fun openCurrent() {
+    private fun openCurrent(engineOverride: PlaybackEngine? = null) {
         val ctx = app ?: return
         val track = queue?.current ?: return close()
         session?.release()
         message = null
-        val engine = PlaybackEngines.forFile(track.name) ?: PlaybackEngines.builtin
+        val engine = engineOverride ?: PlaybackEngines.forFile(track.name) ?: PlaybackEngines.builtin
         var self: PlaybackSession? = null
         self = engine.open(ctx, track.id, track.name, null) { s ->
             if (session !== self) return@open // колбек старого сеансу
@@ -129,10 +129,17 @@ object MusicPlayer {
             when (s.status) {
                 PlayerStatus.COMPLETED -> if (queue?.hasNext() == true) next() else changed()
                 PlayerStatus.ERROR -> {
-                    message = s.error
                     session?.release()
                     session = null
-                    changed()
+                    // Рушій не впорався — один раз спробувати інший (вбудований → плагін, що оголосив формат).
+                    val fallback = if (engineOverride == null) PlaybackEngines.fallbackFor(track.name, engine) else null
+                    if (fallback != null) {
+                        Diag.log("media", "музика: інший рушій ${fallback.id}")
+                        openCurrent(fallback)
+                    } else {
+                        message = s.error
+                        changed()
+                    }
                 }
                 else -> changed()
             }

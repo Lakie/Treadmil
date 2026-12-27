@@ -70,6 +70,9 @@ class UsbMediaView(private val a: Activity, private val onClose: () -> Unit) {
     private val videoMessage = a.label("", 26, Palette.TEXT).apply { gravity = Gravity.CENTER }
     private val videoTime = a.label("", 22, Palette.TEXT_2)
     private val videoToggle = a.button("⏸", 28) { toggleVideo() }
+    private val retryButton = a.button("", 24, Palette.PRIMARY, Palette.ON_PRIMARY) { retryWithFallback() }
+    private var videoEngine: PlaybackEngine? = null
+    private var videoFallback: PlaybackEngine? = null
 
     private var volume: Volume? = null
     private var dir: File? = null
@@ -112,6 +115,8 @@ class UsbMediaView(private val a: Activity, private val onClose: () -> Unit) {
         videoPanel.addView(vhead)
         videoBox.addView(surfaceView, flp(MATCH, MATCH))
         videoBox.addView(videoMessage, flp(MATCH, MATCH))
+        videoBox.addView(retryButton, flp(WRAP, a.dp(72), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = a.dp(32) })
+        retryButton.visibility = View.GONE
         videoPanel.addView(videoBox, lp(MATCH, 0, 1f).apply { topMargin = a.dp(12) })
         val controls = a.horizontal()
         controls.addView(a.button("−10 с", 22) { seekBy(-10_000) }, lp(WRAP, a.dp(64)))
@@ -297,7 +302,7 @@ class UsbMediaView(private val a: Activity, private val onClose: () -> Unit) {
 
     // ---- відео ----
 
-    private fun openVideo(n: MediaNode, startMs: Long = 0, autoplay: Boolean = true) {
+    private fun openVideo(n: MediaNode, startMs: Long = 0, autoplay: Boolean = true, engineOverride: PlaybackEngine? = null) {
         MusicPlayer.pausePlayback()
         closeVideoSession()
         videoNode = n
@@ -307,7 +312,9 @@ class UsbMediaView(private val a: Activity, private val onClose: () -> Unit) {
         browser.visibility = View.GONE
         videoPanel.visibility = View.VISIBLE
         Diag.log("media", "відео у вікні")
-        val engine = PlaybackEngines.forFile(n.name) ?: PlaybackEngines.builtin
+        val engine = engineOverride ?: PlaybackEngines.forFile(n.name) ?: PlaybackEngines.builtin
+        videoEngine = engine
+        videoFallback = null
         var self: PlaybackSession? = null
         self = engine.open(a, n.id, n.name, if (surfaceReady) surfaceView.holder.surface else null) { s ->
             if (video !== self) return@open
@@ -322,6 +329,15 @@ class UsbMediaView(private val a: Activity, private val onClose: () -> Unit) {
 
     private fun renderVideo() {
         val s = videoState
+        // Рушій не впорався — запропонувати плагін, що оголосив цей формат.
+        val failedNode = videoNode
+        val failedEngine = videoEngine
+        if (s.status == PlayerStatus.ERROR && videoFallback == null && failedNode != null && failedEngine != null) {
+            videoFallback = PlaybackEngines.fallbackFor(failedNode.name, failedEngine)
+        }
+        val fb = videoFallback
+        retryButton.visibility = if (s.status == PlayerStatus.ERROR && fb != null) View.VISIBLE else View.GONE
+        if (fb != null) retryButton.text = "Спробувати плагіном «${fb.name}»"
         videoToggle.text = if (s.status == PlayerStatus.PLAYING) "⏸" else "▶"
         videoTime.text = if (s.durationMs > 0) "${time(s.positionMs)} / ${time(s.durationMs)}" else ""
         when (s.status) {
@@ -341,6 +357,12 @@ class UsbMediaView(private val a: Activity, private val onClose: () -> Unit) {
             }
             else -> videoMessage.visibility = View.GONE
         }
+    }
+
+    private fun retryWithFallback() {
+        val n = videoNode ?: return
+        val f = videoFallback ?: return
+        openVideo(n, videoState.positionMs, engineOverride = f)
     }
 
     private fun toggleVideo() {

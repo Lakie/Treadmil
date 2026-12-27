@@ -57,6 +57,7 @@ class UsbVideoActivity : Activity() {
         surface.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
                 surfaceReady = true
+                surfaceHolder = holder
                 session?.setSurface(holder.surface)
             }
 
@@ -68,10 +69,24 @@ class UsbVideoActivity : Activity() {
             }
         })
         UsbVolumes.addRemovalListener(removal)
-        val engine = PlaybackEngines.forFile(title) ?: PlaybackEngines.builtin
+        mediaTitle = title
+        openWith(PlaybackEngines.forFile(title) ?: PlaybackEngines.builtin, start, fallbackAllowed = true)
+    }
+
+    private var mediaTitle = ""
+
+    private fun openWith(engine: PlaybackEngine, start: Long, fallbackAllowed: Boolean) {
         var self: PlaybackSession? = null
-        self = engine.open(this, source, title, null) { s ->
+        self = engine.open(this, source, mediaTitle, if (surfaceReady) surfaceHolder?.surface else null) { s ->
             if (session !== self) return@open
+            // Рушій не впорався — один раз інший (вбудований → плагін, що оголосив формат).
+            val fallback = if (s.status == PlayerStatus.ERROR && fallbackAllowed) PlaybackEngines.fallbackFor(mediaTitle, engine) else null
+            if (fallback != null) {
+                session?.release()
+                session = null
+                openWith(fallback, state.positionMs, fallbackAllowed = false)
+                return@open
+            }
             state = s
             render()
         }
@@ -79,6 +94,8 @@ class UsbVideoActivity : Activity() {
         if (start > 0) self.seekTo(start)
         self.play()
     }
+
+    private var surfaceHolder: SurfaceHolder? = null
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)

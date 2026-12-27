@@ -109,6 +109,14 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
 
+        <!-- Плагіни програвання (docs/dev/media-plugins.md): ізольований процес без наших дозволів,
+             даних і мережі; єдине місце, де виконується код плагіна. Не експортується. -->
+        <service
+            android:name=".app.plugin.PluginHostService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":plugin" />
+
         <!-- Тонка панель поверх чужих застосунків: головний процес консолі, не експортується. -->
         <service
             android:name=".app.panel.PanelService"

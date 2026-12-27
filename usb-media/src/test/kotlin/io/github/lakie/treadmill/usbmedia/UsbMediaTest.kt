@@ -186,7 +186,7 @@ class UsbMediaTest {
         )
         val bad = roots.flatMap { r ->
             r.walkTopDown().filter { it.isFile && it.extension == "kt" }.flatMap { f ->
-                f.readLines().mapIndexedNotNull { i, l -> if (forbidden.containsMatchIn(l.substringBefore("//"))) "${f.name}:${i + 1}: ${l.trim()}" else null }
+                f.readLines().mapIndexedNotNull { i, l -> if (!l.trimStart().startsWith("*") && forbidden.containsMatchIn(l.substringBefore("//"))) "${f.name}:${i + 1}: ${l.trim()}" else null }
             }
         }
         assertEquals(emptyList(), bad)

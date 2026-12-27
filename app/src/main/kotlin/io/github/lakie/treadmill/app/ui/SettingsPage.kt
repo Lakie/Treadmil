@@ -53,6 +53,7 @@ class SettingsPage(shell: Shell) : PageView(shell) {
         COMPANION("Компаньйон і звук"),
         PERMISSIONS("Дозволи застосунків"),
         ANDROID("Android і застосунки"),
+        PLUGINS("Плагіни"),
         DIAGNOSTICS("Діагностика"),
         ABOUT("Про доріжку"),
     }
@@ -118,6 +119,7 @@ class SettingsPage(shell: Shell) : PageView(shell) {
             Section.COMPANION -> companion()
             Section.PERMISSIONS -> permissions()
             Section.ANDROID -> android()
+            Section.PLUGINS -> io.github.lakie.treadmill.app.plugin.PluginSettings(a, content) { open(Section.PLUGINS) }.build()
             Section.DIAGNOSTICS -> diagnosticsSection()
             Section.ABOUT -> about()
         }
