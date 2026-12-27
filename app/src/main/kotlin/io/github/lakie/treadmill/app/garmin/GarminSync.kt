@@ -78,8 +78,9 @@ internal class GarminSync(
     var problems: Map<Long, Set<OutboxProblem>> = emptyMap()
         private set
 
+    /** Профілі з токенами; читаємо одразу (маленькі prefs), щоб статус не блимав «не під'єднано». */
     @Volatile
-    private var linked: Set<Long> = emptySet()
+    private var linked: Set<Long> = vault.linkedProfiles()
 
     /** Росте з кожною зміною черги — UI перечитує статуси лише тоді. */
     @Volatile
@@ -90,7 +91,6 @@ internal class GarminSync(
     private val posted = HashSet<Pair<Long, OutboxProblem>>()
 
     init {
-        bg.post { linked = vault.linkedProfiles() }
         // Перший прохід — коли консоль уже піднялась (beltIdle читає стан, якого ще може не бути).
         bg.postDelayed(tick, START_DELAY_MS)
         @Suppress("DEPRECATION") // CONNECTIVITY_ACTION — на API 23 динамічний приймач працює.
