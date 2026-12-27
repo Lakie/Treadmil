@@ -57,7 +57,7 @@ object Agent {
             ),
             http = OkHttpOta(trust),
             packages = AndroidPackages(app),
-            installer = SuInstaller(app),
+            installer = SystemInstaller(app),
             store = store(app),
             // Порт має одного власника: поки сервіс його тримає, стан — з ITreadmill (Р7.1).
             gate = { GateResolver.resolve(treadmill.gateView()) { SerialGate(log::append).probePort() } },

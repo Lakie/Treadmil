@@ -44,4 +44,13 @@ class BundledTrustTest {
         assertTrue(tm.acceptedIssuers.size > 10)
         BundledTrust.sslContext(tm)
     }
+
+    @Test
+    fun `bundled roots include the anchors GitHub served to R804 - ISRG Root X1 and USERTrust ECC`() {
+        // П8 (27.12.2026): objects/release-assets/codeload.githubusercontent.com — ISRG Root X1, якого
+        // немає в системних CA Android 6; github.com — USERTrust ECC.
+        val subjects = BundledTrust.bundledCertificates().map { it.subjectX500Principal.name }
+        assertTrue(subjects.any { it.contains("CN=ISRG Root X1") }, subjects.toString())
+        assertTrue(subjects.any { it.contains("CN=USERTrust ECC Certification Authority") }, subjects.toString())
+    }
 }

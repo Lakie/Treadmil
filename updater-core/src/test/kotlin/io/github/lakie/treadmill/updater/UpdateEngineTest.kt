@@ -73,7 +73,10 @@ class UpdateEngineTest {
     private inner class FakeInstaller(val packages: FakePackages) : Installer {
         val installs = ArrayList<Pair<String, Boolean>>()
         var succeed = true
+        var silent = true
         var interactive = 0
+
+        override fun silentAvailable(): Boolean = silent
         var installAs: (File) -> Pair<String, Int>? = { null }
 
         override fun install(apk: File, allowDowngrade: Boolean): InstallResult {
@@ -168,6 +171,46 @@ class UpdateEngineTest {
         assertEquals(CheckOutcome.INTERACTIVE, engine().check(userConfirmed = true, allowInteractive = true))
         assertEquals(1, installer.interactive)
         assertNull(store.pending)
+    }
+
+    @Test
+    fun `way c - the schedule only prepares the file, the dialog opens on the human button after prepareForUpdate`() {
+        http.publish(manifestJson(1042))
+        installer.silent = false
+        var prepared = 0
+        val e = UpdateEngine(
+            EngineConfig("Lakie/Treadmil", verifier, appPkg, updPkg, 1041, workDir = File(dir, "ota")),
+            http, packages, installer, store, { gate }, { now }, { Long.MAX_VALUE },
+            beforeInstall = { prepared++; true }, log = { logs += it },
+        )
+        assertEquals(CheckOutcome.AWAITING_USER, e.check())
+        assertEquals(0, prepared, "з розкладу лінк не закриваємо")
+        assertEquals(0, installer.interactive)
+        assertNull(store.pending)
+        gate = TreadmillGate.BUSY
+        assertEquals(CheckOutcome.DEFERRED, e.check(userConfirmed = true, allowInteractive = true), "полотно рухається — діалогу немає")
+        assertEquals(0, installer.interactive)
+        gate = TreadmillGate.SAFE_IDLE
+        assertEquals(CheckOutcome.INTERACTIVE, e.check(userConfirmed = true, allowInteractive = true))
+        assertEquals(1, prepared)
+        assertEquals(1, installer.interactive)
+        assertTrue(installer.installs.isEmpty(), "тихого встановлення не пробуємо")
+        assertEquals(1042, requireNotNull(store.pending).newVersionCode, "чекаємо здоров'я нової версії")
+    }
+
+    @Test
+    fun `way c - a bad version cannot be rolled back automatically, it is only marked bad`() {
+        http.publish(manifestJson(1042))
+        installer.silent = false
+        val e = engine()
+        assertEquals(CheckOutcome.INTERACTIVE, e.check(userConfirmed = true, allowInteractive = true))
+        packages.versions[appPkg] = 1042 // людина підтвердила діалог
+        now += HealthCheck.DEFAULT_TIMEOUT_MILLIS + 60_000
+        assertTrue(e.evaluateHealth() is HealthVerdict.RollBack)
+        assertTrue(installer.installs.isEmpty())
+        assertEquals(setOf(1042), store.badVersions)
+        assertNull(store.pending)
+        assertEquals(false, e.rollBackManually())
     }
 
     private fun engineWith(inspector: ApkInspector?, signers: Set<String>, onWatch: () -> Unit = {}) = UpdateEngine(

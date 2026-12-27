@@ -22,8 +22,18 @@ public interface Packages {
 
 public data class InstallResult(val success: Boolean, val output: String)
 
-/** Тихе встановлення (`su 0 pm install -r`) і запасний шлях (системний діалог). */
+/**
+ * Встановлення APK (Р7.5). Основний спосіб на R804 — **c**: системний діалог, лише за дією людини,
+ * коли полотно стоїть. Тихий спосіб (a — `su 0 pm install`, b — priv-app) лише якщо [silentAvailable].
+ */
 public interface Installer {
+    /**
+     * Чи є тихе встановлення. На R804 `su 0` з uid застосунку заборонено (П7 = FAIL, 27.12.2026),
+     * тож за замовчуванням ні; тихий шлях вмикається окремим рішенням (спосіб b).
+     */
+    public fun silentAvailable(): Boolean = true
+
+    /** Тихе встановлення; лише якщо [silentAvailable]. */
     public fun install(apk: File, allowDowngrade: Boolean): InstallResult
 
     /** Спосіб c (Р7.5): системний діалог встановлення. Повертає, чи вдалося його показати. */
@@ -76,7 +86,12 @@ public data class EngineConfig(
 }
 
 /** Результат перевірки для сторінки агента. */
-public enum class CheckOutcome { DISABLED, ERROR, UP_TO_DATE, DEFERRED, REJECTED, INSTALLED, INSTALL_FAILED, INTERACTIVE }
+public enum class CheckOutcome {
+    DISABLED, ERROR, UP_TO_DATE, DEFERRED, REJECTED, INSTALLED, INSTALL_FAILED, INTERACTIVE,
+
+    /** Збірку завантажено й перевірено; встановлення — системним діалогом за кнопкою людини (спосіб c). */
+    AWAITING_USER,
+}
 
 /**
  * Один прохід OTA (ADR 0001, Р7.2–Р7.7) без Android: маніфест → підпис → канал → рішення →
@@ -201,6 +216,12 @@ public class UpdateEngine(
             log("$role: завантаження не вдалося: ${e.message}")
             return CheckOutcome.ERROR
         }
+        // Спосіб c: без людини нічого не встановлюємо і лінк не закриваємо — лише готуємо файл.
+        val silent = installer.silentAvailable()
+        if (!silent && !allowInteractive) {
+            log("$role: ${manifest.versionName} готово — натисніть «Встановити (доріжка стоїть)» на сторінці агента")
+            return CheckOutcome.AWAITING_USER
+        }
         // Гейт — ще раз безпосередньо перед встановленням (Р7.4).
         val again = UpdatePolicy.decide(manifest, role, pkg, installed, channel, regate(), userConfirmed)
         if (again !is UpdateDecision.Install) {
@@ -216,6 +237,18 @@ public class UpdateEngine(
             store.pending = PendingInstall(pkg, manifest.versionCode, installed.versionCode, previous?.path, clock())
             store.healthyVersionCode = null
             onHealthWatchStarted()
+        }
+        if (!silent) {
+            // Спосіб c: людина натиснула кнопку, полотно стоїть; чекання «здоровий» триває —
+            // якщо діалог скасують, перевірка здоров'я побачить стару версію (NotInstalled).
+            return if (installer.installInteractively(target)) {
+                log("$role: показано системний діалог встановлення ${manifest.versionName} (${manifest.versionCode})")
+                CheckOutcome.INTERACTIVE
+            } else {
+                log("$role: системний діалог встановлення не відкрився")
+                if (role == ROLE_APP) store.pending = null
+                CheckOutcome.INSTALL_FAILED
+            }
         }
         log("$role: встановлюю ${manifest.versionName} (${manifest.versionCode})")
         val r = installer.install(target, allowDowngrade = false)
@@ -298,8 +331,13 @@ public class UpdateEngine(
                     log("відкат з ${verdict.badVersionCode} відкладено: доріжка $g")
                     return HealthVerdict.RollBackDeferred(verdict.badVersionCode, "доріжка $g")
                 }
-                log("відкат з ${verdict.badVersionCode}: ${verdict.reason}")
                 store.pending = null
+                if (!installer.silentAvailable()) {
+                    // Системний діалог не встановлює старішу версію поверх новішої.
+                    log("версія ${verdict.badVersionCode} погана (${verdict.reason}); автоматичний відкат неможливий без тихого встановлення — потрібен adb (див. known-debt)")
+                    return verdict
+                }
+                log("відкат з ${verdict.badVersionCode}: ${verdict.reason}")
                 val r = installer.install(File(verdict.apkPath), allowDowngrade = true)
                 log(if (r.success) "відкат виконано" else "відкат не вдався: ${r.output.trim().take(MAX_LOG_OUTPUT)}")
             }
@@ -326,6 +364,10 @@ public class UpdateEngine(
         }
         packages.versionCode(config.appPackage)?.let { store.badVersions = store.badVersions + it }
         store.pending = null
+        if (!installer.silentAvailable()) {
+            log("ручний відкат неможливий без тихого встановлення (системний діалог не знижує версію) — потрібен adb")
+            return false
+        }
         val r = installer.install(f, allowDowngrade = true)
         log(if (r.success) "ручний відкат виконано" else "ручний відкат не вдався: ${r.output.trim().take(MAX_LOG_OUTPUT)}")
         return r.success

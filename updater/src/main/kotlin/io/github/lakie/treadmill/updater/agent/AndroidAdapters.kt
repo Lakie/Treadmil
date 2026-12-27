@@ -10,7 +10,6 @@ import io.github.lakie.treadmill.serial.SerialPort
 import io.github.lakie.treadmill.updater.ApkInfo
 import io.github.lakie.treadmill.updater.ApkInspector
 import io.github.lakie.treadmill.updater.GateClassifier
-import io.github.lakie.treadmill.updater.InstallCommands
 import io.github.lakie.treadmill.updater.InstallResult
 import io.github.lakie.treadmill.updater.Installer
 import io.github.lakie.treadmill.updater.OtaChannel
@@ -99,28 +98,30 @@ class AndroidPackages(private val context: Context) : Packages {
     }
 }
 
-/** Спосіб a (`su 0 pm install -r`) і спосіб c (системний діалог) з Р7.5. */
-class SuInstaller(private val context: Context) : Installer {
-    override fun install(apk: File, allowDowngrade: Boolean): InstallResult = try {
-        val process = ProcessBuilder(InstallCommands.install(apk.absolutePath, allowDowngrade))
-            .redirectErrorStream(true)
-            .start()
-        process.outputStream.close()
-        val output = process.inputStream.bufferedReader().use { it.readText() }
-        val code = process.waitFor()
-        InstallResult(code == 0 && InstallCommands.isSuccess(output), output)
-    } catch (e: IOException) {
-        InstallResult(false, "su недоступний: ${e.message}")
-    } catch (e: IllegalArgumentException) {
-        InstallResult(false, e.message.orEmpty())
-    }
+/**
+ * Встановлення за Р7.5. Основний спосіб — **c**: системний діалог `ACTION_INSTALL_PACKAGE`,
+ * який агент відкриває лише за кнопкою людини «Встановити (доріжка стоїть)», коли гейт і
+ * `prepareForUpdate` підтвердили спокій. Спосіб a (`su 0 pm install`) на R804 недоступний:
+ * `su: not allowed` для uid застосунку (П7 = FAIL, 27.12.2026), тож тихого шляху немає.
+ * Спосіб b (priv-app) — окреме рішення замовника.
+ *
+ * Для діалогу в Android 6 має бути ввімкнено «Невідомі джерела»
+ * (`settings put secure install_non_market_apps 1`), інакше система покаже блокування.
+ */
+class SystemInstaller(private val context: Context) : Installer {
+    override fun silentAvailable(): Boolean = false
 
+    override fun install(apk: File, allowDowngrade: Boolean): InstallResult =
+        InstallResult(false, "тихого встановлення немає (спосіб c — системний діалог за кнопкою)")
+
+    @Suppress("DEPRECATION") // ACTION_INSTALL_PACKAGE застарів з API 29; minSdk = 23.
     override fun installInteractively(apk: File): Boolean = try {
         // До API 24 file:// дозволено; інсталятору потрібен доступ на читання.
         apk.setReadable(true, false)
         apk.parentFile?.setExecutable(true, false)
-        val intent = Intent(Intent.ACTION_VIEW)
+        val intent = Intent(Intent.ACTION_INSTALL_PACKAGE)
             .setDataAndType(Uri.fromFile(apk), "application/vnd.android.package-archive")
+            .putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, context.packageName)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
         true
