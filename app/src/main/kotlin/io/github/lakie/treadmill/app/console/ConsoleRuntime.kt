@@ -20,6 +20,7 @@ import io.github.lakie.treadmill.console.Belt
 import io.github.lakie.treadmill.console.ConsoleController
 import io.github.lakie.treadmill.console.Features
 import io.github.lakie.treadmill.console.HistoryPolicy
+import io.github.lakie.treadmill.console.HistoryStore
 import io.github.lakie.treadmill.console.LinkStatus
 import io.github.lakie.treadmill.console.Profile
 import io.github.lakie.treadmill.console.ProfileManager
@@ -47,7 +48,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
 
     private val db = ConsoleDb(context)
     val profiles = ProfileManager(SqlProfileStore(db, prefs))
-    val history = SqlHistoryStore(db)
+    val history: HistoryStore = SqlHistoryStore(db)
     val machine = ScreenMachine()
     val recorder = SessionRecorder()
 

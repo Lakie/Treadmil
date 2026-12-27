@@ -39,7 +39,7 @@ class ConsentActivity : Activity() {
             setPadding(px(48), px(40), px(48), px(40))
             background = GradientDrawable().apply {
                 setColor(0xFF141A22.toInt())
-                cornerRadius = px(28).toFloat()
+                setCornerRadius(px(28).toFloat())
             }
         }
         card.addView(TextView(this).apply {
@@ -87,10 +87,10 @@ class ConsentActivity : Activity() {
         setText(text)
         textSize = 28f
         setTextColor(fg)
-        isAllCaps = false
+        setAllCaps(false)
         background = GradientDrawable().apply {
             setColor(bg)
-            cornerRadius = 12 * resources.displayMetrics.density
+            setCornerRadius(12 * resources.displayMetrics.density)
         }
         filterTouchesWhenObscured = true
         val d = resources.displayMetrics.density

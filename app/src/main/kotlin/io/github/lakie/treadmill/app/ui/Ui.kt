@@ -44,7 +44,7 @@ fun View.dp(v: Int): Int = context.dp(v)
 fun rounded(color: Int, radiusPx: Int, strokeColor: Int? = null, strokePx: Int = 0, dashPx: Int = 0): GradientDrawable =
     GradientDrawable().apply {
         setColor(color)
-        cornerRadius = radiusPx.toFloat()
+        setCornerRadius(radiusPx.toFloat())
         if (strokeColor != null) {
             if (dashPx > 0) setStroke(strokePx, strokeColor, dashPx.toFloat(), dashPx.toFloat()) else setStroke(strokePx, strokeColor)
         }

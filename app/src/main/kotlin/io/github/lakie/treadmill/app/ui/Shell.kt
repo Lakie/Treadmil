@@ -339,7 +339,7 @@ class Avatar(a: Activity, profile: io.github.lakie.treadmill.console.Profile, si
     }
 
     init {
-        shape = OVAL
+        setShape(OVAL)
         setColor(if (profile.isGuest) Palette.TEXT_3 else Palette.PROFILE[profile.colorIndex.mod(Palette.PROFILE.size)])
         setSize(a.dp(sizeDp), a.dp(sizeDp))
     }
