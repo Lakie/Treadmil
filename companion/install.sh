@@ -33,7 +33,14 @@ while [ $# -gt 0 ]; do
         --no-network) NETWORK=0 ;;
         --no-hdmi-force) HDMI_FORCE=0 ;;
         --overlay) OVERLAY=1 ;;
-        --hostname) NEW_HOSTNAME="${2:?--hostname needs a value}"; shift ;;
+        --hostname)
+            NEW_HOSTNAME="${2:?--hostname needs a value}"
+            # RFC 1123 label: also keeps the value safe for sed and /etc/hosts below.
+            if ! [[ "$NEW_HOSTNAME" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
+                echo "bad --hostname: lowercase letters, digits and '-', 1..63 chars" >&2
+                exit 2
+            fi
+            shift ;;
         --keep-hostname) NEW_HOSTNAME="" ;;
         -h|--help) usage 0 ;;
         *) echo "unknown option: $1" >&2; usage 2 ;;
@@ -99,7 +106,7 @@ log "user $USER_NAME"
 if ! id "$USER_NAME" >/dev/null 2>&1; then
     useradd --create-home --shell /usr/sbin/nologin --comment "Treadmill companion" "$USER_NAME"
 fi
-for group in video render input audio bluetooth tty; do
+for group in video render input audio bluetooth; do
     getent group "$group" >/dev/null && usermod -aG "$group" "$USER_NAME"
 done
 # User services (PipeWire) run even before the kiosk session starts.
@@ -124,8 +131,24 @@ else
     put 0644 "$SRC/config/companion.conf" "$CONF.dist" >/dev/null || true
     echo "    kept $CONF (defaults of this version: $CONF.dist)"
 fi
+# Pairing token: generate once, keep afterwards.
+if ! grep -q '^COMPANION_TOKEN=' "$CONF"; then
+    printf '\n# Pairing token (CompanionConfig.token on the console).\nCOMPANION_TOKEN=\n' >> "$CONF"
+fi
+if grep -qx 'COMPANION_TOKEN=' "$CONF"; then
+    token="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+    sed -i "s/^COMPANION_TOKEN=\$/COMPANION_TOKEN=$token/" "$CONF"
+    echo "    generated COMPANION_TOKEN in $CONF"
+fi
+chmod 0640 "$CONF"
+chgrp "$USER_NAME" "$CONF"
+
 # shellcheck source=config/companion.conf
 . "$CONF"
+if [ "${COMPANION_LISTEN:-}" = 0.0.0.0 ]; then
+    warn "COMPANION_LISTEN=0.0.0.0 in $CONF: the stream is open to the whole Wi-Fi. Fine for spike C4 only;"
+    warn "for the product set COMPANION_LISTEN=${COMPANION_DIRECT_ADDR%/*} (direct link)."
+fi
 
 install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$(dirname "$COMPANION_PROFILE_DIR")"
 install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$COMPANION_PROFILE_DIR"
@@ -139,6 +162,11 @@ fi
 echo uinput | put_text 0644 /etc/modules-load.d/companion.conf || true
 modprobe uinput || warn "modprobe uinput failed"
 udevadm trigger --subsystem-match=misc --sysname-match=uinput || true
+
+# Listen on the direct-link address even while the cable is unplugged (gst tcpserversink too).
+if echo 'net.ipv4.ip_nonlocal_bind = 1' | put_text 0644 /etc/sysctl.d/60-companion.conf; then
+    sysctl -q -p /etc/sysctl.d/60-companion.conf || true
+fi
 
 # Rootless Xorg started from a systemd unit (not from a console login).
 put_text 0644 /etc/X11/Xwrapper.config <<'EOF' || true
@@ -218,6 +246,16 @@ EOF
         -e "s#stream=5600#stream=$COMPANION_STREAM_PORT#" \
         "$SRC/avahi/treadmill-companion.service" \
         | put_text 0644 /etc/avahi/services/treadmill-companion.service || true
+    # mDNS only where it is needed (the direct link by default), not on the home network.
+    AVAHI_CONF=/etc/avahi/avahi-daemon.conf
+    if [ -f "$AVAHI_CONF" ] && [ -n "${COMPANION_MDNS_IFACES:-}" ]; then
+        if grep -qE '^#?allow-interfaces=' "$AVAHI_CONF"; then
+            sed -i -E "s/^#?allow-interfaces=.*/allow-interfaces=$COMPANION_MDNS_IFACES/" "$AVAHI_CONF"
+        else
+            sed -i "/^\[server\]/a allow-interfaces=$COMPANION_MDNS_IFACES" "$AVAHI_CONF"
+        fi
+        systemctl try-restart avahi-daemon >/dev/null 2>&1 || true
+    fi
     systemctl enable avahi-daemon >/dev/null 2>&1 || true
 fi
 
@@ -243,6 +281,9 @@ if [ "$OVERLAY" -eq 1 ]; then
         exit 1
     fi
     log "read-only root (overlayfs) via raspi-config"
+    # Updates written into the overlay vanish at reboot and only wear the card: switch them off
+    # (update manually: disable overlay -> apt full-upgrade -> enable overlay, see README).
+    systemctl disable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
     raspi-config nonint do_overlayfs 0
     REBOOT_NEEDED=1
 fi
@@ -256,3 +297,4 @@ else
 fi
 echo "stream:  tcp://$(hostname).local:$COMPANION_STREAM_PORT  (MPEG-TS; test: ffplay -fflags nobuffer tcp://<pi>:$COMPANION_STREAM_PORT)"
 echo "control: $(hostname).local:$COMPANION_CONTROL_PORT  (JSON lines, companion/PROTOCOL.md)"
+echo "pairing token for the console (CompanionConfig.token): sudo grep COMPANION_TOKEN $CONF"

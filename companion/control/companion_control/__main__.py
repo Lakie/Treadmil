@@ -20,12 +20,13 @@ def _env_int(name: str, default: int) -> int:
 
 def config_from_env() -> ServerConfig:
     return ServerConfig(
-        host=os.environ.get("COMPANION_LISTEN", "0.0.0.0"),
+        host=os.environ.get("COMPANION_LISTEN", "192.168.77.2"),
         port=_env_int("COMPANION_CONTROL_PORT", 5601),
         width=_env_int("COMPANION_WIDTH", 1280),
         height=_env_int("COMPANION_HEIGHT", 720),
         stream_port=_env_int("COMPANION_STREAM_PORT", 5600),
         audio_codec=os.environ.get("COMPANION_AUDIO_CODEC", "opus"),
+        token=os.environ.get("COMPANION_TOKEN", "").strip(),
     )
 
 

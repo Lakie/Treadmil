@@ -1,6 +1,7 @@
 #!/bin/sh
 # X client started by xinit (companion-session.service): Chromium in kiosk mode, restarted if it exits.
 set -eu
+unset COMPANION_TOKEN  # only the control service needs it
 
 W="${COMPANION_WIDTH:-1280}"
 H="${COMPANION_HEIGHT:-720}"

@@ -2,6 +2,7 @@
 # Screen + audio capture -> H.264 (v4l2h264enc) + Opus/AAC -> MPEG-TS over TCP (one connection).
 # Started by companion-stream.service; settings come from /etc/companion/companion.conf.
 set -eu
+unset COMPANION_TOKEN  # only the control service needs it
 
 W="${COMPANION_WIDTH:-1280}"
 H="${COMPANION_HEIGHT:-720}"

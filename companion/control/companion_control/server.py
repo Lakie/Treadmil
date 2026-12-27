@@ -9,7 +9,9 @@ Safety rules (ADR 0001, R14.3):
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
+import socket
 from dataclasses import dataclass
 from typing import Optional
 
@@ -33,6 +35,8 @@ class ServerConfig:
     heartbeat_timeout: float = 2.0
     bt_poll_interval: float = 2.0
     server_name: str = "treadmill-companion/1"
+    # Pairing token (COMPANION_TOKEN); empty = no check (tests, first bring-up only).
+    token: str = ""
 
 
 class ControlServer:
@@ -54,8 +58,20 @@ class ControlServer:
     async def start(self) -> None:
         await asyncio.to_thread(self._router.reset_to_console)
         self._server = await asyncio.start_server(
-            self._handle, self.config.host, self.config.port, limit=p.MAX_LINE_BYTES + 2)
+            self._handle, sock=self._listen_socket(), limit=p.MAX_LINE_BYTES + 2)
         self._bt_task = asyncio.create_task(self._bt_watch())
+
+    def _listen_socket(self) -> socket.socket:
+        """IP_FREEBIND: listen on the direct-link address even before the cable is plugged in."""
+        family = socket.AF_INET6 if ":" in self.config.host else socket.AF_INET
+        sock = socket.socket(family, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if hasattr(socket, "IP_FREEBIND") and family == socket.AF_INET:
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_FREEBIND, 1)
+        sock.bind((self.config.host, self.config.port))
+        sock.listen(4)
+        sock.setblocking(False)
+        return sock
 
     @property
     def port(self) -> int:
@@ -114,13 +130,16 @@ class ControlServer:
 
     # ---- connection ------------------------------------------------------------------------
 
-    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        peer = writer.get_extra_info("peername")
+    def _take_over(self, writer: asyncio.StreamWriter) -> None:
+        """Called only after a valid hello: an unauthenticated peer cannot kick the console off."""
         previous, self._active = self._active, writer
-        if previous is not None:
-            log.info("new client %s replaces the previous one", peer)
+        if previous is not None and previous is not writer:
+            log.info("new client %s replaces the previous one", writer.get_extra_info("peername"))
             previous.close()
             self._release_touches()
+
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        peer = writer.get_extra_info("peername")
         log.info("client connected: %s", peer)
         try:
             await self._session(reader, writer)
@@ -144,7 +163,7 @@ class ControlServer:
 
     async def _session(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         hello_done = False
-        while self._active is writer:
+        while not hello_done or self._active is writer:
             try:
                 line = await self._readline(reader)
                 if line is None:
@@ -164,7 +183,13 @@ class ControlServer:
                 if msg.version != p.PROTOCOL_VERSION:
                     await self._send(writer, p.error("unsupported_version", str(p.PROTOCOL_VERSION)))
                     return
+                if self.config.token and not hmac.compare_digest(
+                        msg.token.encode("utf-8"), self.config.token.encode("utf-8")):
+                    log.warning("hello with a wrong pairing token from %s", writer.get_extra_info("peername"))
+                    await self._send(writer, p.error("bad_token"))
+                    return
                 hello_done = True
+                self._take_over(writer)
                 self._last_bt = await asyncio.to_thread(self._router.bt_available)
                 c = self.config
                 await self._send(writer, p.hello_reply(

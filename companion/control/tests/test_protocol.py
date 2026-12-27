@@ -9,6 +9,11 @@ class ParseTest(unittest.TestCase):
         msg = p.parse_line(b'{"t":"hello","v":1,"client":"r804"}')
         self.assertEqual(msg, p.Hello(1, "r804"))
 
+    def test_hello_token(self):
+        self.assertEqual(p.parse_line('{"t":"hello","v":1,"token":"ab"}'), p.Hello(1, "", "ab"))
+        with self.assertRaises(p.ProtocolError):
+            p.parse_line('{"t":"hello","v":1,"token":5}')
+
     def test_hello_without_client(self):
         self.assertEqual(p.parse_line('{"t":"hello","v":1}'), p.Hello(1, ""))
 

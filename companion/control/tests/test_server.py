@@ -45,10 +45,13 @@ class FakeBrowser(Browser):
 
 
 class ServerTest(unittest.IsolatedAsyncioTestCase):
+    TOKEN = ""
+
     async def asyncSetUp(self):
         self.touch, self.keys = FakeSink(), FakeSink()
         self.router, self.browser = FakeRouter(), FakeBrowser()
-        cfg = ServerConfig(host="127.0.0.1", port=0, heartbeat_timeout=0.3, bt_poll_interval=0.05)
+        cfg = ServerConfig(host="127.0.0.1", port=0, heartbeat_timeout=0.3, bt_poll_interval=0.05,
+                           token=self.TOKEN)
         self.server = ControlServer(cfg, self.touch, self.keys, self.router, self.browser)
         await self.server.start()
 
@@ -58,7 +61,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
     async def connect(self, hello=True):
         reader, writer = await asyncio.open_connection("127.0.0.1", self.server.port)
         if hello:
-            await self.send(writer, {"t": "hello", "v": 1, "client": "test"})
+            await self.send(writer, {"t": "hello", "v": 1, "client": "test", "token": self.TOKEN})
             reply = await self.recv(reader)
             self.assertEqual(reply["t"], "hello")
         return reader, writer
@@ -80,7 +83,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_hello_reply_and_ping(self):
         reader, writer = await asyncio.open_connection("127.0.0.1", self.server.port)
-        await self.send(writer, {"t": "hello", "v": 1})
+        await self.send(writer, {"t": "hello", "v": 1, "token": self.TOKEN})
         hello = await self.recv(reader)
         self.assertEqual(hello["screen"], {"w": 1280, "h": 720})
         self.assertEqual(hello["audio"], {"route": "console", "bt": False})
@@ -197,6 +200,39 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         await writer.drain()
         self.assertEqual((await self.recv(reader))["code"], "too_long")
         self.assertIsNone(await self.recv(reader))
+
+
+    async def test_unauthenticated_peer_does_not_evict_the_console(self):
+        r1, w1 = await self.connect()
+        r2, w2 = await self.connect(hello=False)
+        w2.write(b"garbage\n")
+        await w2.drain()
+        await self.recv(r2)  # bad_json, no takeover
+        await self.send(w1, {"t": "ping", "id": 9})
+        self.assertEqual(await self.recv(r1), {"t": "pong", "id": 9})
+        w1.close()
+        w2.close()
+
+    async def test_error_detail_is_truncated(self):
+        reader, writer = await self.connect()
+        await self.send(writer, {"t": "x" * 1000, "id": 1})
+        self.assertLessEqual(len((await self.recv(reader))["detail"]), 200)
+        writer.close()
+
+
+class TokenTest(ServerTest):
+    TOKEN = "5ec2e7"
+
+    async def test_wrong_or_missing_token_rejected_and_no_takeover(self):
+        r1, w1 = await self.connect()
+        for hello in ({"t": "hello", "v": 1, "token": "nope"}, {"t": "hello", "v": 1}):
+            r2, w2 = await self.connect(hello=False)
+            await self.send(w2, hello)
+            self.assertEqual((await self.recv(r2))["code"], "bad_token")
+            self.assertIsNone(await self.recv(r2))
+        await self.send(w1, {"t": "ping", "id": 3})
+        self.assertEqual(await self.recv(r1), {"t": "pong", "id": 3})
+        w1.close()
 
 
 if __name__ == "__main__":

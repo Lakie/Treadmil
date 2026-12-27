@@ -36,6 +36,7 @@ class ProtocolError(Exception):
 class Hello:
     version: int
     client: str
+    token: str = ""
 
 
 @dataclass(frozen=True)
@@ -156,7 +157,10 @@ def parse_line(line: Union[bytes, str]) -> Message:
         client = obj.get("client", "")
         if not isinstance(client, str):
             raise ProtocolError("bad_field", "client must be a string")
-        return Hello(version, client[:128])
+        token = obj.get("token", "")
+        if not isinstance(token, str):
+            raise ProtocolError("bad_field", "token must be a string")
+        return Hello(version, client[:128], token[:256])
     if kind == "ping":
         return Ping(_int(obj, "id", 0, 2**53))
     if kind == "touch":
@@ -217,10 +221,13 @@ def ack(msg_id: int, ok: bool = True, error: Optional[str] = None, **extra: Any)
     return out
 
 
+MAX_DETAIL = 200
+
+
 def error(code: str, detail: str = "", msg_id: Optional[int] = None) -> dict:
     out: dict = {"t": "error", "code": code}
     if detail:
-        out["detail"] = detail
+        out["detail"] = detail[:MAX_DETAIL]  # never echo a whole hostile line back
     if msg_id is not None:
         out["id"] = msg_id
     return out
