@@ -1,6 +1,5 @@
 package io.github.lakie.treadmill.updater
 
-import org.junit.jupiter.api.Disabled
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -252,7 +251,6 @@ class QaUpdaterAbuseTest {
      * агент падає на кожній перевірці замість «OTA вимкнено». Кроки: зібрати :updater з
      * `-PotaManifestPubkey=AAAA`, відкрити сторінку агента → «Перевірити зараз» → краш UpdateService.
      */
-    @Disabled("BUG-7: некоректний ключ маніфесту кидає не IllegalArgumentException")
     @Test
     fun `BUG-7 a malformed public key fails as IllegalArgumentException, which Agent treats as OTA disabled`() {
         val rsa = KeyPairGenerator.getInstance("RSA").apply { initialize(1024) }.generateKeyPair().public.encoded
@@ -320,7 +318,6 @@ class QaUpdaterAbuseTest {
      * будь-коли, зокрема поки людина біжить (полотно веде клавіатура, а :app зависла чи падає).
      * Встановлення вбиває процес :app посеред тренування, без prepareForUpdate.
      */
-    @Disabled("BUG-8: відкат ігнорує гейт доріжки")
     @Test
     fun `BUG-8 automatic rollback waits while the treadmill is busy`() {
         http.publish(manifest(1042))
@@ -340,7 +337,6 @@ class QaUpdaterAbuseTest {
      * лише на наступній періодичній перевірці (dev — 5 хв, stable — до 4 год). Те саме, коли :updater
      * встановлюється в тому ж проході: pm вбиває процес агента до `scheduleHealthCheck`.
      */
-    @Disabled("BUG-9: встановлення :app губиться в результаті check(), якщо роль updater не UP_TO_DATE")
     @Test
     fun `BUG-9 check reports INSTALLED when the app was installed even if the updater role was deferred`() {
         gateFn = { n -> if (n <= 2) TreadmillGate.SAFE_IDLE else TreadmillGate.BUSY }

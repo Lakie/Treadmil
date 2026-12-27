@@ -30,6 +30,14 @@ public interface Installer {
     public fun installInteractively(apk: File): Boolean
 }
 
+/** Що всередині завантаженого APK (Android: `getPackageArchiveInfo` + `GET_SIGNATURES`). */
+public data class ApkInfo(val packageName: String, val versionCode: Int, val signerSha256: Set<String>)
+
+public fun interface ApkInspector {
+    /** null — файл не APK або не читається. */
+    public fun inspect(apk: File): ApkInfo?
+}
+
 /** Стан агента, що переживає перезапуск. */
 public interface UpdateStore {
     public var channel: OtaChannel
@@ -56,7 +64,16 @@ public data class EngineConfig(
     val dbVersion: Int = 0,
     /** Тека для завантажень (лише агента). */
     val workDir: File,
-)
+    /**
+     * SHA-256 сертифікатів підпису самого агента. APK з маніфесту мусить мати саме їх
+     * (Р7.3 п.1). Порожньо — перевірку сертифіката не виконано (лише тести без [ApkInspector]).
+     */
+    val expectedSigners: Set<String> = emptySet(),
+) {
+    /** Завантаження — окремо від копії попереднього APK: ім'я активу в маніфесті її не перезапише. */
+    val downloadDir: File get() = File(workDir, "downloads")
+    val previousApk: File get() = File(File(workDir, "previous"), "app.apk")
+}
 
 /** Результат перевірки для сторінки агента. */
 public enum class CheckOutcome { DISABLED, ERROR, UP_TO_DATE, DEFERRED, REJECTED, INSTALLED, INSTALL_FAILED, INTERACTIVE }
@@ -75,11 +92,24 @@ public class UpdateEngine(
     private val gate: () -> TreadmillGate,
     private val clock: () -> Long = System::currentTimeMillis,
     private val freeBytes: () -> Long = { config.workDir.usableSpace },
-    /** Перед встановленням :app (Р7.6: prepareForUpdate сервісу). */
+    /** Перед встановленням :app (Р7.6: prepareForUpdate сервісу — етап 2). */
     private val beforeInstall: (packageName: String) -> Unit = {},
     private val log: (String) -> Unit,
+    /** Перевірка вмісту APK перед встановленням; null — без перевірки (лише тести). */
+    private val inspector: ApkInspector? = null,
+    /**
+     * Почалося очікування «здоровий» для :app — запланувати перевірку здоров'я. Викликається
+     * ДО `pm install`, бо встановлення може зупинити процес агента.
+     */
+    private val onHealthWatchStarted: () -> Unit = {},
 ) {
-    public fun check(userConfirmed: Boolean = false): CheckOutcome {
+    /**
+     * @param userConfirmed людина підтвердила «доріжка стоїть»;
+     * @param allowInteractive дозволено показати системний діалог встановлення, якщо `pm` не
+     *   вдався — **лише** за явною дією на сторінці агента (з розкладу діалог міг би з'явитися
+     *   під час тренування в обхід гейту).
+     */
+    public fun check(userConfirmed: Boolean = false, allowInteractive: Boolean = false): CheckOutcome {
         val verifier = config.verifier ?: run {
             log("OTA вимкнено: у збірці немає ключа маніфесту")
             return CheckOutcome.DISABLED
@@ -103,12 +133,15 @@ public class UpdateEngine(
         log("маніфест ${manifest.tag}: ${manifest.versionName} (${manifest.versionCode})")
         var gateState = gate()
         var result = CheckOutcome.UP_TO_DATE
+        var appInstalled = false
         for ((role, pkg) in listOf(ROLE_APP to config.appPackage, ROLE_UPDATER to config.updaterPackage)) {
-            val outcome = handleRole(manifest, role, pkg, channel, gateState, userConfirmed) { gateState = gate(); gateState }
+            val outcome = handleRole(manifest, role, pkg, channel, gateState, userConfirmed, allowInteractive) { gateState = gate(); gateState }
+            if (role == ROLE_APP && outcome == CheckOutcome.INSTALLED) appInstalled = true
             if (outcome != CheckOutcome.UP_TO_DATE) result = outcome
             if (outcome != CheckOutcome.UP_TO_DATE && outcome != CheckOutcome.INSTALLED) break
         }
-        return result
+        // Встановлення :app не губиться в результаті, хоч би що сталося з роллю updater.
+        return if (appInstalled) CheckOutcome.INSTALLED else result
     }
 
     private fun handleRole(
@@ -118,6 +151,7 @@ public class UpdateEngine(
         channel: OtaChannel,
         gateNow: TreadmillGate,
         userConfirmed: Boolean,
+        allowInteractive: Boolean,
         regate: () -> TreadmillGate,
     ): CheckOutcome {
         if (manifest.asset(role) == null && role == ROLE_UPDATER) return CheckOutcome.UP_TO_DATE
@@ -140,9 +174,10 @@ public class UpdateEngine(
             }
             is UpdateDecision.Install -> d.asset
         }
-        config.workDir.mkdirs()
-        val target = File(config.workDir, asset.name)
-        val part = File(config.workDir, asset.name + ".part")
+        val dir = config.downloadDir
+        dir.mkdirs()
+        val target = File(dir, asset.name)
+        val part = File(dir, asset.name + ".part")
         try {
             part.delete()
             http.download(channel.assetUrl(config.repo, manifest, asset), part, asset.size)
@@ -153,6 +188,11 @@ public class UpdateEngine(
                 return CheckOutcome.REJECTED
             }
             if (!part.renameTo(target)) throw IOException("не вдалося перейменувати ${part.name}")
+            apkMismatch(target, pkg, manifest.versionCode)?.let {
+                target.delete()
+                log("$role: APK не відповідає маніфесту — $it; файл видалено")
+                return CheckOutcome.REJECTED
+            }
         } catch (e: IOException) {
             part.delete()
             log("$role: завантаження не вдалося: ${e.message}")
@@ -168,6 +208,7 @@ public class UpdateEngine(
             val previous = savePrevious(pkg)
             store.pending = PendingInstall(pkg, manifest.versionCode, installed.versionCode, previous?.path, clock())
             store.healthyVersionCode = null
+            onHealthWatchStarted()
             beforeInstall(pkg)
         }
         log("$role: встановлюю ${manifest.versionName} (${manifest.versionCode})")
@@ -178,6 +219,10 @@ public class UpdateEngine(
         }
         log("$role: pm install не вдався: ${r.output.trim().take(MAX_LOG_OUTPUT)}")
         if (role == ROLE_APP) store.pending = null
+        if (!allowInteractive) {
+            log("$role: системний діалог встановлення — лише кнопкою на сторінці агента")
+            return CheckOutcome.INSTALL_FAILED
+        }
         return if (installer.installInteractively(target)) {
             log("$role: показано системний діалог встановлення")
             CheckOutcome.INTERACTIVE
@@ -186,10 +231,24 @@ public class UpdateEngine(
         }
     }
 
+    /** Р7.3 п.1: пакет, versionCode і сертифікат усередині APK. null — усе збігається. */
+    private fun apkMismatch(apk: File, pkg: String, versionCode: Int): String? {
+        val inspector = inspector ?: return null
+        val info = inspector.inspect(apk) ?: return "не вдалося прочитати APK"
+        return when {
+            info.packageName != pkg -> "пакет ${info.packageName}, очікується $pkg"
+            info.versionCode != versionCode -> "versionCode ${info.versionCode}, у маніфесті $versionCode"
+            config.expectedSigners.isEmpty() -> "невідомий сертифікат агента"
+            info.signerSha256 != config.expectedSigners -> "інший сертифікат підпису"
+            else -> null
+        }
+    }
+
     private fun savePrevious(pkg: String): File? {
         val src = packages.apkPath(pkg)?.let(::File)?.takeIf { it.isFile } ?: return null
-        val dst = File(config.workDir, PREVIOUS_APK)
+        val dst = config.previousApk
         return try {
+            dst.parentFile?.mkdirs()
             src.copyTo(dst, overwrite = true)
             dst
         } catch (e: IOException) {
@@ -206,10 +265,17 @@ public class UpdateEngine(
 
     /** Перевірка здоров'я після встановлення :app (Р7.7); викликати за таймером і при старті агента. */
     public fun evaluateHealth(): HealthVerdict? {
-        val pending = store.pending ?: return null
-        val verdict = HealthCheck.evaluate(pending, clock(), store.healthyVersionCode, packages.versionCode(pending.packageName))
+        var pending = store.pending ?: return null
+        val now = clock()
+        if (now < pending.installedAtMillis) {
+            // Годинник пішов назад (планшет без мережі після перезавантаження): відлік — заново.
+            pending = pending.copy(installedAtMillis = now)
+            store.pending = pending
+            log("годинник пішов назад — перевірку здоров'я почато заново")
+        }
+        val verdict = HealthCheck.evaluate(pending, now, store.healthyVersionCode, packages.versionCode(pending.packageName))
         when (verdict) {
-            HealthVerdict.Waiting -> Unit
+            HealthVerdict.Waiting, is HealthVerdict.RollBackDeferred -> Unit
             HealthVerdict.Healthy -> {
                 log("версія ${pending.newVersionCode} здорова")
                 store.pending = null
@@ -219,8 +285,14 @@ public class UpdateEngine(
                 store.pending = null
             }
             is HealthVerdict.RollBack -> {
-                log("відкат з ${verdict.badVersionCode}: ${verdict.reason}")
                 store.badVersions = store.badVersions + verdict.badVersionCode
+                // Відкат — теж встановлення: лише в спокої (Р7.4), інакше відкласти.
+                val g = gate()
+                if (!(g == TreadmillGate.SAFE_IDLE || (g == TreadmillGate.NO_FRAMES && store.channel is OtaChannel.Dev))) {
+                    log("відкат з ${verdict.badVersionCode} відкладено: доріжка $g")
+                    return HealthVerdict.RollBackDeferred(verdict.badVersionCode, "доріжка $g")
+                }
+                log("відкат з ${verdict.badVersionCode}: ${verdict.reason}")
                 store.pending = null
                 val r = installer.install(File(verdict.apkPath), allowDowngrade = true)
                 log(if (r.success) "відкат виконано" else "відкат не вдався: ${r.output.trim().take(MAX_LOG_OUTPUT)}")
@@ -239,9 +311,9 @@ public class UpdateEngine(
         store.pending?.let { store.pending = it.copy(startsWithoutHealth = it.startsWithoutHealth + 1) }
     }
 
-    /** Ручний відкат зі сторінки агента. */
+    /** Ручний відкат зі сторінки агента (людина підтвердила, що доріжка стоїть). */
     public fun rollBackManually(): Boolean {
-        val f = File(config.workDir, PREVIOUS_APK)
+        val f = config.previousApk
         if (!f.isFile) {
             log("ручний відкат: попереднього APK немає")
             return false
@@ -256,7 +328,6 @@ public class UpdateEngine(
     public companion object {
         public const val ROLE_APP: String = "app"
         public const val ROLE_UPDATER: String = "updater"
-        public const val PREVIOUS_APK: String = "previous-app.apk"
         private const val MAX_SIGNATURE_BYTES = 1024
         private const val MAX_LOG_OUTPUT = 300
     }

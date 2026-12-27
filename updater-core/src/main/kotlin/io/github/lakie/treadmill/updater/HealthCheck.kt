@@ -23,6 +23,9 @@ public sealed class HealthVerdict {
     /** Нова версія не підтвердила здоров'я: ставимо попередню з `-d` і позначаємо нову поганою. */
     public data class RollBack(val apkPath: String, val badVersionCode: Int, val reason: String) : HealthVerdict()
 
+    /** Треба відкотитись, але доріжка не в спокої — відкат відкладено, очікування триває. */
+    public data class RollBackDeferred(val badVersionCode: Int, val reason: String) : HealthVerdict()
+
     /** Нова версія так і не встановилась — прибрати запис, нічого не відкочувати. */
     public data class NotInstalled(val reason: String) : HealthVerdict()
 

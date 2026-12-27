@@ -34,13 +34,20 @@ public class ManifestVerifier private constructor(private val key: PublicKey) {
 
         /**
          * Ключ із конфігурації збірки (`OTA_MANIFEST_PUBKEY`: base64 DER SubjectPublicKeyInfo).
-         * Порожній рядок означає «OTA вимкнено» — повертає `null`.
+         * Порожній рядок означає «OTA вимкнено» — повертає `null`. Будь-який некоректний ключ
+         * (не base64, не SubjectPublicKeyInfo, не EC P-256) — [IllegalArgumentException];
+         * агент трактує її теж як «OTA вимкнено».
          */
         public fun fromBase64(publicKeyBase64: String): ManifestVerifier? {
             val trimmed = publicKeyBase64.trim()
             if (trimmed.isEmpty()) return null
-            val der = Base64Codec.decode(trimmed)
-            val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(der))
+            val key = try {
+                KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64Codec.decode(trimmed)))
+            } catch (e: java.security.GeneralSecurityException) {
+                throw IllegalArgumentException("некоректний ключ маніфесту: ${e.javaClass.simpleName}", e)
+            } catch (e: RuntimeException) {
+                throw IllegalArgumentException("некоректний ключ маніфесту: ${e.javaClass.simpleName}", e)
+            }
             val bits = (key as? java.security.interfaces.ECPublicKey)?.params?.order?.bitLength()
             require(bits == P256_ORDER_BITS) { "очікується ключ EC P-256" }
             return ManifestVerifier(key)

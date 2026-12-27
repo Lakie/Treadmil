@@ -160,12 +160,71 @@ class UpdateEngineTest {
     }
 
     @Test
-    fun `pm failure falls back to the system dialog`() {
+    fun `pm failure shows the system dialog only on an explicit action, never from the schedule`() {
         http.publish(manifestJson(1042))
         installer.succeed = false
-        assertEquals(CheckOutcome.INTERACTIVE, engine().check())
+        assertEquals(CheckOutcome.INSTALL_FAILED, engine().check())
+        assertEquals(0, installer.interactive)
+        assertEquals(CheckOutcome.INTERACTIVE, engine().check(userConfirmed = true, allowInteractive = true))
         assertEquals(1, installer.interactive)
         assertNull(store.pending)
+    }
+
+    private fun engineWith(inspector: ApkInspector?, signers: Set<String>, onWatch: () -> Unit = {}) = UpdateEngine(
+        EngineConfig("Lakie/Treadmil", verifier, appPkg, updPkg, 1041, workDir = File(dir, "ota"), expectedSigners = signers),
+        http, packages, installer, store, { gate }, { now }, { Long.MAX_VALUE }, log = { logs += it },
+        inspector = inspector, onHealthWatchStarted = onWatch,
+    )
+
+    @Test
+    fun `APK contents must match the manifest package, version and the agent certificate`() {
+        http.publish(manifestJson(1042))
+        val cert = setOf("aa")
+        val bad = listOf(
+            ApkInfo("evil.pkg", 1042, cert),
+            ApkInfo(appPkg, 1043, cert),
+            ApkInfo(appPkg, 1042, setOf("bb")),
+        )
+        for (info in bad) assertEquals(CheckOutcome.REJECTED, engineWith({ info }, cert).check(), "$info")
+        assertEquals(CheckOutcome.REJECTED, engineWith({ null }, cert).check())
+        assertEquals(CheckOutcome.REJECTED, engineWith({ ApkInfo(appPkg, 1042, cert) }, emptySet()).check(), "без сертифіката агента — не ставимо")
+        assertTrue(installer.installs.isEmpty())
+        installer.installAs = { appPkg to 1042 }
+        assertEquals(CheckOutcome.INSTALLED, engineWith({ ApkInfo(appPkg, 1042, cert) }, cert).check())
+    }
+
+    @Test
+    fun `health watch is scheduled before pm install`() {
+        http.publish(manifestJson(1042))
+        var watchedBeforeInstall = false
+        installer.installAs = { appPkg to 1042 }
+        engineWith(null, emptySet(), onWatch = { watchedBeforeInstall = installer.installs.isEmpty() }).check()
+        assertTrue(watchedBeforeInstall)
+    }
+
+    @Test
+    fun `clock going back restarts the health timer instead of rolling back`() {
+        http.publish(manifestJson(1042))
+        installer.installAs = { appPkg to 1042 }
+        val e = engine()
+        e.check()
+        now -= 10_000_000 // годинник назад
+        assertEquals(HealthVerdict.Waiting, e.evaluateHealth())
+        assertEquals(now, store.pending?.installedAtMillis)
+        now += HealthCheck.DEFAULT_TIMEOUT_MILLIS - 1
+        assertEquals(HealthVerdict.Waiting, e.evaluateHealth())
+    }
+
+    @Test
+    fun `an asset named like the previous copy cannot overwrite it`() {
+        val evil = """{"schema":1,"channel":"dev","tag":"dev-main","repo":"Lakie/Treadmil","versionCode":1042,"versionName":"v",
+            |"gitSha":"s","builtAt":"t","minUpdaterVersion":0,"minDbVersion":0,"assets":[{"role":"app","name":"app.apk",
+            |"packageName":"$appPkg","size":${apkBytes.size},"sha256":"${sha(apkBytes)}"}],"notes":""}""".trimMargin()
+        http.publish(evil)
+        http.files["https://github.com/Lakie/Treadmil/releases/download/dev-main/app.apk"] = apkBytes
+        installer.installAs = { appPkg to 1042 }
+        engine().check()
+        assertEquals("old apk", File(requireNotNull(store.pending?.previousApkPath)).readText())
     }
 
     @Test
