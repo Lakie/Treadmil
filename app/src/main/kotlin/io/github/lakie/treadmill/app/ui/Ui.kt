@@ -76,6 +76,8 @@ fun Context.button(
     radiusDp: Int = 12,
     stroke: Int? = null,
     dashed: Boolean = false,
+    /** Фон стану «вибрано» (`isSelected`, UI rev 7, 16.3): суцільний, без рамки; текст — [Palette.BG]. */
+    selectedBg: Int? = null,
     onClick: () -> Unit,
 ): TextView = label(text, sizeDp, fg, bold = true).apply {
     gravity = Gravity.CENTER
@@ -85,7 +87,23 @@ fun Context.button(
     val r = dp(radiusDp)
     val strokePx = if (stroke != null) dp(2) else 0
     val dash = if (dashed) dp(6) else 0
-    background = pressable(rounded(bg, r, stroke, strokePx, dash), rounded(lighten(bg), r, stroke, strokePx, dash))
+    background = if (selectedBg == null) {
+        pressable(rounded(bg, r, stroke, strokePx, dash), rounded(lighten(bg), r, stroke, strokePx, dash))
+    } else {
+        StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_selected, android.R.attr.state_pressed), rounded(lighten(selectedBg), r))
+            addState(intArrayOf(android.R.attr.state_selected), rounded(selectedBg, r))
+            addState(intArrayOf(android.R.attr.state_pressed), rounded(lighten(bg), r, stroke, strokePx, dash))
+            addState(intArrayOf(), rounded(bg, r, stroke, strokePx, dash))
+        }.also {
+            setTextColor(
+                android.content.res.ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()),
+                    intArrayOf(Palette.BG, fg),
+                ),
+            )
+        }
+    }
     isClickable = true
     filterTouchesWhenObscured = true
     setOnClickListener { onClick() }

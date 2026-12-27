@@ -76,6 +76,14 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
 
     private val layers = Layers(this)
     private val nav = LinkedHashMap<Page, TextView>()
+    private val navIcons = HashMap<Page, android.graphics.drawable.Drawable>()
+    private val navIconColor = HashMap<Page, Int>()
+
+    // Підсвітка пресетів (UI rev 7, 16.3): ключі — десяті км/год і %.
+    private val speedPresetViews = LinkedHashMap<Int, View>()
+    private val inclinePresetViews = LinkedHashMap<Int, View>()
+    private val speedHighlight = io.github.lakie.treadmill.console.PresetHighlight()
+    private val inclineHighlight = io.github.lakie.treadmill.console.PresetHighlight()
 
     init {
         val column = a.vertical()
@@ -173,20 +181,26 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
             setBackgroundColor(Palette.SURFACE)
             setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12))
         }
+        // UI rev 7 (16.1–16.2): значок — окремий vector drawable 48 dp (фігура ~40 dp), однобарвний
+        // (шрифтові ☺ ⚙ ▶ на Android 6 могли малюватися кольоровими emoji); підпис — один рядок.
         listOf(
-            Page.HOME to "⌂\nДім",
-            Page.PROFILES to "☺\nПрофіль",
-            Page.WORKOUT to "∿\nТренування",
-            Page.MEDIA to "▶\nМедіа",
-            Page.HISTORY to "☰\nІсторія",
-            Page.SETTINGS to "⚙\nНалаштування",
-        ).forEach { (page, text) ->
+            Triple(Page.HOME, io.github.lakie.treadmill.R.drawable.nav_home, "Дім"),
+            Triple(Page.PROFILES, io.github.lakie.treadmill.R.drawable.nav_profile, "Профіль"),
+            Triple(Page.WORKOUT, io.github.lakie.treadmill.R.drawable.nav_workout, "Тренування"),
+            Triple(Page.MEDIA, io.github.lakie.treadmill.R.drawable.nav_media, "Медіа"),
+            Triple(Page.HISTORY, io.github.lakie.treadmill.R.drawable.nav_history, "Історія"),
+            Triple(Page.SETTINGS, io.github.lakie.treadmill.R.drawable.nav_settings, "Налаштування"),
+        ).forEach { (page, iconRes, text) ->
             // Довгий підпис («Налаштування») не вміщався у вузьку смугу й переносився посеред слова.
-            val longest = text.lines().maxOf { it.length }
-            val b = a.button(text, if (longest > 10) 16 else 20, Palette.SURFACE, Palette.TEXT_2) { navigate(page) }.apply {
-                maxLines = 2
-                setLineSpacing(0f, 1.1f)
+            val b = a.button(text, if (text.length > 10) 16 else 20, Palette.SURFACE, Palette.TEXT_2) { navigate(page) }.apply {
+                maxLines = 1
                 setPadding(0, a.dp(8), 0, a.dp(8))
+                val icon = a.getDrawable(iconRes)!!.mutate().apply { setBounds(0, 0, a.dp(48), a.dp(48)) }
+                icon.setTint(Palette.TEXT_2)
+                setCompoundDrawables(null, icon, null, null)
+                compoundDrawablePadding = a.dp(6)
+                navIcons[page] = icon
+                navIconColor[page] = Palette.TEXT_2
             }
             nav[page] = b
             col.addView(b, lp(MATCH, 0, 1f).apply { bottomMargin = a.dp(8) })
@@ -206,16 +220,22 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         controlStrip.setBackgroundColor(Palette.SURFACE)
         controlStrip.setPadding(a.dp(16), a.dp(16), a.dp(16), a.dp(16))
         val c = rt.controller
-        fun ctl(text: String, size: Int = 28, stroke: Int? = null, dashed: Boolean = false, w: Int = 64, action: () -> Int): View =
-            a.button(text, size, if (dashed) 0 else Palette.SURFACE_3, stroke = stroke, dashed = dashed) { limitAware(action()) }
+        fun ctl(text: String, size: Int = 28, stroke: Int? = null, dashed: Boolean = false, w: Int = 64, selectedBg: Int? = null, action: () -> Int): View =
+            a.button(text, size, if (dashed) 0 else Palette.SURFACE_3, stroke = stroke, dashed = dashed, selectedBg = selectedBg) { limitAware(action()) }
                 .also { motionControls += it; controlStrip.addView(it, lp(a.dp(w), a.dp(88)).apply { rightMargin = a.dp(8) }) }
         // Зліва нахил: ▼ / 3 % / ▲, «0» (пунктир) і пресети 3 6 9.
         ctl("▼") { c.inclineStep(-1) }
         controlStrip.addView(inclineValue, lp(a.dp(100), WRAP))
         ctl("▲") { c.inclineStep(1) }
         controlStrip.space(a.dp(16))
-        ctl("0", stroke = Palette.INCLINE, dashed = true) { c.inclineZero() }.apply { contentDescription = "Нахил 0" }
-        ConsoleController.INCLINE_PRESETS.forEach { p -> ctl(p.toString()) { c.inclinePreset(p) } }
+        inclinePresetViews[0] = ctl("0", stroke = Palette.INCLINE, dashed = true, selectedBg = Palette.INCLINE) {
+            presetTap(inclineHighlight, 0, rt.telemetry.inclinePercent) { c.inclineZero() }
+        }.apply { contentDescription = "Нахил 0" }
+        ConsoleController.INCLINE_PRESETS.forEach { p ->
+            inclinePresetViews[p] = ctl(p.toString(), selectedBg = Palette.INCLINE) {
+                presetTap(inclineHighlight, p, rt.telemetry.inclinePercent) { c.inclinePreset(p) }
+            }.apply { contentDescription = "Нахил $p %" }
+        }
         controlStrip.fill()
         // Посередині Пауза (за прапорцем) і Стоп — по 200 px.
         pauseButton = a.button("Пауза", 30, Palette.SURFACE_3) { /* PAUSE (3) не перевірено — кнопка прихована прапорцем */ }
@@ -226,11 +246,33 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         controlStrip.addView(stop, lp(a.dp(200), a.dp(88)))
         controlStrip.fill()
         // Справа швидкість: пресети 4 5 6 8 10 і − / 6,0 / +.
-        ConsoleController.SPEED_PRESETS.forEach { p -> ctl((p / 10).toString()) { c.speedPreset(p) } }
+        ConsoleController.SPEED_PRESETS.forEach { p ->
+            speedPresetViews[p] = ctl((p / 10).toString(), selectedBg = Palette.SPEED) {
+                presetTap(speedHighlight, p, rt.telemetry.speedTenthsKmh) { c.speedPreset(p) }
+            }.apply { contentDescription = "Швидкість ${p / 10} км/год" }
+        }
         controlStrip.space(a.dp(16))
         ctl("−", 32) { c.speedStep(-ConsoleController.SPEED_STEP) }
         controlStrip.addView(speedValue, lp(a.dp(110), WRAP))
         ctl("+", 32) { c.speedStep(ConsoleController.SPEED_STEP) }
+    }
+
+    /** Пресет: «в дорозі» одразу (оптимістична підсвітка), помилка — назад до кадру. */
+    private fun presetTap(h: io.github.lakie.treadmill.console.PresetHighlight, value: Int, frameValue: Int, command: () -> Int): Int {
+        h.onTap(value, frameValue)
+        val code = command()
+        if (code != io.github.lakie.treadmill.api.TreadmillApi.RESULT_OK) h.onError()
+        renderPresets(rt.telemetry)
+        return code
+    }
+
+    /** Обрив зв'язку — підсвітка лишається (приглушена разом зі смугою). Решта — за кадром доріжки. */
+    private fun renderPresets(t: io.github.lakie.treadmill.console.Telemetry) {
+        if (t.link != io.github.lakie.treadmill.console.LinkStatus.CONNECTED) return
+        val speed = speedHighlight.selected(t.belt, t.speedTenthsKmh)
+        val incline = inclineHighlight.selected(t.belt, t.inclinePercent)
+        speedPresetViews.forEach { (k, v) -> (k == speed).let { if (v.isSelected != it) v.isSelected = it } }
+        inclinePresetViews.forEach { (k, v) -> (k == incline).let { if (v.isSelected != it) v.isSelected = it } }
     }
 
     /** Відмова через ліміт профілю — з числом і назвою профілю: людина бачить, чому дотик нічого не змінив. */
@@ -279,7 +321,12 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
             }
         }
         nav.forEach { (p, b) ->
-            b.setTextColor(if (p == screen.page) Palette.TEXT else Palette.TEXT_2)
+            val color = if (p == screen.page) Palette.TEXT else Palette.TEXT_2
+            b.setTextColor(color)
+            if (navIconColor[p] != color) {
+                navIconColor[p] = color
+                navIcons[p]?.setTint(color)
+            }
             b.background = rounded(if (p == screen.page) Palette.SURFACE_3 else Palette.SURFACE, a.dp(12))
         }
 
@@ -302,6 +349,7 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         speedValue.text = Format.speed(t.speedTenthsKmh)
         val controls = t.link == LinkStatus.CONNECTED && t.belt == Belt.MOVING
         motionControls.forEach { it.setActive(controls) }
+        renderPresets(t)
 
         staleBanner.visibility = if (screen.staleBanner) View.VISIBLE else View.GONE
         val source = t.automaticSource
