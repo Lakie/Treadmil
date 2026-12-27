@@ -81,7 +81,7 @@ object Agent {
     /** Гейт без зонда порту (див. [GateResolver.fromServiceOnly]); для опитування сторінкою агента. */
     fun gateFromService(context: Context): TreadmillGate? {
         val app = context.applicationContext
-        return GateResolver.fromServiceOnly(TreadmillClient(app, BuildConfig.APP_PACKAGE) {}.gateView())
+        return GateResolver.fromServiceOnly(TreadmillClient(app, BuildConfig.APP_PACKAGE, log = {}).gateView())
     }
 
     fun engine(context: Context): UpdateEngine {
