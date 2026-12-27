@@ -7,12 +7,15 @@
 
     <string name="consent_control">«%1$s» (%2$s) хоче керувати доріжкою: швидкість, нахил, стоп. Дозволити?</string>
     <string name="consent_start">«%1$s» (%2$s) хоче запускати доріжку. Старт полотна — лише коли ви стоїте біля доріжки. Дозволити?</string>
+    <string name="consent_history">«%1$s» (%2$s) хоче читати історію тренувань: дату, час, дистанцію, швидкість, нахил, пульс і назви профілів. Дозволити?</string>
     <string name="consent_allow">Дозволити</string>
     <string name="consent_deny">Заборонити</string>
     <string name="permission_read_label">читання стану доріжки</string>
     <string name="permission_read_description">Швидкість, час, дистанція, пульс і нахил доріжки</string>
     <string name="consent_deferred_title">Запит на керування доріжкою</string>
     <string name="consent_deferred_text">%1$s просить керувати доріжкою. Запит покажемо після зупинки.</string>
+    <string name="consent_deferred_history_title">Запит на історію тренувань</string>
+    <string name="consent_deferred_history_text">%1$s просить читати історію тренувань. Запит покажемо після зупинки.</string>
     <string name="consent_title">Дозвіл для застосунку</string>
     <string name="consent_note">Дозвіл можна відкликати: Налаштування › Дозволи застосунків. Аварійна зупинка — ключ безпеки або кнопка ■ на панелі доріжки.</string>
     <string name="permission_history_label">читання історії тренувань</string>

@@ -6,16 +6,24 @@ import android.content.Context
 import android.content.UriMatcher
 import android.database.Cursor
 import android.net.Uri
+import android.os.Binder
+import android.os.Process
 import io.github.lakie.treadmill.app.console.ConsoleDb
+import io.github.lakie.treadmill.app.service.HistoryAccessProvider
 import io.github.lakie.treadmill.export.HistoryContract
 import io.github.lakie.treadmill.export.HistoryQueries
 
 /**
  * ContentProvider історії (ADR 0001, Р5, Р9) — **лише читання**. Контракт — [HistoryContract].
  *
- * Доступ — signature-дозвіл `<applicationId>.permission.READ_HISTORY` (`android:readPermission`
- * у маніфесті): за ADR провайдер — для наших застосунків і адаптерів, а пульс і тренування —
- * персональні дані. Аргументи `query` перевіряє [HistoryQueries]: projection, selection і sortOrder
+ * Доступ (рішення замовника — лише зі згоди на консолі, як керування):
+ * - `android:readPermission` — normal-дозвіл `READ_HISTORY`: лише заявка, без неї провайдер не
+ *   відкривається взагалі;
+ * - кожен `query` перевіряє згоду: пара пакет + сертифікат викликача має дозвіл «Історія» у
+ *   сховищі дозволів `:link` (синхронно, [HistoryAccessProvider.check]); наш сертифікат — без
+ *   діалогу. Немає згоди — `SecurityException`; запит згоди — `ITreadmill.requestHistoryAccess()`.
+ *
+ * Аргументи `query` перевіряє [HistoryQueries]: projection, selection і sortOrder
  * — лише відомі колонки й оператори, значення — тільки параметрами (без SQL-ін'єкцій).
  *
  * Живе в головному процесі консолі й ділить з нею [ConsoleDb].
@@ -37,6 +45,7 @@ class HistoryProvider : ContentProvider() {
     }
 
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor {
+        requireHistoryAccess()
         val limit = uri.getQueryParameter(HistoryContract.PARAM_LIMIT)
         val q = when (matcher.match(uri)) {
             WORKOUTS -> HistoryQueries.build(HistoryQueries.WORKOUTS, projection, selection, selectionArgs, sortOrder, limit)
@@ -67,6 +76,16 @@ class HistoryProvider : ContentProvider() {
         throw UnsupportedOperationException("лише читання")
 
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?): Int = throw UnsupportedOperationException("лише читання")
+
+    /** Згода на консолі для викликача (свій процес — завжди). Помилка перевірки — відмова. */
+    private fun requireHistoryAccess() {
+        val uid = Binder.getCallingUid()
+        if (uid == Process.myUid()) return
+        val pkg = callingPackage ?: throw SecurityException("невідомий викликач")
+        if (!HistoryAccessProvider.check(context!!, uid, pkg)) {
+            throw SecurityException("немає згоди на історію: ITreadmill.requestHistoryAccess() і дозвіл на консолі")
+        }
+    }
 
     private fun id(uri: Uri, segment: Int): Long =
         uri.pathSegments.getOrNull(segment)?.toLongOrNull()?.takeIf { it > 0 } ?: throw IllegalArgumentException("ідентифікатор")

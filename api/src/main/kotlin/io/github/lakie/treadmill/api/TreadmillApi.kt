@@ -7,12 +7,19 @@ package io.github.lakie.treadmill.api
  * Дозвіл на читання — `<пакет консолі>` + [READ_PERMISSION_SUFFIX].
  */
 object TreadmillApi {
-    const val API_VERSION = 1
+    /** 2: `requestHistoryAccess()`. */
+    const val API_VERSION = 2
 
     const val ACTION_BIND = "io.github.lakie.treadmill.action.TREADMILL"
 
     /** Дозвіл читання стану (`normal`): `<applicationId>.permission.READ_TREADMILL`. */
     const val READ_PERMISSION_SUFFIX = ".permission.READ_TREADMILL"
+
+    /**
+     * Читання історії (`normal`): `<applicationId>.permission.READ_HISTORY`. Лише заявка — дані
+     * провайдер віддає після згоди людини на консолі (`ITreadmill.requestHistoryAccess`).
+     */
+    const val HISTORY_PERMISSION_SUFFIX = ".permission.READ_HISTORY"
 
     /** Signature-дозвіл наших застосунків: `<applicationId>.permission.TREADMILL_ADMIN`. */
     const val ADMIN_PERMISSION_SUFFIX = ".permission.TREADMILL_ADMIN"

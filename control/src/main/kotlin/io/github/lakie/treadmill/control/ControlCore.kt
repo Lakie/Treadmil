@@ -199,6 +199,29 @@ public class ControlCore(
         ResultCode.OK
     }
 
+    // ------------------------------------------------------------------ Історія
+
+    /**
+     * Запит доступу до історії тренувань (`ITreadmill.requestHistoryAccess`). Наш сертифікат — OK
+     * без діалогу; вже дозволено — OK; інакше діалог згоди на консолі з тими самими захистами, що й
+     * для керування: лише в спокої (під час руху — в черзі), ліміт запитів, пауза після відмови,
+     * повторний показ.
+     */
+    public fun requestHistoryAccess(caller: Caller): Int {
+        var consent: ConsentRequest? = null
+        val code = synchronized(lock) {
+            if (HistoryAccess.allowed(caller, ownCerts, grants)) return@synchronized ResultCode.OK
+            val (code, show) = consentLocked(caller, Capability.HISTORY)
+            consent = show
+            code
+        }
+        consent?.let(onConsentRequested)
+        return code
+    }
+
+    /** Чи може [caller] читати історію зараз (перевірка провайдера, без діалогу). */
+    public fun hasHistoryAccess(caller: Caller): Boolean = synchronized(lock) { HistoryAccess.allowed(caller, ownCerts, grants) }
+
     // ------------------------------------------------------------------ Згода
 
     /** Запити, які вже можна показати людині (показані в спокої). */

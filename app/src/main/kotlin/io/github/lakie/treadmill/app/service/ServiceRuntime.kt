@@ -50,12 +50,12 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         ownCerts = ownCerts,
         grants = PrefsGrantStore(prefs),
         onConsentRequested = { main.post { showConsent() } },
-        onConsentDeferred = { main.post { notifyDeferredConsent(it.packageName) } },
+        onConsentDeferred = { main.post { notifyDeferredConsent(it) } },
         // Полотно рушило, поки діалог згоди на екрані: закрити його, запит знову чекає зупинки.
         onConsentWithdrawn = {
             main.post {
                 ConsentActivity.refresh()
-                notifyDeferredConsent(it.packageName)
+                notifyDeferredConsent(it)
             }
         },
     )
@@ -164,12 +164,14 @@ internal class ServiceRuntime private constructor(private val context: Context) 
      * Діалог з'явиться після зупинки — людину на доріжці нічого не перекриває.
      */
     @Suppress("DEPRECATION") // Notification.Builder(Context) — API 23 без каналів.
-    private fun notifyDeferredConsent(pkg: String) {
+    private fun notifyDeferredConsent(request: io.github.lakie.treadmill.control.ConsentRequest) {
+        val pkg = request.packageName
+        val history = request.capability == Capability.HISTORY
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         val n = android.app.Notification.Builder(context)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(context.getString(io.github.lakie.treadmill.R.string.consent_deferred_title))
-            .setContentText(context.getString(io.github.lakie.treadmill.R.string.consent_deferred_text, pkg))
+            .setContentTitle(context.getString(if (history) io.github.lakie.treadmill.R.string.consent_deferred_history_title else io.github.lakie.treadmill.R.string.consent_deferred_title))
+            .setContentText(context.getString(if (history) io.github.lakie.treadmill.R.string.consent_deferred_history_text else io.github.lakie.treadmill.R.string.consent_deferred_text, pkg))
             .setPriority(android.app.Notification.PRIORITY_LOW)
             .build()
         nm.notify(DEFERRED_NOTIFICATION_ID, n)
@@ -199,6 +201,9 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         @Volatile
         var instance: ServiceRuntime? = null
             private set
+
+        /** Prefs процесу `:link` (дозволи застосунків); той самий екземпляр, що в [ServiceRuntime]. */
+        fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
         @Synchronized
         fun get(context: Context): ServiceRuntime = instance ?: ServiceRuntime(context.applicationContext).also { instance = it }
