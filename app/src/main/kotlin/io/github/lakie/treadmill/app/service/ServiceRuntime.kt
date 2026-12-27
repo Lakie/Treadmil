@@ -19,6 +19,7 @@ import io.github.lakie.treadmill.control.GrantStore
 import io.github.lakie.treadmill.control.LinkHost
 import io.github.lakie.treadmill.control.TransportMode
 import io.github.lakie.treadmill.link.Transport
+import io.github.lakie.treadmill.protocol.TreadmillLimits
 import io.github.lakie.treadmill.serial.SerialPort
 import java.io.IOException
 import java.security.MessageDigest
@@ -73,8 +74,28 @@ internal class ServiceRuntime private constructor(private val context: Context) 
     }
 
     init {
+        // Ліміти профілю переживають рестарт процесу :link (до першого виклику від консолі).
+        core.setLimits(limitsOf(prefs.getInt(KEY_LIMIT_SPEED, 0), prefs.getInt(KEY_LIMIT_INCLINE, 0)))
         host.start()
         broadcastHandler.postDelayed(tick, TICK_MS)
+    }
+
+    /** Особисті ліміти профілю (0 або менше — без обмеження); зберігаються в prefs цього процесу. */
+    fun setProfileLimits(maxSpeedTenthsKmh: Int, maxInclinePercent: Int) {
+        val limits = limitsOf(maxSpeedTenthsKmh, maxInclinePercent)
+        prefs.edit().putInt(KEY_LIMIT_SPEED, maxSpeedTenthsKmh).putInt(KEY_LIMIT_INCLINE, maxInclinePercent).apply()
+        core.setLimits(limits)
+        Log.i(TAG, "ліміти профілю: ${limits.maxSpeedTenthsKmh / 10.0} км/год, ${limits.maxInclinePercent} %")
+    }
+
+    private fun limitsOf(maxSpeed: Int, maxIncline: Int): TreadmillLimits {
+        val d = TreadmillLimits.DEFAULT
+        return TreadmillLimits(
+            minSpeedTenthsKmh = d.minSpeedTenthsKmh,
+            maxSpeedTenthsKmh = if (maxSpeed > 0) maxSpeed.coerceIn(d.minSpeedTenthsKmh, d.maxSpeedTenthsKmh) else d.maxSpeedTenthsKmh,
+            minInclinePercent = d.minInclinePercent,
+            maxInclinePercent = if (maxIncline > 0) maxIncline.coerceIn(d.minInclinePercent, d.maxInclinePercent) else d.maxInclinePercent,
+        )
     }
 
     fun setMode(mode: TransportMode): Int {
@@ -145,6 +166,8 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         private const val TAG = "TreadmillService"
         private const val PREFS = "treadmill_service"
         private const val KEY_MODE = "transport_mode"
+        private const val KEY_LIMIT_SPEED = "profile_limit_speed"
+        private const val KEY_LIMIT_INCLINE = "profile_limit_incline"
         private const val MIN_BROADCAST_MS = 100L
         private const val TICK_MS = 1_000L
         private const val DEFERRED_NOTIFICATION_ID = 2

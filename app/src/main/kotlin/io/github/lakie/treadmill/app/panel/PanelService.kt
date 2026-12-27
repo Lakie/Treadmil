@@ -18,6 +18,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.lakie.treadmill.app.MainActivity
 import io.github.lakie.treadmill.app.console.ConsoleRuntime
+import io.github.lakie.treadmill.app.ui.HumanTap
+import io.github.lakie.treadmill.app.ui.HumanTap.Companion.onHumanTap
 import io.github.lakie.treadmill.app.ui.MATCH
 import io.github.lakie.treadmill.app.ui.Palette
 import io.github.lakie.treadmill.app.ui.WRAP
@@ -93,6 +95,10 @@ class PanelService : Service() {
             if (!State.externalActive) stopSelf()
             return
         }
+        // Ключ вийнято — консоль на передній план, на весь екран; навіть без дозволу на вікна поверх.
+        val layer = rt.machine.screen().layer
+        if (layer == Layer.KEY_OUT && lastLayer != Layer.KEY_OUT) bringConsole()
+        lastLayer = layer
         if (!canDraw()) {
             if (!State.warnedNoOverlay) {
                 State.warnedNoOverlay = true
@@ -102,11 +108,6 @@ class PanelService : Service() {
         }
         val t = rt.telemetry
         val m = PanelLogic.model(t)
-        val layer = rt.machine.screen().layer
-        // Ключ вийнято — консоль на передній план, на весь екран.
-        if (layer == Layer.KEY_OUT && lastLayer != Layer.KEY_OUT) bringConsole()
-        lastLayer = layer
-
         if (State.collapsed) {
             removeView(panel).also { panel = null }
             if (tab == null) tab = addTab()
@@ -210,7 +211,8 @@ class PanelService : Service() {
         row.addView(View(c), lp(0, 1, 1f))
         row.addView(c.button("Повернутися", 24, onClick = { back() }), lp(WRAP, dp(72)))
         row.space(dp(16))
-        refs.primary = c.button("Стоп", 30, Palette.DANGER, onClick = { primary() }).also { row.addView(it, lp(dp(180), dp(80))) }
+        refs.primary = c.button("Стоп", 30, Palette.DANGER, onClick = {}).also { row.addView(it, lp(dp(180), dp(80))) }
+        refs.primary.onHumanTap { tap -> primary(tap) }
         row.space(dp(16))
         row.addView(c.button("⌄", 30, onClick = { collapse(true) }).apply { contentDescription = "Згорнути" }, lp(dp(72), dp(72)))
         refs.root = row
@@ -232,6 +234,12 @@ class PanelService : Service() {
             setPadding(dp(16), 0, dp(8), 0)
         }
         refs.tabText = label("", 28, Palette.SPEED, bold = true).also { row.addView(it, lp(WRAP, WRAP)) }
+        row.space(dp(8))
+        // «■» на язичку — Стоп одним дотиком, навіть коли панель згорнута.
+        row.addView(button("■", 28, Palette.DANGER, onClick = {}).apply {
+            contentDescription = "Стоп"
+            onHumanTap { tap -> rt.stop(tap) } // STOP-ALLOWED: «■» на язичку панелі
+        }, lp(dp(72), dp(72)))
         row.space(dp(8))
         row.addView(button("⌃", 30, onClick = { collapse(false) }).apply { contentDescription = "Розгорнути" }, lp(dp(72), dp(72)))
         return add(row, params(WRAP, dp(TAB_HEIGHT), Gravity.BOTTOM or Gravity.END))
@@ -261,9 +269,9 @@ class PanelService : Service() {
         return add(bar, params(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL, touchable = false).apply { y = dp(96) })
     }
 
-    private fun primary() {
+    private fun primary(tap: HumanTap) {
         val m = PanelLogic.model(rt.telemetry)
-        if (m.primary == PanelPrimary.STOP) rt.controller.stop() else rt.controller.start()
+        if (m.primary == PanelPrimary.STOP) rt.stop(tap) else rt.controller.start() // STOP-ALLOWED: «Стоп» тонкої панелі
     }
 
     private fun back() {

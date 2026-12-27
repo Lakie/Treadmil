@@ -12,7 +12,6 @@ import io.github.lakie.treadmill.console.Belt
 import io.github.lakie.treadmill.console.ConsoleController
 import io.github.lakie.treadmill.console.Format
 import io.github.lakie.treadmill.console.HeartZones
-import io.github.lakie.treadmill.console.Layer
 import io.github.lakie.treadmill.console.LinkStatus
 import io.github.lakie.treadmill.console.Page
 import java.text.SimpleDateFormat
@@ -199,7 +198,9 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         // Посередині Пауза (за прапорцем) і Стоп — по 200 px.
         pauseButton = a.button("Пауза", 30, Palette.SURFACE_3) { /* PAUSE (3) не перевірено — кнопка прихована прапорцем */ }
         controlStrip.addView(pauseButton, lp(a.dp(200), a.dp(88)).apply { rightMargin = a.dp(16) })
-        val stop = a.button("Стоп", 34, Palette.DANGER) { Results.toast(a, c.stop()) }
+        val stop = a.button("Стоп", 34, Palette.DANGER) {}.apply {
+            onHumanTap { tap -> Results.toast(a, rt.stop(tap)) } // STOP-ALLOWED: кнопка «Стоп» нижньої смуги
+        }
         controlStrip.addView(stop, lp(a.dp(200), a.dp(88)))
         controlStrip.fill()
         // Справа швидкість: пресети 4 5 6 8 10 і − / 6,0 / +.
@@ -244,7 +245,6 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
             b.setTextColor(if (p == screen.page) Palette.TEXT else Palette.TEXT_2)
             b.background = rounded(if (p == screen.page) Palette.SURFACE_3 else Palette.SURFACE, a.dp(12))
         }
-        pages[screen.page]?.render()
 
         // Права і нижня смуги: під час тренування і на сторінці тренування.
         val active = t.belt == Belt.MOVING || t.belt == Belt.BRAKING || t.belt == Belt.COUNTDOWN
@@ -273,6 +273,8 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         if (paused) pausedText.text = "${appLabel(source)} на паузі після ручної зміни"
 
         layers.render(screen, t)
+        // Сторінка — після шарів: стрім компаньйона бачить, чи є шар поверх.
+        pages[screen.page]?.render()
     }
 
     fun appLabel(pkg: String?): String {
@@ -286,7 +288,8 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         }
     }
 
-    fun isLayerShown(): Boolean = rt.machine.screen().layer != Layer.NONE
+    /** Шар стану доріжки зараз на екрані (зокрема «Ключ вийнято») — стрім компаньйона ховається. */
+    fun isLayerShown(): Boolean = layers.anyVisible()
 
     private companion object {
         val TITLES = mapOf(

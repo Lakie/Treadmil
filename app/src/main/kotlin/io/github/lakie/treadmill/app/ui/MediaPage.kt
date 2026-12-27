@@ -14,6 +14,7 @@ import io.github.lakie.treadmill.console.CompanionLink
 import io.github.lakie.treadmill.console.CompanionLogic
 import io.github.lakie.treadmill.console.CompanionUi
 import io.github.lakie.treadmill.console.Page
+import io.github.lakie.treadmill.console.StreamVisibility
 
 /**
  * «Медіа» (5.8, 5.8b): вибір застосунку. Нативні застосунки відкриваються на весь екран з тонкою
@@ -36,6 +37,9 @@ class MediaPage(shell: Shell) : PageView(shell) {
     private var client: CompanionClient? = null
     private var companion: CompanionState? = null
     private var overlayDenied = false
+
+    /** Межі, з якими стрім зараз показано; null — сховано. */
+    private var shownBounds: IntArray? = null
 
     init {
         chooser.addView(a.label("Застосунок відкриється на весь екран, знизу — тонка панель зі швидкістю і «Стоп».", 24, Palette.TEXT_3))
@@ -79,6 +83,7 @@ class MediaPage(shell: Shell) : PageView(shell) {
     }
 
     override fun onHide() {
+        shownBounds = null
         client?.hide()
     }
 
@@ -103,6 +108,7 @@ class MediaPage(shell: Shell) : PageView(shell) {
 
     fun closeCompanion() {
         content = CenterContent.Media
+        shownBounds = null
         client?.disconnect()
         client = null
         companion = null
@@ -142,11 +148,18 @@ class MediaPage(shell: Shell) : PageView(shell) {
             else -> Unit
         }
         val c = client ?: return
-        if (ui == CompanionUi.STREAMING && !overlayDenied && view.isShown && streamBox.width > 0) {
+        // Вікно стріму — окреме системне вікно поверх консолі: будь-який шар стану доріжки
+        // (відлік, гальмування, підсумок, «Ключ вийнято», «Немає зв'язку») його ховає.
+        if (StreamVisibility.show(ui, shell.isLayerShown(), overlayDenied, view.isShown && streamBox.width > 0)) {
             val loc = IntArray(2)
             streamBox.getLocationOnScreen(loc)
-            c.show(loc[0], loc[1], streamBox.width, streamBox.height)
-        } else {
+            val bounds = intArrayOf(loc[0], loc[1], streamBox.width, streamBox.height)
+            if (StreamVisibility.boundsChanged(shownBounds, bounds)) {
+                shownBounds = bounds
+                c.show(bounds[0], bounds[1], bounds[2], bounds[3])
+            }
+        } else if (shownBounds != null) {
+            shownBounds = null
             c.hide()
         }
     }

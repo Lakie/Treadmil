@@ -1,12 +1,12 @@
 package io.github.lakie.treadmill.console
 
 /**
- * Дії людини з екрана консолі й тонкої панелі → `ITreadmill` (роль UI).
+ * Дії людини з екрана консолі й тонкої панелі → `ITreadmill` (роль UI): старт, швидкість, нахил.
+ * Кожен виклик — рівно одна команда; сам контролер нічого не шле (ні на кадр стану, ні на
+ * події життєвого циклу).
  *
- * **Інваріант (Р1):** STOP іде лише з [stop] — кнопки «Стоп» і «Скасувати» (відлік, банер старту
- * стороннього застосунку). Події життєвого циклу — закриття екрана, вихід у HOME, перехід у чужий
- * застосунок, оновлення, падіння — **нічого не шлють**; для них навмисно є порожні методи, щоб
- * тест міг це перевірити.
+ * **STOP тут немає** (інваріант Р1): він у `:app` — `ConsoleRuntime.stop(HumanTap)`, а `HumanTap`
+ * створюється лише в обробнику натискання кнопки.
  */
 public class ConsoleController(
     private val port: TreadmillPort,
@@ -25,9 +25,6 @@ public class ConsoleController(
     /** «Старт» (лаунчер, панель) або швидкий старт: START → відлік → швидкість і нахил (Р3a). */
     public fun start(quick: QuickStart? = null): Int = port.start(quick?.speedTenthsKmh ?: 0, quick?.inclinePercent ?: 0)
 
-    /** «Стоп» або «Скасувати» — явна дія людини. Єдиний шлях до STOP з UI. */
-    public fun stop(): Int = port.stop()
-
     public fun speedPreset(tenthsKmh: Int): Int = requestSpeed(tenthsKmh)
 
     /** −/+ швидкості: від останньої запитаної (якщо доріжка ще не показала її), інакше від поточної. */
@@ -39,13 +36,6 @@ public class ConsoleController(
 
     /** Окрема «0» для нахилу (A2). */
     public fun inclineZero(): Int = requestIncline(0)
-
-    // ---- Життєвий цикл: нічого не шлемо (полотно лишається як було).
-    public fun onScreenHidden(): Unit = Unit
-    public fun onHomePressed(): Unit = Unit
-    public fun onExternalAppOpened(): Unit = Unit
-    public fun onUpdateStarting(): Unit = Unit
-    public fun onClosed(): Unit = Unit
 
     private fun requestSpeed(value: Int): Int {
         val v = value.coerceAtLeast(0)

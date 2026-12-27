@@ -166,7 +166,7 @@ class ProfilesPage(shell: Shell) : PageView(shell) {
             age = int(age.second)?.takeIf { it in 5..110 },
             maxHeartRateOverride = int(maxHr.second)?.takeIf { it in 100..240 },
             maxSpeedTenthsKmh = speed?.takeIf { it in 10..220 },
-            maxInclinePercent = int(maxIncline.second)?.takeIf { it in 0..15 },
+            maxInclinePercent = int(maxIncline.second)?.takeIf { it in 1..15 },
             pin = editing?.pin,
         )
         val id = rt.saveProfile(p)

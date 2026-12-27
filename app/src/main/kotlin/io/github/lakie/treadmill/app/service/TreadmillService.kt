@@ -25,7 +25,6 @@ import io.github.lakie.treadmill.control.TransportMode
 import io.github.lakie.treadmill.link.Connection
 import io.github.lakie.treadmill.link.Motion
 import io.github.lakie.treadmill.link.StartPhase
-import io.github.lakie.treadmill.protocol.TreadmillLimits
 
 /**
  * `TreadmillService` (ADR 0001, Р1, Р4, Р5): foreground-сервіс в окремому процесі `:link`,
@@ -171,7 +170,8 @@ class TreadmillService : Service() {
 
         override fun setIncline(token: Long, inclinePercent: Int): Int = runtime.core.setIncline(caller(), token, inclinePercent)
 
-        override fun stop(token: Long): Int = runtime.core.stop(caller(), token)
+        // STOP від клієнта (людина в нашому UI, сторонній застосунок з дозволом) — сервіс сам не шле.
+        override fun stop(token: Long): Int = runtime.core.stop(caller(), token) // STOP-ALLOWED: AIDL ITreadmill.stop
 
         override fun resume(token: Long): Int = runtime.core.resume(caller(), token)
 
@@ -190,15 +190,7 @@ class TreadmillService : Service() {
 
         override fun setProfileLimits(maxSpeedTenthsKmh: Int, maxInclinePercent: Int): Int {
             if (!runtime.core.isTrusted(caller())) return ResultCode.NOT_ALLOWED
-            val d = TreadmillLimits.DEFAULT
-            val limits = TreadmillLimits(
-                minSpeedTenthsKmh = d.minSpeedTenthsKmh,
-                maxSpeedTenthsKmh = if (maxSpeedTenthsKmh > 0) maxSpeedTenthsKmh.coerceIn(d.minSpeedTenthsKmh, d.maxSpeedTenthsKmh) else d.maxSpeedTenthsKmh,
-                minInclinePercent = d.minInclinePercent,
-                maxInclinePercent = if (maxInclinePercent > 0) maxInclinePercent.coerceIn(d.minInclinePercent, d.maxInclinePercent) else d.maxInclinePercent,
-            )
-            runtime.core.setLimits(limits)
-            Log.i(TAG, "ліміти профілю: ${limits.maxSpeedTenthsKmh / 10.0} км/год, ${limits.maxInclinePercent} %")
+            runtime.setProfileLimits(maxSpeedTenthsKmh, maxInclinePercent)
             return ResultCode.OK
         }
 

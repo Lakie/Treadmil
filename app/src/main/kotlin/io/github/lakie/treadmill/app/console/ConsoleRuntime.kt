@@ -37,7 +37,7 @@ import java.util.concurrent.Executors
  * UI, машина екранів, запис тренування, профілі, історія. Спільне для [io.github.lakie.treadmill.app.MainActivity]
  * і тонкої панелі ([io.github.lakie.treadmill.app.panel.PanelService]). Усі методи — з головного потоку.
  *
- * **Інваріант (Р1):** STOP іде лише з [controller] на дію людини. Закриття екрана, вихід у HOME,
+ * **Інваріант (Р1):** STOP іде лише з [stop], що вимагає [HumanTap] (дотик кнопки). Закриття екрана, вихід у HOME,
  * чужий застосунок, падіння цього процесу — нічого не шлють: сервіс лише знімає з нас керування.
  */
 class ConsoleRuntime private constructor(private val context: Context) {
@@ -76,7 +76,6 @@ class ConsoleRuntime private constructor(private val context: Context) {
 
     val controller = ConsoleController(object : TreadmillPort {
         override fun start(targetSpeedTenthsKmh: Int, targetInclinePercent: Int) = call { s, t -> s.start(t, targetSpeedTenthsKmh, targetInclinePercent) }
-        override fun stop() = call { s, t -> s.stop(t) }
         override fun setSpeed(speedTenthsKmh: Int) = call { s, t -> s.setSpeed(t, speedTenthsKmh) }
         override fun setIncline(inclinePercent: Int) = call { s, t -> s.setIncline(t, inclinePercent) }
     })
@@ -97,15 +96,25 @@ class ConsoleRuntime private constructor(private val context: Context) {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             val s = ITreadmill.Stub.asInterface(binder)
             service = s
-            try {
-                s.registerListener(stateListener)
-                requestToken(s)
-                applyProfileLimits()
-                onState(s.state)
-            } catch (e: RemoteException) {
-                Log.w(TAG, "сервіс доріжки", e)
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "сервіс доріжки", e) // SecurityException/IllegalStateException з сервісу
+            // Binder-виклики підключення — не в головному потоці (процес :link може бути зайнятий).
+            val l = profiles.limits()
+            io.execute {
+                try {
+                    s.registerListener(stateListener)
+                    val t = s.requestControl(TreadmillApi.ROLE_UI, clientKey)
+                    s.setProfileLimits(l.maxSpeedTenthsKmh ?: 0, l.maxInclinePercent ?: 0)
+                    val st = s.state
+                    main.post {
+                        if (service !== s) return@post
+                        token = if (t > 0) t else 0
+                        if (t <= 0) lastResult = (-t).toInt()
+                        onState(st)
+                    }
+                } catch (e: RemoteException) {
+                    Log.w(TAG, "сервіс доріжки", e)
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "сервіс доріжки", e) // SecurityException/IllegalStateException з сервісу
+                }
             }
         }
 
@@ -164,6 +173,13 @@ class ConsoleRuntime private constructor(private val context: Context) {
         changed()
     }
 
+    /**
+     * STOP — лише з дотику людини: [HumanTap] створюється тільки в обробнику натискання кнопки
+     * («Стоп», «Скасувати»). Інших шляхів до `ITreadmill.stop` у консолі немає (інваріант Р1).
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun stop(tap: HumanTap): Int = call { s, t -> s.stop(t) } // STOP-ALLOWED: єдиний шлях до ITreadmill.stop
+
     /** «Продовжити» після ручного втручання — повернути керування програмі/застосунку. */
     fun resumeAutomatic(): Int = call { s, t -> s.resume(t) }
 
@@ -205,10 +221,12 @@ class ConsoleRuntime private constructor(private val context: Context) {
     private fun applyProfileLimits() {
         val s = service ?: return
         val l = profiles.limits()
-        try {
-            s.setProfileLimits(l.maxSpeedTenthsKmh ?: 0, l.maxInclinePercent ?: 0)
-        } catch (_: RemoteException) {
-            // сервіс перезапуститься — ліміти відправимо при підключенні
+        io.execute {
+            try {
+                s.setProfileLimits(l.maxSpeedTenthsKmh ?: 0, l.maxInclinePercent ?: 0)
+            } catch (_: RemoteException) {
+                // сервіс перезапуститься — ліміти відправимо при підключенні
+            }
         }
     }
 

@@ -59,29 +59,42 @@ public data class ProfileLimits(val maxSpeedTenthsKmh: Int?, val maxInclinePerce
  * профілів немає або його вибрали явно. Тренування записується профілю на момент стопу.
  */
 public class ProfileManager(private val store: ProfileStore) {
-    public fun profiles(): List<Profile> = store.all()
+    /** Кеш: `current()` кличуть на кожен кадр стану — без SQLite щоразу. Скидається змінами. */
+    private var cachedAll: List<Profile>? = null
+    private var cachedCurrent: Profile? = null
+
+    public fun profiles(): List<Profile> = cachedAll ?: store.all().also { cachedAll = it }
 
     public fun current(): Profile {
-        val all = store.all()
+        cachedCurrent?.let { return it }
+        val all = profiles()
         val last = store.lastSelectedId
-        if (last == Profile.GUEST_ID) return Profile.GUEST
-        return all.firstOrNull { it.id == last } ?: all.firstOrNull() ?: Profile.GUEST
+        val p = if (last == Profile.GUEST_ID) Profile.GUEST else all.firstOrNull { it.id == last } ?: all.firstOrNull() ?: Profile.GUEST
+        cachedCurrent = p
+        return p
     }
 
     public fun select(id: Long) {
         store.lastSelectedId = id
+        invalidate()
     }
 
     /** Новий або змінений профіль; ім'я обов'язкове. */
     public fun save(profile: Profile): Long {
         require(profile.name.isNotBlank()) { "ім'я профілю порожнє" }
         require(!profile.isGuest || profile.id == Profile.GUEST_ID) { "гостя не зберігаємо" }
-        return store.upsert(profile.copy(name = profile.name.trim()))
+        return store.upsert(profile.copy(name = profile.name.trim())).also { invalidate() }
     }
 
     public fun delete(id: Long) {
         store.delete(id)
         if (store.lastSelectedId == id) store.lastSelectedId = null
+        invalidate()
+    }
+
+    private fun invalidate() {
+        cachedAll = null
+        cachedCurrent = null
     }
 
     public fun limits(profile: Profile = current()): ProfileLimits = ProfileLimits(profile.maxSpeedTenthsKmh, profile.maxInclinePercent)

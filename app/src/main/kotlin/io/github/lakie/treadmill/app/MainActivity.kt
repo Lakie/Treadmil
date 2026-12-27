@@ -55,7 +55,6 @@ class MainActivity : Activity() {
         main.removeCallbacks(clockTick)
         rt.removeListener(render)
         shell.onStop()
-        rt.controller.onScreenHidden() // нічого не шле (інваріант Р1)
         PanelService.consoleVisible(this, false)
         super.onStop()
     }
@@ -64,7 +63,6 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         // «Додому» Android: у спокої — лаунчер; під час бігу — екран тренування. Нічого не шлемо.
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
-            rt.controller.onHomePressed()
             val belt = rt.telemetry.belt
             shell.navigate(if (belt == Belt.IDLE || belt == Belt.UNKNOWN) Page.HOME else Page.WORKOUT)
         }

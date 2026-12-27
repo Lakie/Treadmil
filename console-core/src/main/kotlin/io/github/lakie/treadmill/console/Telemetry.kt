@@ -45,10 +45,24 @@ public data class Telemetry(
     }
 }
 
-/** Команди доріжці від людини — через `ITreadmill` з роллю UI. Повертають код `TreadmillApi.RESULT_*`. */
+/**
+ * Команди доріжці від людини — через `ITreadmill` з роллю UI. Повертають код `TreadmillApi.RESULT_*`.
+ * STOP тут навмисно немає: він живе в `:app` (`ConsoleRuntime.stop(HumanTap)`) і вимагає доказу
+ * дотику людини, який можна отримати лише в обробнику натискання кнопки (інваріант Р1).
+ */
 public interface TreadmillPort {
     public fun start(targetSpeedTenthsKmh: Int, targetInclinePercent: Int): Int
-    public fun stop(): Int
+
+    /**
+     * Лише для сумісності з наявними тестами-портами: [ConsoleController] його не викликає, а порт
+     * консолі в `:app` його не перевизначає — до доріжки цей шлях не веде. Повертає «не дозволено» (7).
+     */
+    public fun stop(): Int = NOT_ALLOWED
     public fun setSpeed(speedTenthsKmh: Int): Int
     public fun setIncline(inclinePercent: Int): Int
+
+    public companion object {
+        /** `TreadmillApi.RESULT_NOT_ALLOWED`. */
+        public const val NOT_ALLOWED: Int = 7
+    }
 }

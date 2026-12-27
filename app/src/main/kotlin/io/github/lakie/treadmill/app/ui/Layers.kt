@@ -74,7 +74,9 @@ class Layers(private val shell: Shell) {
         externalBanner.setPadding(a.dp(24), a.dp(8), a.dp(8), a.dp(8))
         externalBanner.addView(externalText)
         externalBanner.space(a.dp(24))
-        externalBanner.addView(a.button("Скасувати", 26, Palette.ON_WARN, Palette.WARN) { Results.toast(a, rt.controller.stop()) })
+        externalBanner.addView(a.button("Скасувати", 26, Palette.ON_WARN, Palette.WARN) {}.apply {
+            onHumanTap { tap -> Results.toast(a, rt.stop(tap)) } // STOP-ALLOWED: «Скасувати» в банері «Старт від …»
+        })
         col.addView(externalBanner, lp(WRAP, WRAP).apply { bottomMargin = a.dp(24) })
         col.addView(a.label("Старт через", 36, Palette.TEXT_2))
         val ring = FrameLayout(a).apply { background = rounded(0, a.dp(240), Palette.SPEED, a.dp(8)) }
@@ -88,7 +90,9 @@ class Layers(private val shell: Shell) {
         who.addView(whoRuns)
         col.addView(who)
         col.space(a.dp(24))
-        col.addView(a.button("Скасувати", 28, Palette.SURFACE_3) { Results.toast(a, rt.controller.stop()) }, lp(a.dp(320), a.dp(88)))
+        col.addView(a.button("Скасувати", 28, Palette.SURFACE_3) {}.apply {
+            onHumanTap { tap -> Results.toast(a, rt.stop(tap)) } // STOP-ALLOWED: «Скасувати» на відліку
+        }, lp(a.dp(320), a.dp(88)))
         countdown.addView(col, flp(MATCH, MATCH, Gravity.CENTER))
     }
 
@@ -190,6 +194,8 @@ class Layers(private val shell: Shell) {
             else -> Unit
         }
     }
+
+    fun anyVisible(): Boolean = listOf(countdown, braking, summary, keyOut, noLink).any { it.visibility == View.VISIBLE }
 
     private fun show(v: View, visible: Boolean) {
         v.visibility = if (visible) View.VISIBLE else View.GONE

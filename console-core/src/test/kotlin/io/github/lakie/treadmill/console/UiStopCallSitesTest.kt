@@ -6,40 +6,101 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Інваріант Р1 на рівні Android-коду консолі (`:app`, у JVM-тестах не компілюється): STOP
- * викликається лише з обробників кнопок «Стоп» / «Скасувати» і з порту [TreadmillPort] у
- * `ConsoleRuntime`. Будь-який новий виклик `stop(` у UI — свідоме рішення, яке має пройти цей тест.
+ * Інваріант Р1 у коді `:app` (у JVM-тестах він не компілюється, тож перевіряємо джерела).
+ *
+ * Перша лінія — компіляція: `ConsoleRuntime.stop` вимагає `HumanTap`, а той має приватний
+ * конструктор і з'являється лише в обробнику натискання (`View.onHumanTap`). Цей тест — друга:
+ * 1. будь-який виклик чи посилання `stop(` / `::stop` в усьому `app/` має стояти на рядку з
+ *    маркером `// STOP-ALLOWED:`, і кількість таких рядків по файлах зафіксована;
+ * 2. тіла всіх `override fun on…` в `app/` (колбеки життєвого циклу, сервісів, слухачів) не
+ *    містять `stop(` / `::stop` взагалі, навіть з маркером.
  */
 class UiStopCallSitesTest {
     private val root = File("../app/src/main/kotlin/io/github/lakie/treadmill/app")
+    private val use = Regex("""\bstop\s*\(|::\s*stop\b""")
+    private val marker = "// STOP-ALLOWED:"
 
-    /** Файл → скільки викликів STOP дозволено, і всі вони — в обробниках кнопок. */
     private val allowed = mapOf(
-        "ui/Shell.kt" to 1, // «Стоп» на нижній смузі
+        "console/ConsoleRuntime.kt" to 1, // stop(tap: HumanTap) → ITreadmill.stop
+        "ui/Shell.kt" to 1, // «Стоп» нижньої смуги
         "ui/Layers.kt" to 2, // «Скасувати» на відліку і в банері «Старт від …»
-        "panel/PanelService.kt" to 1, // «Стоп» тонкої панелі
-        "console/ConsoleRuntime.kt" to 1, // TreadmillPort.stop → ITreadmill.stop
+        "panel/PanelService.kt" to 2, // «Стоп» тонкої панелі і «■» на язичку
+        "service/TreadmillService.kt" to 1, // реалізація AIDL ITreadmill.stop для клієнтів
     )
 
-    @Test
-    fun `STOP is called only from the stop and cancel buttons`() {
+    private fun sources(): Map<String, List<String>> {
         assertTrue(root.isDirectory, "немає ${root.absolutePath}")
-        val calls = root.walkTopDown().filter { it.isFile && it.extension == "kt" }.associate { f ->
-            val code = f.readLines().filterNot { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") }
-            f.relativeTo(root).invariantSeparatorsPath to code.count { Regex("""\.stop\((t)?\)""").containsMatchIn(it) }
-        }.filterValues { it > 0 }
-        assertEquals(allowed, calls)
+        return root.walkTopDown().filter { it.isFile && it.extension == "kt" }
+            .associate { it.relativeTo(root).invariantSeparatorsPath to it.readLines() }
+    }
+
+    private fun isComment(line: String) = line.trimStart().let { it.startsWith("//") || it.startsWith("*") || it.startsWith("/*") }
+
+    @Test
+    fun `every stop call or reference is on an allowed line and the list is fixed`() {
+        val unmarked = ArrayList<String>()
+        val marked = HashMap<String, Int>()
+        for ((file, lines) in sources()) {
+            lines.forEachIndexed { i, line ->
+                if (isComment(line) || !use.containsMatchIn(line.substringBefore("//"))) return@forEachIndexed
+                if (line.contains(marker)) marked.merge(file, 1, Int::plus) else unmarked += "$file:${i + 1}: ${line.trim()}"
+            }
+        }
+        assertEquals(emptyList(), unmarked, "stop без маркера")
+        assertEquals(allowed, marked)
     }
 
     @Test
-    fun `lifecycle callbacks of the console never call stop`() {
-        val main = File(root, "MainActivity.kt").readText()
-        for (cb in listOf("onStop", "onDestroy", "onPause", "onNewIntent", "onBackPressed", "onTrimMemory")) {
-            val body = Regex("""override fun $cb\([^)]*\)[^{]*\{(.*?)\n    }""", RegexOption.DOT_MATCHES_ALL).find(main)?.groupValues?.get(1) ?: continue
-            assertTrue(!body.contains("stop("), "$cb містить stop(")
+    fun `no override fun on-callback in app contains stop`() {
+        val bad = ArrayList<String>()
+        var checked = 0
+        for ((file, lines) in sources()) {
+            val text = lines.joinToString("\n")
+            for (m in Regex("""override\s+fun\s+(on\w+)\s*\(""").findAll(text)) {
+                checked++
+                val body = bodyAfter(text, m.range.last)
+                val code = body.lines().filterNot(::isComment).joinToString("\n") { it.substringBefore("//") }
+                if (use.containsMatchIn(code)) bad += "$file: ${m.groupValues[1]}"
+            }
         }
-        val panel = File(root, "panel/PanelService.kt").readText()
-        val finished = Regex("""private fun finished\(\) \{(.*?)\n    }""", RegexOption.DOT_MATCHES_ALL).find(panel)?.groupValues?.get(1).orEmpty()
-        assertTrue(finished.isNotEmpty() && !finished.contains("stop("), "кінець тренування поверх застосунку — лише PAUSE медіа")
+        assertTrue(checked >= 10, "знайдено лише $checked колбеків — регулярка зламалась?")
+        assertEquals(emptyList(), bad)
+    }
+
+    @Test
+    fun `HumanTap can be created only inside a click listener`() {
+        val src = sources()
+        val tap = src.getValue("ui/HumanTap.kt").joinToString("\n")
+        assertTrue(tap.contains("class HumanTap private constructor()"))
+        assertTrue(Regex("""setOnClickListener \{ block\(HumanTap\(\)\) \}""").containsMatchIn(tap))
+        val creators = src.filter { (f, lines) -> f != "ui/HumanTap.kt" && lines.any { Regex("""\bHumanTap\(\)""").containsMatchIn(it) } }
+        assertEquals(emptySet(), creators.keys)
+        assertTrue(src.getValue("console/ConsoleRuntime.kt").any { it.contains("fun stop(tap: HumanTap)") })
+    }
+
+    /** Тіло функції: від `(` параметрів — до кінця `{…}` за балансом дужок, або вираз `= …` до кінця рядка. */
+    private fun bodyAfter(text: String, from: Int): String {
+        var i = from
+        var paren = 0
+        while (i < text.length) {
+            val c = text[i]
+            if (c == '(') paren++
+            if (c == ')') paren--
+            if (paren == 0 && (c == '{' || c == '=')) break
+            i++
+        }
+        if (i >= text.length) return ""
+        if (text[i] == '=') return text.substring(i, text.indexOf('\n', i).let { if (it < 0) text.length else it })
+        var depth = 0
+        val start = i
+        while (i < text.length) {
+            if (text[i] == '{') depth++
+            if (text[i] == '}') {
+                depth--
+                if (depth == 0) return text.substring(start, i + 1)
+            }
+            i++
+        }
+        return text.substring(start)
     }
 }

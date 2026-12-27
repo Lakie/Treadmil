@@ -29,6 +29,19 @@ public object CompanionLogic {
     }
 }
 
+/**
+ * Чи показувати вікно стріму компаньйона. Воно — окреме системне вікно поверх консолі, тож
+ * будь-який шар стану доріжки (відлік, гальмування, підсумок, «Ключ вийнято», «Немає зв'язку»)
+ * його **ховає**: шари завжди видно повністю, «Ключ вийнято» — поверх усього.
+ */
+public object StreamVisibility {
+    public fun show(ui: CompanionUi, layerShown: Boolean, overlayDenied: Boolean, pageVisible: Boolean): Boolean =
+        ui == CompanionUi.STREAMING && !layerShown && !overlayDenied && pageVisible
+
+    /** Межі змінились — тоді лише й шлемо `show` (без зайвого IPC на кожен кадр). */
+    public fun boundsChanged(old: IntArray?, new: IntArray): Boolean = old == null || !old.contentEquals(new)
+}
+
 /** Точки графіка швидкості й нахилу: не більше [maxPoints], значення 0..1 від [scaleTop]. */
 public object GraphData {
     public data class Series(val speed: List<Float>, val incline: List<Float>)
