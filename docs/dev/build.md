@@ -7,7 +7,10 @@
 | `:protocol` | кодек кадрів лінку клавіатура ⇄ консоль, модель стану, ліміти; золоті тести на `docs/protocol/dumps/` | ні |
 | `:link` | лінк з клавіатурою: стан зв'язку й руху, TX кожні 200 мс, арбітр джерел, послідовність старту; інваріант «жодного автоматичного STOP» | ні |
 | `:emulator` | віртуальна доріжка для тестів і режиму «без доріжки» | ні |
-| `:app` | мінімальний застосунок: домашній екран з назвою, версією і номером збірки | так |
+| `:serial` | JNI до `/dev/ttyS3`: raw 9600 8N1, читання з таймаутом і часом, `close()` без записів; NDK і CMake закріплені в `gradle.properties` | так (+NDK) |
+| `:updater-core` | OTA без Android: маніфест, підпис ECDSA, sha256, рішення «ставити / ні», здоров'я й відкат, вбудовані корені CA, діагностика TLS (П8) | ні |
+| `:updater` | OTA-агент — окремий APK `<applicationId>.updater` (ADR 0001, Р7) | так (+NDK) |
+| `:app` | мінімальний застосунок: домашній екран з назвою, версією і номером збірки; повідомляє агенту «стартувала» / «здорова» | так |
 
 ## Що потрібно (macOS)
 
@@ -20,7 +23,7 @@
 ## Команди
 
 ```sh
-./gradlew :protocol:test :link:test :emulator:test   # JVM-тести (без Android SDK)
+./gradlew :protocol:test :link:test :emulator:test :updater-core:test   # JVM-тести (без Android SDK)
 ./gradlew :app:assembleDebug              # debug-APK: app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:lintDebug                  # lint
 ./gradlew :app:assembleRelease            # release-APK; без ключа — app-release-unsigned.apk
@@ -29,7 +32,7 @@
 Машина без Android SDK (або без доступу до maven.google.com) — лише JVM-модулі:
 
 ```sh
-./gradlew -Ptreadmill.jvmOnly=true :protocol:test :link:test :emulator:test
+./gradlew -Ptreadmill.jvmOnly=true :protocol:test :link:test :emulator:test :updater-core:test
 ```
 
 Debug-збірка має інший `applicationId` (суфікс `.debug`), тож ставиться поруч із релізною і не конфліктує з її підписом.
@@ -58,7 +61,9 @@ adb devices                                         # планшет має бу
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 # або готова збірка з GitHub Releases:
 curl -LO https://github.com/Lakie/Treadmil/releases/download/dev-<гілка>/treadmill-app.apk
+curl -LO https://github.com/Lakie/Treadmil/releases/download/dev-<гілка>/treadmill-updater.apk
 adb install -r treadmill-app.apk
+adb install -r treadmill-updater.apk
 adb shell am start -n io.github.lakie.treadmill/.app.MainActivity            # релізна
 adb shell am start -n io.github.lakie.treadmill.debug/.app.MainActivity      # debug
 ```
@@ -72,15 +77,25 @@ adb shell am start -n io.github.lakie.treadmill.debug/.app.MainActivity      # d
 
 - `INSTALL_FAILED_UPDATE_INCOMPATIBLE` — на планшеті та сама програма з іншим підписом (наприклад, debug замість релізу або збірка форку). Видалити: `adb uninstall <applicationId>` (дані програми зникнуть).
 - Застосунок заявляє себе домашнім екраном (HOME). Після встановлення Android спитає, який лаунчер використовувати; призначити за замовчуванням можна там же або пізніше скриптом провізіонування (ADR, Р7.8).
-- Доріжка від застосунку не залежить: зараз він нічого не пише в порт `/dev/ttyS3`, тож розробляти можна без підключеного до доріжки планшета.
+- Доріжка від застосунку не залежить: зараз він нічого не пише в порт `/dev/ttyS3`, тож розробляти можна без підключеного до доріжки планшета. Агент `:updater` порт лише читає (4.5 с перед завантаженням і перед встановленням), щоб не ставити оновлення під час руху.
+
+### OTA: перший запуск агента
+
+1. Поставити обидва APK з одного релізу (вище) — вони підписані одним ключем.
+2. Відкрити «Treadmil OTA» (значок у лаунчері): видно версію агента, встановлену версію консолі, канал і журнал. Збірка з каналу `dev` за замовчуванням читає свою гілку (`dev:<гілка>`), stable — `stable`; змінити можна в полі «канал».
+3. Агент перевіряє канал раз на 5 хв (`dev`) або 4 год (`stable`), після перезавантаження і кнопкою «Перевірити зараз». `dev` ставиться сам, коли доріжка стоїть ≥ 3 с або кадрів немає зовсім; `stable` — після кнопки «Встановити (доріжка стоїть)».
+4. Після встановлення консоль має повідомити «здорова» за 3 хв, інакше агент відкочує на попередній APK (`pm install -r -d`) і більше цю версію не ставить. Кнопка «Відкат» робить те саме вручну.
+5. «Діагностика TLS (П8)» пише в журнал результат з'єднання з GitHub — лише системним сховищем і з вбудованими коренями.
+
+Тихе встановлення працює через `su 0 pm install -r` (ADR, Р7.5 a); якщо `su` з застосунку заборонено (П7), агент показує системний діалог встановлення.
 
 ## CI і релізи
 
-- `.github/workflows/ci.yml` — на pull request з форків: тести `:protocol`, `:app:assembleDebug`, lint, перевірка підпису релізу одноразовим ключем; debug-APK — артефакт запуску. PR з гілок самого репозиторію перевіряє запуск на push.
+- `.github/workflows/ci.yml` — на pull request з форків: JVM-тести, збірка `:serial`, `:app`, `:updater` (debug), lint, перевірка підпису релізу одноразовим ключем; debug-APK обох застосунків — артефакт запуску. PR з гілок самого репозиторію перевіряє запуск на push.
 - `.github/workflows/release.yml` — на push: той самий CI, потім підпис і реліз:
   - push у гілку зі списку `RELEASE_BRANCHES` (за замовчуванням `main claude/*`) → ковзний pre-release `dev-<гілка>` (перезаписується на кожен push); інші гілки — лише CI;
   - тег `vX.Y.Z` на коміті з `main` → stable-реліз;
-  - активи завантажуються в порядку `treadmill-app.apk` → `manifest.json.sig` → `manifest.json`;
+  - активи завантажуються в порядку `treadmill-app.apk`, `treadmill-updater.apk` → `manifest.json.sig` → `manifest.json` (маніфест містить обидва APK, ролі `app` і `updater`);
   - без секретів підпису (свіжий форк) реліз пропускається з повідомленням, workflow зелений. Налаштування секретів, environment і rulesets — `docs/dev/signing.md`.
 
 ### Перехід планшета з dev на stable — свідомий downgrade

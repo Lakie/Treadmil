@@ -204,6 +204,21 @@ jobs:
           # Реліз лише читає кеш — не пише в нього.
           cache-read-only: true
 
+      # :updater залежить від :serial (JNI) — потрібні ті самі NDK і CMake, що й у CI.
+      - name: Install NDK and CMake
+        if: steps.keys.outputs.sign == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ndk=$(sed -n 's/^treadmill\.ndkVersion=//p' gradle.properties)
+          cmake=$(sed -n 's/^treadmill\.cmakeVersion=//p' gradle.properties)
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -d "$sdk/ndk/$ndk" ] && [ -d "$sdk/cmake/$cmake" ]; then exit 0; fi
+          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$sdkmanager" ] || sdkmanager=$(command -v sdkmanager)
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" --install "ndk;$ndk" "cmake;$cmake" > /dev/null
+
       # Ключі розгортаються лише в $RUNNER_TEMP і видаляються в кінці (навіть при помилці).
       - name: Prepare keys
         if: steps.keys.outputs.sign == 'true'
@@ -237,11 +252,13 @@ jobs:
           TREADMILL_VERSION_NAME: ${{ needs.plan.outputs.version_name }}
           TREADMILL_VERSION_CODE: ${{ needs.plan.outputs.version_code }}
           TREADMILL_OTA_CHANNEL: ${{ needs.plan.outputs.channel }}
+          # Агент каналу dev читає тег dev-<слаг> саме цієї гілки.
+          TREADMILL_OTA_BRANCH: ${{ needs.plan.outputs.channel == 'dev' && github.ref_name || '' }}
           TREADMILL_OTA_REPO: ${{ github.repository }}
           TREADMILL_OTA_MANIFEST_PUBKEY: ${{ steps.prep.outputs.pubkey }}
           TREADMILL_GIT_SHA: ${{ github.sha }}
           TREADMILL_BUILD_NUMBER: ${{ github.run_number }}
-        run: ./gradlew --no-daemon --stacktrace :app:assembleRelease
+        run: ./gradlew --no-daemon --stacktrace :app:assembleRelease :updater:assembleRelease
 
       - name: Verify APK and write manifest
         if: steps.keys.outputs.sign == 'true'
@@ -251,25 +268,33 @@ jobs:
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           apksigner=$(ls -1 "$sdk"/build-tools/*/apksigner | sort -V | tail -1)
           aapt2=$(ls -1 "$sdk"/build-tools/*/aapt2 | sort -V | tail -1)
-          apk=app/build/outputs/apk/release/app-release.apk
-          test -f "$apk" || { echo "::error::Немає підписаного $apk"; ls -la app/build/outputs/apk/release/ || true; exit 1; }
-          # Відбиток сертифіката — публічна інформація; з ним :updater звірятиме встановлену версію.
-          "$apksigner" verify --min-sdk-version 23 --print-certs "$apk"
-          # APK має містити саме ту версію, яку оголосить маніфест.
-          badging=$("$aapt2" dump badging "$apk" | head -1)
-          echo "$badging"
-          app_id=$(printf '%s' "$badging" | sed -n "s/.* name='\([^']*\)'.*/\1/p")
-          apk_code=$(printf '%s' "$badging" | sed -n "s/.* versionCode='\([^']*\)'.*/\1/p")
-          apk_name=$(printf '%s' "$badging" | sed -n "s/.* versionName='\([^']*\)'.*/\1/p")
-          if [ "$apk_code" != "$VERSION_CODE" ] || [ "$apk_name" != "$VERSION_NAME" ] || [ -z "$app_id" ]; then
-            echo "::error::APK: $app_id $apk_code/$apk_name, очікувалось $VERSION_CODE/$VERSION_NAME"; exit 1
-          fi
           mkdir -p dist
-          cp "$apk" dist/treadmill-app.apk
+          # Перевіряє підпис і версію APK, копіює в dist/<ім'я>; друкує applicationId.
+          check_apk() {
+            local apk=$1 out=$2
+            test -f "$apk" || { echo "::error::Немає підписаного $apk"; ls -la "$(dirname "$apk")" || true; exit 1; }
+            # Відбиток сертифіката — публічна інформація; з ним :updater звірятиме встановлену версію.
+            "$apksigner" verify --min-sdk-version 23 --print-certs "$apk" >&2
+            # APK має містити саме ту версію, яку оголосить маніфест.
+            local badging app_id apk_code apk_name
+            badging=$("$aapt2" dump badging "$apk" | head -1)
+            echo "$badging" >&2
+            app_id=$(printf '%s' "$badging" | sed -n "s/.* name='\([^']*\)'.*/\1/p")
+            apk_code=$(printf '%s' "$badging" | sed -n "s/.* versionCode='\([^']*\)'.*/\1/p")
+            apk_name=$(printf '%s' "$badging" | sed -n "s/.* versionName='\([^']*\)'.*/\1/p")
+            if [ "$apk_code" != "$VERSION_CODE" ] || [ "$apk_name" != "$VERSION_NAME" ] || [ -z "$app_id" ]; then
+              echo "::error::$apk: $app_id $apk_code/$apk_name, очікувалось $VERSION_CODE/$VERSION_NAME" >&2; exit 1
+            fi
+            cp "$apk" "dist/$out"
+            printf '%s' "$app_id"
+          }
+          app_id=$(check_apk app/build/outputs/apk/release/app-release.apk treadmill-app.apk)
+          updater_id=$(check_apk updater/build/outputs/apk/release/updater-release.apk treadmill-updater.apk)
           python3 tools/release/make_manifest.py --out dist/manifest.json \
             --channel "$CHANNEL" --tag "$TAG" --repo "$GITHUB_REPOSITORY" \
             --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" --git-sha "$GITHUB_SHA" \
             --asset "app=dist/treadmill-app.apk:$app_id" \
+            --asset "updater=dist/treadmill-updater.apk:$updater_id" \
             --notes "Build ${GITHUB_RUN_NUMBER} from ${GITHUB_REF_NAME} @ ${GITHUB_SHA:0:7}"
           openssl dgst -sha256 -sign "$RUNNER_TEMP/ota-manifest.pem" -out dist/manifest.json.sig dist/manifest.json
           openssl pkey -in "$RUNNER_TEMP/ota-manifest.pem" -pubout -out "$RUNNER_TEMP/ota-manifest.pub.pem"
@@ -291,12 +316,12 @@ jobs:
           if [ "$CHANNEL" = "dev" ]; then
             # Ковзний pre-release: видаляємо попередній реліз разом з тегом і створюємо заново на поточному коміті.
             gh release delete "$TAG" "${repo[@]}" --cleanup-tag --yes 2>/dev/null || true
-            gh release create "$TAG" dist/treadmill-app.apk "${repo[@]}" --target "$GITHUB_SHA" \
+            gh release create "$TAG" dist/treadmill-app.apk dist/treadmill-updater.apk "${repo[@]}" --target "$GITHUB_SHA" \
               --prerelease --latest=false --title "dev: ${GITHUB_REF_NAME}" --notes "Ковзна dev-збірка гілки ${GITHUB_REF_NAME}. ${notes}"
           elif gh release view "$TAG" "${repo[@]}" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/treadmill-app.apk "${repo[@]}" --clobber
+            gh release upload "$TAG" dist/treadmill-app.apk dist/treadmill-updater.apk "${repo[@]}" --clobber
           else
-            gh release create "$TAG" dist/treadmill-app.apk "${repo[@]}" --verify-tag --latest --title "$TAG" --notes "$notes"
+            gh release create "$TAG" dist/treadmill-app.apk dist/treadmill-updater.apk "${repo[@]}" --verify-tag --latest --title "$TAG" --notes "$notes"
           fi
           gh release upload "$TAG" dist/manifest.json.sig "${repo[@]}" --clobber
           gh release upload "$TAG" dist/manifest.json "${repo[@]}" --clobber
