@@ -48,6 +48,7 @@ import io.github.lakie.treadmill.console.SessionRecorder
 import io.github.lakie.treadmill.console.Telemetry
 import io.github.lakie.treadmill.console.TreadmillPort
 import io.github.lakie.treadmill.console.WorkoutSummary
+import io.github.lakie.treadmill.console.library.LibraryRun
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
@@ -154,6 +155,9 @@ class ConsoleRuntime private constructor(private val context: Context) {
      * Програма йшла, коли процес востаннє її бачив (prefs), — після рестарту процесу банер
      * «Програму перервано…». Саму програму не відновлюємо.
      */
+    /** Бібліотека тренувань: особисті швидкості, плани, запис результату, опитування. */
+    val workouts = LibraryRuntime(db, main)
+
     val interrupted = InterruptedProgramNotice(ProgramTrace.decode(prefs.getString(KEY_PROGRAM_TRACE, null)))
     private var savedTrace: String? = null
     private var savedTraceAt = 0L
@@ -301,6 +305,49 @@ class ConsoleRuntime private constructor(private val context: Context) {
     /** «Завершити програму»: керування відпущено, полотно їде далі як було (нічого не шлемо). */
     fun cancelProgram() {
         programs.cancel()
+        afterProgramAction()
+    }
+
+    /**
+     * Тренування бібліотеки — лише з дотику людини після підтвердження швидкостей. Запуск
+     * запам'ятовується для запису результату (варіант, відмінність від плану, зв'язок із планом).
+     */
+    fun startWorkout(tap: HumanTap, run: LibraryRun): Int = startProgram(tap, run.ready.program).also {
+        if (it == TreadmillApi.RESULT_OK) workouts.runs.begin(run)
+        workouts.runs.onStatus(programs.status)
+    }
+
+    /** «Відмовитися» / «Зменшити» на попередження про підвищення: команд немає. */
+    @Suppress("UNUSED_PARAMETER")
+    fun declineIncrease(tap: HumanTap, reduce: Boolean) {
+        if (reduce) programs.reduceIncrease() else programs.declineIncrease()
+        afterProgramAction()
+    }
+
+    /** «Підвищити» (L0, утримане підвищення). Команда — лише з дотику. */
+    @Suppress("UNUSED_PARAMETER")
+    fun confirmIncrease(tap: HumanTap): Int = programs.confirmIncrease().also { afterProgramAction() }
+
+    /** «Продовжити полегшено»: як «Продовжити», але ручне зниження стає стелею до кінця програми. */
+    @Suppress("UNUSED_PARAMETER")
+    fun resumeProgramEased(tap: HumanTap): Int {
+        val code = resumeAutomatic()
+        val result = if (code == TreadmillApi.RESULT_OK && programs.status.phase == ProgramPhase.PAUSED) programs.resumeEased() else code
+        afterProgramAction()
+        return result
+    }
+
+    /** «Легка заминка»: дострокове завершення через заминку програми — лише з дотику. */
+    @Suppress("UNUSED_PARAMETER")
+    fun cooldownProgram(tap: HumanTap): Int {
+        val code = if (programs.status.phase == ProgramPhase.PAUSED) resumeAutomatic() else TreadmillApi.RESULT_OK
+        val result = if (code == TreadmillApi.RESULT_OK) programs.toCooldown() else code
+        afterProgramAction()
+        return result
+    }
+
+    private fun afterProgramAction() {
+        workouts.runs.onStatus(programs.status)
         persistProgram()
         changed()
     }
@@ -442,12 +489,14 @@ class ConsoleRuntime private constructor(private val context: Context) {
         controller.onTelemetry(t)
         val programBefore = programs.status
         programs.onTelemetry(t)
+        workouts.runs.onStatus(programs.status)
         val programChanged = programs.status != programBefore
         if (programChanged) persistProgram()
         val noticeBefore = interrupted.visible
         interrupted.onTelemetry(t, programs.status)
         val profile = profiles.current()
         val finished = recorder.onTelemetry(t, profile.maxHeartRate)
+        val libraryRun = if (finished != null) workouts.runs.complete() else null
         machine.onTelemetry(t, finished)
         // Кінець тренування — нижче, після збереження (з ідентифікатором в історії).
         events.onFrame(t, recorder.isActive).forEach { if (it != ConsoleEvent.WORKOUT_ENDED) broadcast(it, null) }
@@ -465,9 +514,11 @@ class ConsoleRuntime private constructor(private val context: Context) {
                     broadcast(ConsoleEvent.WORKOUT_ENDED, id)
                     id?.let(exports::afterSaved)
                     id?.let { garmin.afterSaved(it, pid) }
+                    libraryRun?.let { workouts.afterSaved(pid, id, it) }
                 }
             } else {
                 broadcast(ConsoleEvent.WORKOUT_ENDED, null)
+                libraryRun?.let { r -> io.execute { workouts.afterSaved(profile.id, null, r) } }
             }
             finishListeners.forEach { it(finished) }
         }
