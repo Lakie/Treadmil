@@ -11,6 +11,8 @@ public data class CompanionConfig(
     /** Used only if the Pi's hello does not name the stream port. */
     val streamPort: Int = 5600,
     val clientName: String = "treadmill-r804",
+    /** Pairing token: COMPANION_TOKEN from the Pi's /etc/companion/companion.conf. */
+    val token: String = "",
     /** Audio route requested after every (re)connect (user setting of the app). */
     val audioRoute: AudioRoute = AudioRoute.CONSOLE,
     val connectTimeoutMs: Int = 2_000,

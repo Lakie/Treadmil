@@ -13,6 +13,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import io.github.lakie.treadmill.companion.CompanionClient
 import io.github.lakie.treadmill.companion.CompanionConfig
 import io.github.lakie.treadmill.companion.CompanionSession
 import io.github.lakie.treadmill.companion.CompanionState
@@ -27,6 +28,9 @@ import io.github.lakie.treadmill.companion.core.CompanionKey
  */
 class MainActivity : Activity(), CompanionSession.Listener {
     private lateinit var host: EditText
+    private lateinit var token: EditText
+    private lateinit var separate: CheckBox
+    private var client: CompanionClient? = null
     private lateinit var connect: Button
     private lateinit var route: Button
     private lateinit var stateText: TextView
@@ -47,15 +51,26 @@ class MainActivity : Activity(), CompanionSession.Listener {
             setSingleLine()
             minEms = 8
         }
+        token = EditText(this).apply {
+            hint = getString(R.string.token_hint)
+            setText(prefs.getString(KEY_TOKEN, ""))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            setSingleLine()
+            minEms = 6
+        }
+        separate = CheckBox(this).apply {
+            setText(R.string.separate_process)
+            setTextColor(Color.WHITE)
+        }
         connect = Button(this).apply { setOnClickListener { toggleConnection() } }
         route = Button(this).apply { setOnClickListener { toggleRoute() } }
         val back = Button(this).apply {
             setText(R.string.back)
-            setOnClickListener { session?.sendKey(CompanionKey.BACK) }
+            setOnClickListener { session?.sendKey(CompanionKey.BACK) ?: client?.sendKey(CompanionKey.BACK) }
         }
         val home = Button(this).apply {
             setText(R.string.home)
-            setOnClickListener { session?.sendKey(CompanionKey.HOME) }
+            setOnClickListener { session?.sendKey(CompanionKey.HOME) ?: client?.sendKey(CompanionKey.HOME) }
         }
         val centre = CheckBox(this).apply {
             setText(R.string.center_window)
@@ -68,7 +83,7 @@ class MainActivity : Activity(), CompanionSession.Listener {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setGravity(Gravity.CENTER_VERTICAL)
-            listOf(host, connect, route, back, home, centre).forEach { addView(it) }
+            listOf(host, token, separate, connect, route, back, home, centre).forEach { addView(it) }
         }
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -100,7 +115,40 @@ class MainActivity : Activity(), CompanionSession.Listener {
         }
     }
 
+    private fun config(): CompanionConfig? {
+        val ip = host.text.toString().trim()
+        if (ip.isEmpty()) return null
+        val tok = token.text.toString().trim()
+        getPreferences(MODE_PRIVATE).edit().putString(KEY_HOST, ip).putString(KEY_TOKEN, tok).apply()
+        return CompanionConfig(host = ip, token = tok, clientName = "treadmill-companion-demo")
+    }
+
+    /** Product path: receiver in the :companion process, overlay window over our video area. */
+    private fun toggleSeparateProcess() {
+        val c = client
+        if (c != null) {
+            c.disconnect()
+            client = null
+        } else {
+            val cfg = config() ?: return
+            val created = CompanionClient(this) { state, overlayDenied ->
+                onState(state)
+                if (overlayDenied) statsText.setText(R.string.overlay_denied)
+            }
+            created.connect(cfg)
+            val loc = IntArray(2)
+            view.getLocationOnScreen(loc)
+            created.show(loc[0], loc[1], view.width, view.height)
+            client = created
+        }
+        updateButtons()
+    }
+
     private fun toggleConnection() {
+        if (client != null || (session == null && separate.isChecked)) {
+            toggleSeparateProcess()
+            return
+        }
         val current = session
         if (current != null) {
             view.detach()
@@ -108,10 +156,7 @@ class MainActivity : Activity(), CompanionSession.Listener {
             current.stop()
             session = null
         } else {
-            val ip = host.text.toString().trim()
-            if (ip.isEmpty()) return
-            getPreferences(MODE_PRIVATE).edit().putString(KEY_HOST, ip).apply()
-            val s = CompanionSession(CompanionConfig(host = ip, clientName = "treadmill-companion-demo"))
+            val s = CompanionSession(config() ?: return)
             s.addListener(this)
             view.attach(s)
             s.start()
@@ -120,17 +165,26 @@ class MainActivity : Activity(), CompanionSession.Listener {
         updateButtons()
     }
 
+    private var clientRoute = AudioRoute.CONSOLE
+
     private fun toggleRoute() {
+        client?.let {
+            clientRoute = if (clientRoute == AudioRoute.CONSOLE) AudioRoute.COMPANION_BT else AudioRoute.CONSOLE
+            it.setAudioRoute(clientRoute)
+            return
+        }
         val s = session ?: return
         val next = if (s.state.desiredAudioRoute == AudioRoute.CONSOLE) AudioRoute.COMPANION_BT else AudioRoute.CONSOLE
         s.setAudioRoute(next)
     }
 
     private fun updateButtons() {
-        connect.setText(if (session == null) R.string.connect else R.string.disconnect)
-        val desired = session?.state?.desiredAudioRoute ?: AudioRoute.CONSOLE
+        val active = session != null || client != null
+        connect.setText(if (!active) R.string.connect else R.string.disconnect)
+        separate.isEnabled = !active
+        val desired = if (client != null) clientRoute else session?.state?.desiredAudioRoute ?: AudioRoute.CONSOLE
         route.setText(if (desired == AudioRoute.CONSOLE) R.string.route_console else R.string.route_bt)
-        route.visibility = if (session == null) View.INVISIBLE else View.VISIBLE
+        route.visibility = if (!active) View.INVISIBLE else View.VISIBLE
     }
 
     override fun onState(state: CompanionState) {
@@ -165,11 +219,14 @@ class MainActivity : Activity(), CompanionSession.Listener {
             it.stop()
         }
         session = null
+        client?.disconnect()
+        client = null
         super.onDestroy()
     }
 
     private companion object {
         const val KEY_HOST = "host"
+        const val KEY_TOKEN = "token"
         const val CENTRE_W = 1520
         const val CENTRE_H = 868
     }

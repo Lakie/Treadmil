@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Overlay window over the central area of the shell (CompanionService). On API 23 this is an
+         app-op: granted once by provisioning (`appops set <pkg> SYSTEM_ALERT_WINDOW allow`) or in Settings. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <application>
+        <!-- Own process: a crash in MediaCodec / the stream code cannot kill the UI or :link. -->
+        <service
+            android:name="io.github.lakie.treadmill.companion.CompanionService"
+            android:exported="false"
+            android:process=":companion" />
+    </application>
 </manifest>

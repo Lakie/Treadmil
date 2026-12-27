@@ -2,6 +2,7 @@ package io.github.lakie.treadmill.companion
 
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import io.github.lakie.treadmill.companion.core.AvSync
@@ -24,6 +25,10 @@ internal class VideoDecoder(private val sync: AvSync) {
     @Volatile
     private var outputRunning = false
     private val rendered = RateMeter()
+
+    /** Consecutive decoder start failures and when the next attempt is allowed (no retry storm on every IDR). */
+    private var failures = 0
+    private var nextAttemptAt = 0L
 
     fun renderedFps(nowMs: Long): Double = synchronized(rendered) { rendered.perSecond(nowMs) }
 
@@ -86,6 +91,8 @@ internal class VideoDecoder(private val sync: AvSync) {
         val s = surface ?: return null
         val cfg = config ?: return null
         if (!s.isValid) return null
+        if (SystemClock.uptimeMillis() < nextAttemptAt) return null
+        var c: MediaCodec? = null
         return try {
             val format = MediaFormat.createVideoFormat(MIME, cfg.width, cfg.height).apply {
                 setByteBuffer("csd-0", ByteBuffer.wrap(cfg.sps))
@@ -94,18 +101,26 @@ internal class VideoDecoder(private val sync: AvSync) {
                 setInteger(MediaFormat.KEY_PRIORITY, 0) // real time
                 setInteger(KEY_LOW_LATENCY, 1) // API 30+ decoders; ignored elsewhere
             }
-            val c = MediaCodec.createDecoderByType(MIME)
-            c.configure(format, s, null, 0)
-            c.start()
-            codec = c
+            val created = MediaCodec.createDecoderByType(MIME)
+            c = created
+            created.configure(format, s, null, 0)
+            created.start()
+            codec = created
+            failures = 0
+            nextAttemptAt = 0
             outputRunning = true
-            output = Thread({ drain(c) }, "companion-video-out").also { it.start() }
-            Log.i(TAG, "decoder ${c.name} started for ${cfg.width}x${cfg.height}")
-            c
+            output = Thread({ drain(created) }, "companion-video-out").also { it.start() }
+            Log.i(TAG, "decoder ${created.name} started for ${cfg.width}x${cfg.height}")
+            created
         } catch (e: Exception) {
             // MediaCodec throws IOException / IllegalArgumentException / CodecException here.
             Log.e(TAG, "cannot start H.264 decoder", e)
+            if (codec == null) c?.release() // created but never handed over: do not leak it
             stopCodecLocked()
+            failures++
+            if (failures >= FAILURES_BEFORE_BACKOFF) {
+                nextAttemptAt = SystemClock.uptimeMillis() + minOf(MAX_BACKOFF_MS, 1_000L shl minOf(failures - FAILURES_BEFORE_BACKOFF, 5))
+            }
             null
         }
     }
@@ -156,5 +171,7 @@ internal class VideoDecoder(private val sync: AvSync) {
         const val KEY_LOW_LATENCY = "low-latency"
         const val INPUT_TIMEOUT_US = 20_000L
         const val OUTPUT_TIMEOUT_US = 10_000L
+        const val FAILURES_BEFORE_BACKOFF = 3
+        const val MAX_BACKOFF_MS = 30_000L
     }
 }

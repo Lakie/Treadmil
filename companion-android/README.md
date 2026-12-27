@@ -26,7 +26,8 @@
 ## API
 
 ```kotlin
-val session = CompanionSession(CompanionConfig(host = "192.168.77.2"))  // порти 5601/5600 типові
+// В одному процесі (demo, тести). Продукт — через CompanionClient, див. «Окремий процес».
+val session = CompanionSession(CompanionConfig(host = "192.168.77.2", token = "…"))  // порти 5601/5600 типові
 session.addListener(object : CompanionSession.Listener {
     override fun onState(state: CompanionState) { /* link, videoWidth/Height, audioRoute, btAvailable, audioError */ }
     override fun onStats(stats: CompanionStats) { /* fps, кбіт/с, RTT, буфер звуку, відкинуті кадри */ }
@@ -44,12 +45,38 @@ session.stop()
 
 | Клас | Призначення |
 |---|---|
-| `CompanionSession` | з'єднання, декодери, перепідключення. Публічні методи потокобезпечні й не блокують мережею; `stop()` чекає завершення потоків (десятки мс). Колбеки — у головному потоці |
+| `CompanionClient` | **для `:app`**: керування приймачем у процесі `:companion` (див. нижче) |
+| `CompanionService` | хост у процесі `:companion`: сесія + вікно поверх центральної області |
+| `CompanionSession` | з'єднання, декодери, перепідключення. Публічні методи потокобезпечні й не чекають мережі. `stop()` повертається одразу: синхронно звільняється лише `Surface`, потоки завершуються у фоні. Кожен `start()` отримує власні потоки, демультиплексор і декодери. Колбеки приходять у головному потоці |
 | `CompanionView` | `FrameLayout` із `SurfaceView`: зберігає пропорції (чорні поля), передає дотики, віддає й забирає `Surface` сесії |
 | `CompanionConfig` | хост, порти, ім'я клієнта, бажаний режим звуку, тайм-аути, ліміт буфера звуку |
 | `CompanionState`, `CompanionStats` | стан для UI і діагностика (для замірів спайку С4) |
 
-**Для оболонки (етап 3).** `CenterContent.CompanionStream` створює одну `CompanionSession` на час життя оболонки, якщо `companion.enabled = true`. `CompanionView` під'єднується, коли центральна область показує компаньйон.
+## Окремий процес `:companion` (як вбудовувати в `:app`)
+
+Рішення координатора: приймач працює в окремому процесі. Дефект декодера чи розбору потоку не може вбити ні процес UI, ні `:link`.
+
+- Маніфест бібліотеки оголошує `CompanionService` з `android:process=":companion"` і дозвіл `SYSTEM_ALERT_WINDOW`. Обидва потрапляють в `:app` через злиття маніфестів, нічого дописувати не треба.
+- Сервіс тримає `CompanionSession` і `CompanionView` у власному **вікні поверх** (`TYPE_PHONE` на API 23), розміщеному точно над центральною областю. `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL`: дотики поза вікном ідуть оболонці, клавіатура лишається в оболонці. `Surface` створюється і живе в процесі `:companion`.
+- `:app` керує ним через `CompanionClient` (Messenger, без AIDL). Він не завантажує декодери в процес UI:
+
+```kotlin
+val client = CompanionClient(context) { state, overlayDenied -> /* стан для панелі; overlayDenied → підказка */ }
+client.connect(CompanionConfig(host = "192.168.77.2", token = tokenFromSettings, audioRoute = savedRoute))
+// коли CenterContent показує компаньйон: екранні координати центральної області
+val loc = IntArray(2); centerView.getLocationOnScreen(loc)
+client.show(loc[0], loc[1], centerView.width, centerView.height)
+client.hide()                          // інша вкладка центру; сесія живе далі (звук теж)
+client.setAudioRoute(AudioRoute.COMPANION_BT); client.sendKey(CompanionKey.BACK); client.openUrl(url)
+client.disconnect()                    // вимкнути компаньйон зовсім
+```
+
+- **Падіння `:companion`.** Android перезапускає зв'язаний сервіс, і `CompanionClient` сам повторно надсилає конфігурацію, режим звуку й положення вікна.
+- **Дозвіл на вікно поверх** (app-op на API 23) видає провізіонування: `adb shell appops set <пакет> SYSTEM_ALERT_WINDOW allow`. Без нього `show()` нічого не відкриває, і стан приходить з `overlayDenied = true`.
+- **Зміна розміру центральної області** (панель сховано чи показано) — повторний `show(...)` з новими координатами.
+- `CompanionSession` / `CompanionView` напряму (в одному процесі) лишаються для `:companion-demo` і тестів. У продукті — лише через `CompanionClient`.
+
+**Для оболонки (етап 3).** `CenterContent.CompanionStream` створює один `CompanionClient` на час життя оболонки, якщо `companion.enabled = true`. `show()` / `hide()` викликаються, коли центральна область показує компаньйон або ховає його.
 - **Стан `LOST`** — показати «Компаньйон недоступний» (тексти — у специфікації Юксі). Сесія сама продовжує перепідключатися.
 - **Доріжка.** Сесія не має доступу до лінку доріжки, тож втрата компаньйона ніколи не зупиняє полотно (ADR 0001, Р1).
 

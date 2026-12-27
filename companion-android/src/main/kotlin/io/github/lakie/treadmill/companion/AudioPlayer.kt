@@ -6,6 +6,7 @@ import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.os.SystemClock
 import android.util.Log
 import io.github.lakie.treadmill.companion.core.AudioClock
 import io.github.lakie.treadmill.companion.core.AudioFormat
@@ -49,6 +50,7 @@ internal class AudioPlayer(private val sync: AvSync, private val maxBufferedUs: 
 
     fun queue(frame: AudioFrame) {
         synchronized(lock) {
+            if (codec == null && format != null) startLocked() // retry after a failed start (rate-limited)
             val c = codec ?: return
             try {
                 val index = c.dequeueInputBuffer(INPUT_TIMEOUT_US)
@@ -75,21 +77,30 @@ internal class AudioPlayer(private val sync: AvSync, private val maxBufferedUs: 
         }
     }
 
+    private var failures = 0
+    private var nextAttemptAt = 0L
+
     private fun startLocked() {
         val f = format ?: return
+        if (SystemClock.uptimeMillis() < nextAttemptAt) return
+        var c: MediaCodec? = null
         try {
             val mf = MediaFormat.createAudioFormat(f.mime, f.sampleRate, f.channels)
             f.csd.forEachIndexed { i, csd -> mf.setByteBuffer("csd-$i", ByteBuffer.wrap(csd)) }
             if (f.mime == AudioFormat.MIME_AAC) mf.setInteger(MediaFormat.KEY_IS_ADTS, 0)
-            val c = MediaCodec.createDecoderByType(f.mime)
-            c.configure(mf, null, null, 0)
-            c.start()
-            codec = c
+            val created = MediaCodec.createDecoderByType(f.mime)
+            c = created
+            created.configure(mf, null, null, 0)
+            created.start()
+            codec = created
+            failures = 0
             outputRunning = true
-            output = Thread({ drain(c, f) }, "companion-audio-out").also { it.start() }
+            output = Thread({ drain(created, f) }, "companion-audio-out").also { it.start() }
         } catch (e: Exception) {
             Log.e(TAG, "cannot start ${f.mime} decoder", e)
+            if (codec == null) c?.release()
             stopLocked()
+            if (++failures >= 3) nextAttemptAt = SystemClock.uptimeMillis() + 10_000L
         }
     }
 
