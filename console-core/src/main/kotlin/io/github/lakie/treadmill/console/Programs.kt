@@ -28,6 +28,8 @@ public data class ProgramSegment(
     val speedTenthsKmh: Int,
     val inclinePercent: Int,
     val kind: SegmentKind = SegmentKind.WORK,
+    /** Необов'язкова ціль пульсу: без свіжого пульсу рушій не підвищує навантаження на цей сегмент. */
+    val targetHrBpm: IntRange? = null,
 ) {
     /** Тривалість для графіка й оцінки: сегмент за дистанцією — за його цільовою швидкістю. */
     val estimatedSeconds: Int
@@ -51,6 +53,12 @@ public data class Program(
     val description: String,
     val segments: List<ProgramSegment>,
     val builtIn: Boolean = false,
+    /** Плавні переходи між сегментами (бібліотека тренувань); null — одна команда на межі. */
+    val ramp: RampPolicy? = null,
+    /** За скільки секунд до підвищення навантаження попереджати (0 — не попереджати). */
+    val warnBeforeIncreaseSeconds: Int = 0,
+    /** Підвищення лише з підтвердження людини (L0): без нього рушій лишає поточну ціль. */
+    val confirmIncreases: Boolean = false,
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank()) { "програма без id чи назви" }
@@ -72,6 +80,27 @@ public data class Program(
         public const val MAX_SPEED_TENTHS: Int = 220
         public const val MAX_INCLINE: Int = 15
         public const val MAX_SEGMENTS: Int = 200
+    }
+}
+
+/**
+ * Плавний перехід: команда змінює швидкість не більш ніж на [speedStepTenths] і нахил не більш ніж
+ * на [inclineStep] за раз, з паузою [intervalMs] між кроками. Час переходу входить у сегмент.
+ */
+public data class RampPolicy(val speedStepTenths: Int, val inclineStep: Int, val intervalMs: Long) {
+    init {
+        require(speedStepTenths > 0 && inclineStep > 0 && intervalMs > 0) { "крок переходу" }
+    }
+
+    /** Скільки мс займе перехід між двома цілями. */
+    public fun durationMs(fromSpeed: Int, toSpeed: Int, fromIncline: Int, toIncline: Int): Long {
+        fun steps(d: Int, step: Int) = (Math.abs(d) + step - 1) / step
+        return maxOf(steps(toSpeed - fromSpeed, speedStepTenths), steps(toIncline - fromIncline, inclineStep)) * intervalMs
+    }
+
+    public companion object {
+        /** Бібліотека: ≤ 1,0 км/год і ≤ 1 % за крок, крок раз на 2 с (≈ 0,5 км/год/с). */
+        public val LIBRARY: RampPolicy = RampPolicy(speedStepTenths = 10, inclineStep = 1, intervalMs = 2_000)
     }
 }
 

@@ -64,6 +64,16 @@ public data class ProgramStatus(
     val targetSpeedTenthsKmh: Int,
     val targetInclinePercent: Int,
     val message: String?,
+    /** За кілька секунд — підвищення навантаження: людина може відмовитися чи зменшити ціль. */
+    val upcoming: UpcomingIncrease? = null,
+    /** Підвищення в цьому сегменті утримано (L0 без підтвердження, немає пульсу): ціль — попередня, тут — планова. */
+    val held: UpcomingIncrease? = null,
+    /** Стан пульсу для сегмента з ціллю пульсу; null — цілі немає. */
+    val heartRate: HeartRateSignal? = null,
+    /** Людина відмовилась від підвищення, зменшила ціль, продовжила полегшено чи підвищення утримано. */
+    val adapted: Boolean = false,
+    /** Людина перейшла до заминки достроково. */
+    val endedEarly: Boolean = false,
 ) {
     val segment: ProgramSegment? get() = program?.segments?.getOrNull(segmentIndex)
     val segmentRemaining: Int get() = segment?.let { maxOf(0, it.length.amount - segmentDone) } ?: 0
@@ -85,6 +95,12 @@ public data class ProgramStatus(
     }
 }
 
+/** Наступна (чи утримана) ціль, вища за поточну. [needsConfirm] — без «Підвищити» рушій її не задасть. */
+public data class UpcomingIncrease(val speedTenthsKmh: Int, val inclinePercent: Int, val secondsLeft: Int, val needsConfirm: Boolean)
+
+/** Пульс для сегмента з ціллю пульсу. [LOST] — немає або застарів: навантаження не підвищується. */
+public enum class HeartRateSignal { OK, LOW, HIGH, LOST }
+
 /**
  * Рушій програм тренувань — автоматичне джерело PROGRAM в арбітрі (Р3a).
  *
@@ -96,6 +112,12 @@ public data class ProgramStatus(
  * - **Ручне втручання** (клавіатура чи екран) ставить програму на паузу: рахунок сегмента
  *   зупиняється, команд немає. Так само — утримання після перевідкриття лінку чи рестарту сервісу.
  *   Повертає лише людина: «Продовжити» → [resume].
+ * - **Бібліотека тренувань** (опції [Program]): плавні переходи кроками [RampPolicy]; попередження
+ *   за [Program.warnBeforeIncreaseSeconds] до підвищення з «Відмовитися» ([declineIncrease]) і
+ *   «Зменшити» ([reduceIncrease]); для L0 ([Program.confirmIncreases]) і без свіжого пульсу в
+ *   сегменті з ціллю пульсу підвищення лише після «Підвищити» ([confirmIncrease]), інакше ціль
+ *   лишається попередньою. «Продовжити полегшено» ([resumeEased]) — поточні швидкість і нахил стають
+ *   стелею. «Легка заминка» ([toCooldown]) — дострокове завершення через заминку, лише дотиком.
  * - **Ніколи не зупиняє полотно.** Після останнього сегмента (заминка) рушій відпускає керування й
  *   нічого не шле: полотно їде зі швидкістю заминки, на екрані «Програму завершено — натисніть
  *   Стоп». Зупинка полотна людиною чи клавіатурою завершує програму.
@@ -128,6 +150,31 @@ public class ProgramEngine(
     private var resumedAt: Long? = null
     private var lastRunningAt: Long? = null
 
+    /** Ціль, що заміняє план для одного сегмента ([overrideIndex]): відмова, зменшення, утримання. */
+    private var override: Target? = null
+    private var overrideIndex = -1
+
+    /** Стеля після «Продовжити полегшено» — до кінця програми. */
+    private var cap: Target? = null
+
+    /** На попередження про сегмент з цим індексом людина вже відповіла. */
+    private var answeredIndex = -1
+
+    /** Підвищення на сегмент з цим індексом людина підтвердила заздалегідь. */
+    private var confirmedIndex = -1
+    private var held = false
+    private var adapted = false
+    private var endedEarly = false
+
+    /** Останні прийняті сервісом цілі (для плавного переходу) і чи перейти від фактичних значень. */
+    private var sentSpeed: Int? = null
+    private var sentIncline: Int? = null
+    private var rebaseNext = false
+    private var rampPending = false
+    private var rampAt = 0L
+    private var heartRateAt: Long? = null
+    private var heartRateBpm = 0
+
     /** Останній код сервісу на команду рушія. */
     public var lastResult: Int = RESULT_OK
         private set
@@ -136,16 +183,21 @@ public class ProgramEngine(
         get() {
             val p = program
             val seg = p?.segments?.getOrNull(index)
-            val l = limits()
+            val t = if (seg != null) target(index) else null
             return ProgramStatus(
                 phase = phase,
                 program = p,
                 segmentIndex = index,
                 segmentDone = done,
                 pause = pause,
-                targetSpeedTenthsKmh = seg?.let { ProgramTargets.speed(it, l) } ?: 0,
-                targetInclinePercent = seg?.let { ProgramTargets.incline(it, l) } ?: 0,
+                targetSpeedTenthsKmh = t?.speed ?: 0,
+                targetInclinePercent = t?.incline ?: 0,
                 message = message,
+                upcoming = upcoming(),
+                held = if (held && seg != null) planned(index).let { UpcomingIncrease(it.speed, it.incline, 0, true) } else null,
+                heartRate = seg?.targetHrBpm?.let(::heartRateSignal),
+                adapted = adapted,
+                endedEarly = endedEarly,
             )
         }
 
@@ -184,6 +236,9 @@ public class ProgramEngine(
         outage = false
         pendingApply = false
         resumedAt = null
+        resetLibraryState()
+        sentSpeed = ProgramTargets.speed(first, l)
+        sentIncline = ProgramTargets.incline(first, l)
         return RESULT_OK
     }
 
@@ -199,6 +254,90 @@ public class ProgramEngine(
         pause = null
         message = null
         resumedAt = clock()
+        rebaseNext = true
+        if (telemetry.belt == Belt.MOVING) return apply()
+        pendingApply = true
+        pendingApplyAt = Long.MIN_VALUE / 2
+        return RESULT_NOT_MOVING
+    }
+
+    /**
+     * «Продовжити полегшено»: як [resume], але фактичні швидкість і нахил (після ручного зниження)
+     * стають стелею до кінця програми — наступні сегменти не скасовують зниження.
+     */
+    public fun resumeEased(): Int {
+        if (phase != ProgramPhase.PAUSED) return RESULT_OK
+        val t = telemetry
+        if (t.belt == Belt.MOVING && t.hasStatus && t.speedTenthsKmh > 0) {
+            val c = cap
+            cap = Target(minOf(t.speedTenthsKmh, c?.speed ?: Int.MAX_VALUE), minOf(t.inclinePercent, c?.incline ?: Int.MAX_VALUE))
+            adapted = true
+        }
+        return resume()
+    }
+
+    /** «Відмовитися» на попередження: наступний сегмент лишається не вище поточної цілі. Команд немає. */
+    public fun declineIncrease(): Boolean {
+        upcoming() ?: return false
+        val cur = target(index)
+        val next = target(index + 1)
+        setOverride(index + 1, Target(minOf(cur.speed, next.speed), minOf(cur.incline, next.incline)))
+        return true
+    }
+
+    /** «Зменшити» на попередження: наступна ціль — половина підвищення. Команд немає. */
+    public fun reduceIncrease(): Boolean {
+        upcoming() ?: return false
+        val cur = target(index)
+        val next = target(index + 1)
+        fun half(from: Int, to: Int) = if (to > from) from + (to - from) / 2 else to
+        setOverride(index + 1, Target(half(cur.speed, next.speed), half(cur.incline, next.incline)))
+        // Вибір людини — і є підтвердження зменшеного підвищення (L0 не утримує його ще раз).
+        confirmedIndex = index + 1
+        return true
+    }
+
+    /**
+     * «Підвищити» від людини: заздалегідь (на попередження) — підвищення на межі пройде без
+     * утримання; після утримання — планова ціль поточного сегмента. Повертає код команди або OK.
+     */
+    public fun confirmIncrease(): Int {
+        if (held && phase == ProgramPhase.RUNNING) {
+            held = false
+            if (overrideIndex == index) {
+                override = null
+                overrideIndex = -1
+            }
+            return apply()
+        }
+        if (upcoming() != null) {
+            confirmedIndex = index + 1
+            answeredIndex = index + 1
+        }
+        return RESULT_OK
+    }
+
+    /**
+     * «Легка заминка» від людини — дострокове завершення через заминку програми. Кличеться лише з
+     * дотику (після паузи — спершу `ITreadmill.resume`, як і «Продовжити»). Заминки попереду немає —
+     * нічого не робить.
+     */
+    public fun toCooldown(): Int {
+        val p = program ?: return RESULT_OK
+        if (phase != ProgramPhase.RUNNING && phase != ProgramPhase.PAUSED) return RESULT_OK
+        val cooldown = (index + 1..p.segments.lastIndex).firstOrNull { p.segments[it].kind == SegmentKind.COOLDOWN } ?: return RESULT_OK
+        index = cooldown
+        done = 0
+        held = false
+        endedEarly = true
+        answeredIndex = -1
+        if (phase == ProgramPhase.PAUSED) {
+            phase = ProgramPhase.RUNNING
+            pause = null
+            message = null
+            resumedAt = clock()
+        }
+        rebaseNext = true
         if (telemetry.belt == Belt.MOVING) return apply()
         pendingApply = true
         pendingApplyAt = Long.MIN_VALUE / 2
@@ -221,6 +360,10 @@ public class ProgramEngine(
     /** Кадр стану доріжки. Команди — лише на межі сегмента (і повтор невдалої). */
     public fun onTelemetry(t: Telemetry) {
         telemetry = t
+        if (t.link == LinkStatus.CONNECTED && t.heartRateBpm in HR_MIN..HR_MAX) {
+            heartRateAt = clock()
+            heartRateBpm = t.heartRateBpm
+        }
         if (t.belt == Belt.MOVING || t.belt == Belt.COUNTDOWN || t.belt == Belt.BRAKING) lastRunningAt = clock()
         when (phase) {
             ProgramPhase.IDLE -> return
@@ -262,7 +405,12 @@ public class ProgramEngine(
         if (phase != ProgramPhase.RUNNING) return
 
         advance(de, dd)
-        if (phase == ProgramPhase.RUNNING && pendingApply && clock() - pendingApplyAt >= RETRY_MS) apply()
+        val ramp = program?.ramp
+        if (phase == ProgramPhase.RUNNING && pendingApply && clock() - pendingApplyAt >= RETRY_MS) {
+            apply()
+        } else if (phase == ProgramPhase.RUNNING && ramp != null && rampPending && !pendingApply && clock() - rampAt >= ramp.intervalMs) {
+            rampStep(ramp)
+        }
     }
 
     /** Кадр зі старою паузою одразу після «Продовжити» не ставить програму на паузу знову. */
@@ -280,6 +428,7 @@ public class ProgramEngine(
         var e = elapsedDelta
         var d = distanceDelta
         var moved = false
+        val before = target(index)
         while (true) {
             val seg = p.segments[index]
             val time = seg.length is SegmentLength.Time
@@ -305,16 +454,119 @@ public class ProgramEngine(
                 d = 0
             }
         }
-        if (moved) apply()
+        if (moved) {
+            enter(before)
+            apply()
+        }
     }
 
-    /** Шле цілі поточного сегмента; повертає перший невдалий код (або OK). */
+    /**
+     * Вхід у новий сегмент: підвищення, що потребує підтвердження (L0, немає пульсу при цілі пульсу),
+     * утримується — ціль лишається не вище попередньої, доки людина не натисне «Підвищити».
+     */
+    private fun enter(previous: Target) {
+        held = false
+        val next = target(index)
+        if ((next.speed > previous.speed || next.incline > previous.incline) && needsConfirm(index)) {
+            setOverride(index, Target(minOf(next.speed, previous.speed), minOf(next.incline, previous.incline)))
+            held = true
+        }
+    }
+
+    /** План сегмента: ліміти профілю й стеля «полегшено». */
+    private fun planned(i: Int): Target {
+        val seg = program!!.segments[i]
+        val l = limits()
+        val c = cap
+        val speed = ProgramTargets.speed(seg, l)
+        val incline = ProgramTargets.incline(seg, l)
+        return if (c == null) Target(speed, incline) else Target(minOf(speed, c.speed), minOf(incline, c.incline))
+    }
+
+    /** Фактична ціль сегмента: план або заміна людини (лише вниз). */
+    private fun target(i: Int): Target {
+        val p = planned(i)
+        val o = override
+        return if (o != null && overrideIndex == i) Target(minOf(p.speed, o.speed), minOf(p.incline, o.incline)) else p
+    }
+
+    private fun setOverride(i: Int, t: Target) {
+        override = t
+        overrideIndex = i
+        answeredIndex = i
+        adapted = true
+    }
+
+    private fun needsConfirm(i: Int): Boolean {
+        val p = program ?: return false
+        val hrGate = p.segments[i].targetHrBpm != null && heartRateLost()
+        return (p.confirmIncreases || hrGate) && confirmedIndex != i
+    }
+
+    private fun upcoming(): UpcomingIncrease? {
+        val p = program ?: return null
+        if (phase != ProgramPhase.RUNNING || p.warnBeforeIncreaseSeconds <= 0) return null
+        val next = index + 1
+        if (next >= p.segments.size || answeredIndex == next) return null
+        val length = p.segments[index].length as? SegmentLength.Time ?: return null
+        val left = length.seconds - done
+        if (left > p.warnBeforeIncreaseSeconds) return null
+        val cur = target(index)
+        val n = target(next)
+        if (n.speed <= cur.speed && n.incline <= cur.incline) return null
+        return UpcomingIncrease(n.speed, n.incline, left, needsConfirm(next))
+    }
+
+    private fun heartRateLost(): Boolean = heartRateAt?.let { clock() - it > HR_STALE_MS } ?: true
+
+    private fun heartRateSignal(range: IntRange): HeartRateSignal {
+        val bpm = heartRateBpm
+        return when {
+            heartRateLost() -> HeartRateSignal.LOST
+            bpm < range.first -> HeartRateSignal.LOW
+            bpm > range.last -> HeartRateSignal.HIGH
+            else -> HeartRateSignal.OK
+        }
+    }
+
+    private fun stepToward(from: Int, to: Int, step: Int): Int = if (to > from) minOf(to, from + step) else maxOf(to, from - step)
+
+    /**
+     * Шле цілі поточного сегмента; повертає перший невдалий код (або OK). З [Program.ramp] — не
+     * більше кроку від останньої прийнятої цілі (після «Продовжити» — від фактичних значень).
+     */
     private fun apply(): Int {
         val p = program ?: return RESULT_OK
-        val seg = p.segments[index]
-        val l = limits()
-        val r1 = port.setSpeed(ProgramTargets.speed(seg, l))
-        val r2 = port.setIncline(ProgramTargets.incline(seg, l))
+        val t = target(index)
+        val ramp = p.ramp ?: return send(t.speed, t.incline)
+        val tel = telemetry
+        if (rebaseNext && tel.belt == Belt.MOVING && tel.hasStatus) {
+            if (tel.speedTenthsKmh > 0) sentSpeed = tel.speedTenthsKmh
+            sentIncline = tel.inclinePercent
+        }
+        rebaseNext = false
+        return send(stepToward(sentSpeed ?: t.speed, t.speed, ramp.speedStepTenths), stepToward(sentIncline ?: t.incline, t.incline, ramp.inclineStep))
+    }
+
+    /** Наступний крок плавного переходу — лише ті цілі, що ще не досягнуті. */
+    private fun rampStep(ramp: RampPolicy) {
+        val t = target(index)
+        val s = sentSpeed
+        val i = sentIncline
+        send(
+            if (s == null || s == t.speed) null else stepToward(s, t.speed, ramp.speedStepTenths),
+            if (i == null || i == t.incline) null else stepToward(i, t.incline, ramp.inclineStep),
+        )
+    }
+
+    private fun send(speed: Int?, incline: Int?): Int {
+        val r1 = if (speed != null) port.setSpeed(speed) else RESULT_OK
+        val r2 = if (incline != null) port.setIncline(incline) else RESULT_OK
+        if (speed != null && r1 == RESULT_OK) sentSpeed = speed
+        if (incline != null && r2 == RESULT_OK) sentIncline = incline
+        rampAt = clock()
+        val t = target(index)
+        rampPending = program?.ramp != null && (sentSpeed != t.speed || sentIncline != t.incline)
         lastResult = if (r1 != RESULT_OK) r1 else r2
         pendingApply = false
         when {
@@ -348,6 +600,8 @@ public class ProgramEngine(
         phase = ProgramPhase.FINISHED
         pause = null
         pendingApply = false
+        rampPending = false
+        held = false
         message = FINISHED_MESSAGE
         port.release()
     }
@@ -362,7 +616,25 @@ public class ProgramEngine(
         pendingApply = false
         resumedAt = null
         message = text
+        resetLibraryState()
     }
+
+    private fun resetLibraryState() {
+        override = null
+        overrideIndex = -1
+        cap = null
+        answeredIndex = -1
+        confirmedIndex = -1
+        held = false
+        adapted = false
+        endedEarly = false
+        sentSpeed = null
+        sentIncline = null
+        rebaseNext = false
+        rampPending = false
+    }
+
+    private data class Target(val speed: Int, val incline: Int)
 
     /**
      * Приріст лічильника доріжки (час чи дистанція) між кадрами руху.
@@ -421,6 +693,11 @@ public class ProgramEngine(
         public const val START_TIMEOUT_MS: Long = 10_000
         public const val RESUME_GRACE_MS: Long = 3_000
         private const val RETRY_MS = 1_000L
+
+        /** Пульс старший за це — застарілий: підвищення в сегменті з ціллю пульсу утримується. */
+        public const val HR_STALE_MS: Long = 5_000
+        private const val HR_MIN = 30
+        private const val HR_MAX = 240
 
         /** Більший стрибок лічильника між кадрами — не рух, а скидання (новий лінк, переповнення). */
         private const val MAX_DELTA_SECONDS = 120
