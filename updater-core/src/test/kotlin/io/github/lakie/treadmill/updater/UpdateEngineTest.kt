@@ -194,6 +194,23 @@ class UpdateEngineTest {
     }
 
     @Test
+    fun `service refusing prepareForUpdate defers the install and arms nothing`() {
+        http.publish(manifestJson(1042))
+        var prepared = 0
+        var watched = 0
+        val e = UpdateEngine(
+            EngineConfig("Lakie/Treadmil", verifier, appPkg, updPkg, 1041, workDir = File(dir, "ota")),
+            http, packages, installer, store, { gate }, { now }, { Long.MAX_VALUE },
+            beforeInstall = { prepared++; false }, log = { logs += it }, onHealthWatchStarted = { watched++ },
+        )
+        assertEquals(CheckOutcome.DEFERRED, e.check())
+        assertEquals(1, prepared)
+        assertEquals(0, watched)
+        assertTrue(installer.installs.isEmpty())
+        assertNull(store.pending)
+    }
+
+    @Test
     fun `health watch is scheduled before pm install`() {
         http.publish(manifestJson(1042))
         var watchedBeforeInstall = false

@@ -1,0 +1,53 @@
+package io.github.lakie.treadmill.api;
+
+import io.github.lakie.treadmill.api.ITreadmillListener;
+import io.github.lakie.treadmill.api.TreadmillState;
+
+/**
+ * Сервіс доріжки (ADR 0001, Р5). Коди результатів, ролі й стани — у TreadmillApi.
+ *
+ * Читання (getState, registerListener) — дозвіл <applicationId>.permission.READ_TREADMILL або
+ * наш підпис. Керування — токен з requestControl: наші застосунки отримують його одразу,
+ * сторонні — після згоди людини на консолі (RESULT_NEEDS_CONSENT: запит показано, повторіть
+ * виклик пізніше). Сервіс ніколи не шле STOP сам: смерть клієнта лише забирає в нього керування.
+ */
+interface ITreadmill {
+    int apiVersion();
+
+    TreadmillState getState();
+
+    void registerListener(ITreadmillListener listener);
+
+    void unregisterListener(ITreadmillListener listener);
+
+    /**
+     * Отримати керування. role — TreadmillApi.ROLE_* (UI і PROGRAM — лише для нашого підпису).
+     * client — будь-який Binder клієнта: його смерть знімає керування (без STOP).
+     * Повертає токен (> 0) або від'ємний код результату (-RESULT_*).
+     */
+    long requestControl(int role, IBinder client);
+
+    int releaseControl(long token);
+
+    /** Старт за Р3a: START → відлік → швидкість → нахил. Перший старт стороннього пакета потребує згоди. */
+    int start(long token, int targetSpeedTenthsKmh, int targetInclinePercent);
+
+    int setSpeed(long token, int speedTenthsKmh);
+
+    int setIncline(long token, int inclinePercent);
+
+    /** STOP — лише явна дія людини або стороннього застосунку з дозволом «керування». */
+    int stop(long token);
+
+    /** Повернути керування програмі/застосунку після ручного втручання (лише роль UI). */
+    int resume(long token);
+
+    /** Р7.6: перед самопереустановкою (лише наш підпис і лише в спокої). STOP не шлеться. */
+    int prepareForUpdate();
+
+    /** Перемкнути «доріжка / емулятор» (TreadmillApi.MODE_*; лише наш підпис, лише в спокої). */
+    int setTransportMode(int mode);
+
+    /** Кнопка клавіатури емулятора (TreadmillApi.KEY_*; лише наш підпис і лише в режимі емулятора). */
+    int emulatorKey(int key);
+}

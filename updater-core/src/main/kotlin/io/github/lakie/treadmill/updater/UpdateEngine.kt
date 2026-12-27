@@ -92,8 +92,11 @@ public class UpdateEngine(
     private val gate: () -> TreadmillGate,
     private val clock: () -> Long = System::currentTimeMillis,
     private val freeBytes: () -> Long = { config.workDir.usableSpace },
-    /** Перед встановленням :app (Р7.6: prepareForUpdate сервісу — етап 2). */
-    private val beforeInstall: (packageName: String) -> Unit = {},
+    /**
+     * Перед встановленням :app (Р7.6): `ITreadmill.prepareForUpdate()` — сервіс перевіряє спокій
+     * сам і закриває порт без STOP. `false` — сервіс відмовив (доріжка не в спокої): відкладаємо.
+     */
+    private val beforeInstall: (packageName: String) -> Boolean = { true },
     private val log: (String) -> Unit,
     /** Перевірка вмісту APK перед встановленням; null — без перевірки (лише тести). */
     private val inspector: ApkInspector? = null,
@@ -206,10 +209,13 @@ public class UpdateEngine(
         }
         if (role == ROLE_APP) {
             val previous = savePrevious(pkg)
+            if (!beforeInstall(pkg)) {
+                log("$role: сервіс доріжки відмовив у prepareForUpdate — відкладено")
+                return CheckOutcome.DEFERRED
+            }
             store.pending = PendingInstall(pkg, manifest.versionCode, installed.versionCode, previous?.path, clock())
             store.healthyVersionCode = null
             onHealthWatchStarted()
-            beforeInstall(pkg)
         }
         log("$role: встановлюю ${manifest.versionName} (${manifest.versionCode})")
         val r = installer.install(target, allowDowngrade = false)
