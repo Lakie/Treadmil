@@ -11,6 +11,7 @@ import io.github.lakie.treadmill.updater.GateResolver
 import io.github.lakie.treadmill.updater.HealthCheck
 import io.github.lakie.treadmill.updater.ManifestVerifier
 import io.github.lakie.treadmill.updater.OtaChannel
+import io.github.lakie.treadmill.updater.TreadmillGate
 import io.github.lakie.treadmill.updater.UpdateEngine
 import java.io.File
 
@@ -40,6 +41,14 @@ object Agent {
         null // некоректний ключ = OTA вимкнено, а не падіння сервісу
     }
 
+    /** Свіжий стан доріжки для гейту (не з головного потоку: Binder і, можливо, зонд порту). */
+    fun gate(context: Context): TreadmillGate {
+        val app = context.applicationContext
+        val log = log(app)
+        val treadmill = TreadmillClient(app, BuildConfig.APP_PACKAGE, log::append)
+        return GateResolver.resolve(treadmill.gateView()) { SerialGate(log::append).probePort() }
+    }
+
     fun engine(context: Context): UpdateEngine {
         val app = context.applicationContext
         val log = log(app)
@@ -60,8 +69,9 @@ object Agent {
             installer = SystemInstaller(app),
             store = store(app),
             // Порт має одного власника: поки сервіс його тримає, стан — з ITreadmill (Р7.1).
-            gate = { GateResolver.resolve(treadmill.gateView()) { SerialGate(log::append).probePort() } },
-            // Р7.6: сервіс перевіряє спокій і закриває порт без STOP; відмова — відкласти.
+            gate = { gate(app) },
+            // Р7.6 (лише тихі способи a/b; спосіб c його не викликає): сервіс перевіряє спокій і
+            // закриває порт без STOP; відмова — відкласти.
             beforeInstall = { pkg -> pkg != BuildConfig.APP_PACKAGE || treadmill.prepareForUpdate() },
             log = log::append,
             inspector = AndroidApkInspector(app),

@@ -174,7 +174,7 @@ class UpdateEngineTest {
     }
 
     @Test
-    fun `way c - the schedule only prepares the file, the dialog opens on the human button after prepareForUpdate`() {
+    fun `way c - the schedule only prepares the file, the dialog opens on the human button without closing the link`() {
         http.publish(manifestJson(1042))
         installer.silent = false
         var prepared = 0
@@ -191,11 +191,15 @@ class UpdateEngineTest {
         assertEquals(CheckOutcome.DEFERRED, e.check(userConfirmed = true, allowInteractive = true), "полотно рухається — діалогу немає")
         assertEquals(0, installer.interactive)
         gate = TreadmillGate.SAFE_IDLE
+        val downloads = http.requested.count { it.endsWith(".apk") }
         assertEquals(CheckOutcome.INTERACTIVE, e.check(userConfirmed = true, allowInteractive = true))
-        assertEquals(1, prepared)
+        assertEquals(downloads, http.requested.count { it.endsWith(".apk") }, "перевірений файл не качаємо вдруге")
+        assertEquals(0, prepared, "спосіб c: лінк не закриваємо — консоль бачить полотно, поки висить діалог")
         assertEquals(1, installer.interactive)
         assertTrue(installer.installs.isEmpty(), "тихого встановлення не пробуємо")
         assertEquals(1042, requireNotNull(store.pending).newVersionCode, "чекаємо здоров'я нової версії")
+        e.onInteractiveResult(installed = false, detail = "скасовано")
+        assertNull(store.pending, "діалог скасовано — нічого не чекаємо")
     }
 
     @Test

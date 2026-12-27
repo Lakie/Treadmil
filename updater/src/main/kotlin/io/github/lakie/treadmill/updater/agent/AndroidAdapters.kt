@@ -114,16 +114,16 @@ class SystemInstaller(private val context: Context) : Installer {
     override fun install(apk: File, allowDowngrade: Boolean): InstallResult =
         InstallResult(false, "тихого встановлення немає (спосіб c — системний діалог за кнопкою)")
 
-    @Suppress("DEPRECATION") // ACTION_INSTALL_PACKAGE застарів з API 29; minSdk = 23.
+    /** Діалог відкриває [InstallPromptActivity]: гейт ще раз, `startActivityForResult`, журнал результату. */
     override fun installInteractively(apk: File): Boolean = try {
         // До API 24 file:// дозволено; інсталятору потрібен доступ на читання.
         apk.setReadable(true, false)
         apk.parentFile?.setExecutable(true, false)
-        val intent = Intent(Intent.ACTION_INSTALL_PACKAGE)
-            .setDataAndType(Uri.fromFile(apk), "application/vnd.android.package-archive")
-            .putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, context.packageName)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+        context.startActivity(
+            Intent(context, InstallPromptActivity::class.java)
+                .putExtra(InstallPromptActivity.EXTRA_APK, apk.absolutePath)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
         true
     } catch (_: RuntimeException) {
         false

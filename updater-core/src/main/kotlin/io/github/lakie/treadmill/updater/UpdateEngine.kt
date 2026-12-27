@@ -197,15 +197,22 @@ public class UpdateEngine(
         val target = File(dir, asset.name)
         val part = File(dir, asset.name + ".part")
         try {
-            part.delete()
-            http.download(channel.assetUrl(config.repo, manifest, asset), part, asset.size)
-            val ok = part.inputStream().use { ManifestVerifier.matches(asset, part.length(), it) }
-            if (!ok) {
+            // Уже завантажений і перевірений файл (наприклад, чекає кнопки людини) — не качаємо вдруге.
+            val cached = target.isFile && target.inputStream().use { ManifestVerifier.matches(asset, target.length(), it) }
+            if (cached) {
+                log("$role: файл ${asset.name} уже завантажено (sha256 збігається)")
+            } else {
+                target.delete()
                 part.delete()
-                log("$role: sha256/розмір не збігаються з маніфестом — файл видалено")
-                return CheckOutcome.REJECTED
+                http.download(channel.assetUrl(config.repo, manifest, asset), part, asset.size)
+                val ok = part.inputStream().use { ManifestVerifier.matches(asset, part.length(), it) }
+                if (!ok) {
+                    part.delete()
+                    log("$role: sha256/розмір не збігаються з маніфестом — файл видалено")
+                    return CheckOutcome.REJECTED
+                }
+                if (!part.renameTo(target)) throw IOException("не вдалося перейменувати ${part.name}")
             }
-            if (!part.renameTo(target)) throw IOException("не вдалося перейменувати ${part.name}")
             apkMismatch(target, pkg, manifest.versionCode)?.let {
                 target.delete()
                 log("$role: APK не відповідає маніфесту — $it; файл видалено")
@@ -228,6 +235,25 @@ public class UpdateEngine(
             log("$role: перед встановленням — ${(again as? UpdateDecision.Deferred)?.reason ?: again}")
             return CheckOutcome.DEFERRED
         }
+        if (!silent) {
+            // Спосіб c: prepareForUpdate НЕ викликаємо. Діалог може висіти скільки завгодно, а
+            // консоль має бачити полотно до самого встановлення; установник і так зупиняє процеси
+            // без STOP. Гейт перевіряє ще раз активність діалогу безпосередньо перед його показом.
+            if (role == ROLE_APP) {
+                val previous = savePrevious(pkg)
+                store.pending = PendingInstall(pkg, manifest.versionCode, installed.versionCode, previous?.path, clock())
+                store.healthyVersionCode = null
+                onHealthWatchStarted()
+            }
+            return if (installer.installInteractively(target)) {
+                log("$role: відкриваю системний діалог встановлення ${manifest.versionName} (${manifest.versionCode})")
+                CheckOutcome.INTERACTIVE
+            } else {
+                log("$role: системний діалог встановлення не відкрився")
+                if (role == ROLE_APP) store.pending = null
+                CheckOutcome.INSTALL_FAILED
+            }
+        }
         if (role == ROLE_APP) {
             val previous = savePrevious(pkg)
             if (!beforeInstall(pkg)) {
@@ -237,18 +263,6 @@ public class UpdateEngine(
             store.pending = PendingInstall(pkg, manifest.versionCode, installed.versionCode, previous?.path, clock())
             store.healthyVersionCode = null
             onHealthWatchStarted()
-        }
-        if (!silent) {
-            // Спосіб c: людина натиснула кнопку, полотно стоїть; чекання «здоровий» триває —
-            // якщо діалог скасують, перевірка здоров'я побачить стару версію (NotInstalled).
-            return if (installer.installInteractively(target)) {
-                log("$role: показано системний діалог встановлення ${manifest.versionName} (${manifest.versionCode})")
-                CheckOutcome.INTERACTIVE
-            } else {
-                log("$role: системний діалог встановлення не відкрився")
-                if (role == ROLE_APP) store.pending = null
-                CheckOutcome.INSTALL_FAILED
-            }
         }
         log("$role: встановлюю ${manifest.versionName} (${manifest.versionCode})")
         val r = installer.install(target, allowDowngrade = false)
@@ -325,6 +339,12 @@ public class UpdateEngine(
             }
             is HealthVerdict.RollBack -> {
                 store.badVersions = store.badVersions + verdict.badVersionCode
+                if (!installer.silentAvailable()) {
+                    // Спосіб c: системний діалог не встановлює старішу версію поверх новішої.
+                    store.pending = null
+                    log("версія ${verdict.badVersionCode} погана (${verdict.reason}); автоматичний відкат неможливий без тихого встановлення — потрібен adb (див. known-debt)")
+                    return verdict
+                }
                 // Відкат — теж встановлення: лише в спокої (Р7.4), інакше відкласти.
                 val g = gate()
                 if (!(g == TreadmillGate.SAFE_IDLE || (g == TreadmillGate.NO_FRAMES && store.channel is OtaChannel.Dev))) {
@@ -332,11 +352,6 @@ public class UpdateEngine(
                     return HealthVerdict.RollBackDeferred(verdict.badVersionCode, "доріжка $g")
                 }
                 store.pending = null
-                if (!installer.silentAvailable()) {
-                    // Системний діалог не встановлює старішу версію поверх новішої.
-                    log("версія ${verdict.badVersionCode} погана (${verdict.reason}); автоматичний відкат неможливий без тихого встановлення — потрібен adb (див. known-debt)")
-                    return verdict
-                }
                 log("відкат з ${verdict.badVersionCode}: ${verdict.reason}")
                 val r = installer.install(File(verdict.apkPath), allowDowngrade = true)
                 log(if (r.success) "відкат виконано" else "відкат не вдався: ${r.output.trim().take(MAX_LOG_OUTPUT)}")
@@ -348,6 +363,15 @@ public class UpdateEngine(
             }
         }
         return verdict
+    }
+
+    /**
+     * Результат системного діалогу (спосіб c). Скасовано або помилка — прибрати очікування
+     * «здоровий»; встановлено — чекати сигналу від нової версії, як після тихого встановлення.
+     */
+    public fun onInteractiveResult(installed: Boolean, detail: String) {
+        log(if (installed) "системний діалог: встановлено" else "системний діалог: не встановлено ($detail)")
+        if (!installed) store.pending = null
     }
 
     /** Новий старт :app без сигналу здоров'я (для виявлення циклу падінь). */
