@@ -207,7 +207,7 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         controlStrip.setPadding(a.dp(16), a.dp(16), a.dp(16), a.dp(16))
         val c = rt.controller
         fun ctl(text: String, size: Int = 28, stroke: Int? = null, dashed: Boolean = false, w: Int = 64, action: () -> Int): View =
-            a.button(text, size, if (dashed) 0 else Palette.SURFACE_3, stroke = stroke, dashed = dashed) { Results.toast(a, action()) }
+            a.button(text, size, if (dashed) 0 else Palette.SURFACE_3, stroke = stroke, dashed = dashed) { limitAware(action()) }
                 .also { motionControls += it; controlStrip.addView(it, lp(a.dp(w), a.dp(88)).apply { rightMargin = a.dp(8) }) }
         // Зліва нахил: ▼ / 3 % / ▲, «0» (пунктир) і пресети 3 6 9.
         ctl("▼") { c.inclineStep(-1) }
@@ -231,6 +231,17 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         ctl("−", 32) { c.speedStep(-ConsoleController.SPEED_STEP) }
         controlStrip.addView(speedValue, lp(a.dp(110), WRAP))
         ctl("+", 32) { c.speedStep(ConsoleController.SPEED_STEP) }
+    }
+
+    /** Відмова через ліміт профілю — з числом і назвою профілю: людина бачить, чому дотик нічого не змінив. */
+    private fun limitAware(code: Int) {
+        if (code != io.github.lakie.treadmill.api.TreadmillApi.RESULT_PROFILE_LIMIT) return Results.toast(a, code)
+        val p = rt.profile()
+        val parts = listOfNotNull(
+            p.maxInclinePercent?.let { "нахил — $it %" },
+            p.maxSpeedTenthsKmh?.let { "швидкість — ${Format.speed(it)} км/год" },
+        )
+        Results.message(a, "Ліміт профілю «${p.name}»: ${parts.joinToString(", ")}. Змінити — Налаштування › Профілі")
     }
 
     fun render() {

@@ -185,8 +185,9 @@ public class TreadmillLink(
         if (motion() != Motion.MOVING) return@command CommandResult.REJECTED_NOT_MOVING
         val decision = arbiter.authorize(source, Arbiter.Action.CONTROL)
         if (decision != CommandResult.ACCEPTED) return@command decision
-        acceptControl(source)
         val speed = limits.clampSpeed(speedTenthsKmh)
+        if (cutByLimit(speedTenthsKmh, speed, lastStatus?.speedTenthsKmh)) return@command CommandResult.REJECTED_PROFILE_LIMIT
+        acceptControl(source)
         pendingSpeed = Pending(speed, source)
         if (inflight?.code == CommandCode.SET_SPEED) inflight = null
         markOurs(ourSpeeds, speed)
@@ -198,8 +199,9 @@ public class TreadmillLink(
         if (motion() != Motion.MOVING) return@command CommandResult.REJECTED_NOT_MOVING
         val decision = arbiter.authorize(source, Arbiter.Action.CONTROL)
         if (decision != CommandResult.ACCEPTED) return@command decision
-        acceptControl(source)
         val incline = limits.clampIncline(inclinePercent)
+        if (cutByLimit(inclinePercent, incline, lastStatus?.inclinePercent)) return@command CommandResult.REJECTED_PROFILE_LIMIT
+        acceptControl(source)
         pendingIncline = Pending(incline, source)
         if (inflight?.code == CommandCode.SET_INCLINE) inflight = null
         markOurs(ourInclines, incline)
@@ -298,6 +300,16 @@ public class TreadmillLink(
         inflight = null
         closed = true
     }
+
+    /**
+     * Ліміт профілю обрізав запит ([clamped] < [requested]) і обрізане значення не вище за поточне
+     * фізичне ([current]) — команди не шлемо (R804: ліміт нахилу 0, пресет «3» при фізичних 6 %
+     * опускав доріжку в 0). Ліміт не знижує те, що людина виставила кнопками доріжки, і дотик
+     * «вгору» не стає зниженням. Обрізане значення вище за поточне — ставимо його (до ліміту).
+     * Запит у межах ліміту, зокрема явне зниження, — як є.
+     */
+    private fun cutByLimit(requested: Int, clamped: Int, current: Int?): Boolean =
+        clamped < requested && (current == null || clamped <= current)
 
     private fun precheck(): CommandResult? = when {
         closed -> CommandResult.REJECTED_CLOSED

@@ -65,6 +65,9 @@ public enum class CommandResult {
 
     /** Лінк закрито ([TreadmillLink.prepareForUpdate] або [TreadmillLink.close]). */
     REJECTED_CLOSED,
+
+    /** Ліміт профілю: обрізане значення не вище за поточне — нічого не шлемо (див. `TreadmillLink.setIncline`). */
+    REJECTED_PROFILE_LIMIT,
 }
 
 /** Стан послідовності старту `start(targetSpeed, targetIncline)` (Р3a). */

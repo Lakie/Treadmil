@@ -314,7 +314,16 @@ class SettingsPage(shell: Shell) : PageView(shell) {
             "Зв'язок: ${s.connection} · полотно: ${s.motion} · старт: ${s.startPhase}",
             "Керує: ${s.automaticSource ?: "—"}" + if (s.automaticPaused) " (пауза)" else "",
             "Остання відповідь сервісу: ${Results.text(rt.lastResult)}",
+            profileLine(),
         ).joinToString("\n")
+    }
+
+    /** Активний профіль і його ліміти: ліміт нахилу 0 блокує всі кнопки нахилу (R804). */
+    private fun profileLine(): String {
+        val p = rt.profile()
+        val speed = p.maxSpeedTenthsKmh?.let { "${io.github.lakie.treadmill.console.Format.speed(it)} км/год" } ?: "без ліміту"
+        val incline = p.maxInclinePercent?.let { "$it %" } ?: "без ліміту"
+        return "Профіль: ${p.name} · ліміт швидкості $speed · нахилу $incline"
     }
 
     private fun about() {

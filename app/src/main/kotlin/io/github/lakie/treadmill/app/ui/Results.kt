@@ -26,6 +26,7 @@ object Results {
         TreadmillApi.RESULT_UNAVAILABLE to "Сервіс доріжки недоступний",
         TreadmillApi.RESULT_NEEDS_CONSENT_LATER to "Згода — після зупинки",
         TreadmillApi.RESULT_LIMIT to "Забагато підключень",
+        TreadmillApi.RESULT_PROFILE_LIMIT to "Обмежено лімітом профілю",
     )
 
     fun text(code: Int): String = if (code == TreadmillApi.RESULT_OK) "Прийнято" else TEXT[code] ?: "Код $code"

@@ -56,6 +56,9 @@ public object ResultCode {
     /** Забагато токенів від одного uid. */
     public const val LIMIT: Int = 14
 
+    /** Ліміт профілю не дає виконати команду (вище не можна, а знижувати без запиту не будемо). */
+    public const val PROFILE_LIMIT: Int = 15
+
     public fun of(result: CommandResult): Int = when (result) {
         CommandResult.ACCEPTED -> OK
         CommandResult.REJECTED_NO_LINK -> NO_LINK
@@ -66,6 +69,7 @@ public object ResultCode {
         CommandResult.REJECTED_PAUSED -> PAUSED
         CommandResult.REJECTED_NOT_ALLOWED -> NOT_ALLOWED
         CommandResult.REJECTED_CLOSED -> CLOSED
+        CommandResult.REJECTED_PROFILE_LIMIT -> PROFILE_LIMIT
     }
 }
 
