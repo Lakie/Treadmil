@@ -119,7 +119,7 @@ base64 -i treadmil-release.jks | tr -d '\n' | pbcopy
 
 1. **Branch ruleset** `protect-main`: *Enforcement status* = Active; *Target branches* → *Include default branch* (`main`); правила: **Restrict deletions**, **Block force pushes**. За бажанням — *Require a pull request before merging* і *Require status checks to pass* (`ci / Tests + debug APK`).
 2. **Tag ruleset** `release-tags`: *Enforcement status* = Active; *Target tags* → *Include by pattern* `v*`; правила: **Restrict creations**, **Restrict updates**, **Restrict deletions**; *Bypass list* → **Repository admin** (тобто лише власник створює теги `v*`).
-   Теги `dev-*` у ruleset не додавайте: workflow видаляє і створює їх сам на кожен push.
+   Теги `dev-*` у ruleset не додавайте: workflow сам переміщує їх на новий коміт на кожен push (реліз оновлюється на місці, не видаляється).
 
 Stable-реліз додатково перевіряє, що тег стоїть на коміті з `main`; інакше job падає.
 

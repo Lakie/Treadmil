@@ -93,7 +93,7 @@ adb shell am start -n io.github.lakie.treadmill.debug/.app.MainActivity      # d
 
 - `.github/workflows/ci.yml` — на pull request з форків: JVM-тести, збірка `:serial`, `:app`, `:updater` (debug), lint, перевірка підпису релізу одноразовим ключем; debug-APK обох застосунків — артефакт запуску. PR з гілок самого репозиторію перевіряє запуск на push.
 - `.github/workflows/release.yml` — на push: той самий CI, потім підпис і реліз:
-  - push у гілку зі списку `RELEASE_BRANCHES` (за замовчуванням `main claude/*`) → ковзний pre-release `dev-<гілка>` (перезаписується на кожен push); інші гілки — лише CI;
+  - push у гілку зі списку `RELEASE_BRANCHES` (за замовчуванням `main claude/*`) → ковзний pre-release `dev-<гілка>`: на кожен push тег переміщується на новий коміт, реліз і активи оновлюються на місці (реліз ніколи не видаляється, тож збій публікації лишає попередню збірку доступною); інші гілки — лише CI;
   - тег `vX.Y.Z` на коміті з `main` → stable-реліз;
   - активи завантажуються в порядку `treadmill-app.apk`, `treadmill-updater.apk` → `manifest.json.sig` → `manifest.json` (маніфест містить обидва APK, ролі `app` і `updater`);
   - без секретів підпису (свіжий форк) реліз пропускається з повідомленням, workflow зелений. Налаштування секретів, environment і rulesets — `docs/dev/signing.md`.

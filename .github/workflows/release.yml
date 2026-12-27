@@ -304,6 +304,8 @@ jobs:
 
       # Порядок активів: APK → підпис → маніфест. Маніфест з'являється останнім, тож планшет не
       # побачить маніфест, для якого ще немає APK чи підпису.
+      # Ковзний dev-реліз НІКОЛИ не видаляється: тег переміщується, реліз оновлюється на місці,
+      # активи замінюються (--clobber). Збій посередині лишає попередню збірку доступною.
       - name: Publish release
         if: steps.keys.outputs.sign == 'true'
         shell: bash
@@ -312,19 +314,54 @@ jobs:
         run: |
           set -euo pipefail
           repo=(--repo "$GITHUB_REPOSITORY")
+          api="repos/$GITHUB_REPOSITORY"
           notes="versionName ${VERSION_NAME}, versionCode ${VERSION_CODE}, commit ${GITHUB_SHA}, run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          # Тимчасові збої API (403/5xx під час зміни налаштувань) — до 3 спроб.
+          retry() {
+            local i
+            for i in 1 2 3; do
+              if "$@"; then return 0; fi
+              [ "$i" -lt 3 ] && { echo "::warning::Спроба $i не вдалася: $1 $2 — повтор через $((i * 15)) с"; sleep $((i * 15)); }
+            done
+            return 1
+          }
+          assets=(dist/treadmill-app.apk dist/treadmill-updater.apk)
           if [ "$CHANNEL" = "dev" ]; then
-            # Ковзний pre-release: видаляємо попередній реліз разом з тегом і створюємо заново на поточному коміті.
-            gh release delete "$TAG" "${repo[@]}" --cleanup-tag --yes 2>/dev/null || true
-            gh release create "$TAG" dist/treadmill-app.apk dist/treadmill-updater.apk "${repo[@]}" --target "$GITHUB_SHA" \
-              --prerelease --latest=false --title "dev: ${GITHUB_REF_NAME}" --notes "Ковзна dev-збірка гілки ${GITHUB_REF_NAME}. ${notes}"
+            title="dev: ${GITHUB_REF_NAME}"
+            body="Ковзна dev-збірка гілки ${GITHUB_REF_NAME}. ${notes}"
+            # 1. Тег — на поточний коміт (перемістити або створити).
+            if gh api "$api/git/ref/tags/$TAG" >/dev/null 2>&1; then
+              retry gh api -X PATCH "$api/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+            else
+              retry gh api -X POST "$api/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
+            fi
+            # 2. Реліз — оновити на місці або створити (без активів).
+            rel_id=$(gh api "$api/releases/tags/$TAG" --jq .id 2>/dev/null || true)
+            if [ -n "$rel_id" ]; then
+              retry gh api -X PATCH "$api/releases/$rel_id" -f target_commitish="$GITHUB_SHA" -f name="$title" \
+                -f body="$body" -F prerelease=true -f make_latest=false >/dev/null
+            else
+              retry gh release create "$TAG" "${repo[@]}" --verify-tag --prerelease --latest=false --title "$title" --notes "$body"
+              rel_id=$(gh api "$api/releases/tags/$TAG" --jq .id)
+            fi
           elif gh release view "$TAG" "${repo[@]}" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/treadmill-app.apk dist/treadmill-updater.apk "${repo[@]}" --clobber
+            rel_id=$(gh api "$api/releases/tags/$TAG" --jq .id)
           else
-            gh release create "$TAG" dist/treadmill-app.apk dist/treadmill-updater.apk "${repo[@]}" --verify-tag --latest --title "$TAG" --notes "$notes"
+            retry gh release create "$TAG" "${repo[@]}" --verify-tag --latest --title "$TAG" --notes "$notes"
+            rel_id=$(gh api "$api/releases/tags/$TAG" --jq .id)
           fi
-          gh release upload "$TAG" dist/manifest.json.sig "${repo[@]}" --clobber
-          gh release upload "$TAG" dist/manifest.json "${repo[@]}" --clobber
+          # 3. Активи: APK → підпис → маніфест.
+          retry gh release upload "$TAG" "${assets[@]}" "${repo[@]}" --clobber
+          retry gh release upload "$TAG" dist/manifest.json.sig "${repo[@]}" --clobber
+          retry gh release upload "$TAG" dist/manifest.json "${repo[@]}" --clobber
+          # 4. Лише після успішного завантаження — прибрати активи з іншими іменами (старі схеми).
+          keep=" treadmill-app.apk treadmill-updater.apk manifest.json manifest.json.sig "
+          gh api "$api/releases/$rel_id/assets" --paginate --jq '.[] | "\(.id) \(.name)"' | while read -r id name; do
+            case "$keep" in
+              *" $name "*) ;;
+              *) echo "Прибираю застарілий актив $name"; retry gh api -X DELETE "$api/releases/assets/$id" ;;
+            esac
+          done
 
       - name: Remove keys
         if: always()
