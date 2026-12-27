@@ -10,7 +10,9 @@
 | `:serial` | JNI до `/dev/ttyS3`: raw 9600 8N1, читання з таймаутом і часом, `close()` без записів; NDK і CMake закріплені в `gradle.properties` | так (+NDK) |
 | `:updater-core` | OTA без Android: маніфест, підпис ECDSA, sha256, рішення «ставити / ні», здоров'я й відкат, вбудовані корені CA, діагностика TLS (П8) | ні |
 | `:updater` | OTA-агент — окремий APK `<applicationId>.updater` (ADR 0001, Р7) | так (+NDK) |
-| `:app` | мінімальний застосунок: домашній екран з назвою, версією і номером збірки; повідомляє агенту «стартувала» / «здорова» | так |
+| `:control` | ядро сервісу без Android: токени, дозволи «керування» / «запуск» на пару пакет + сертифікат, згода, хост лінку (watchdog, перемикання доріжка / емулятор), емулятор як транспорт | ні |
+| `:api` | публічний контракт сервісу: AIDL `ITreadmill`, `ITreadmillListener`, `TreadmillState`, константи `TreadmillApi` | так |
+| `:app` | `TreadmillService` (процес `:link`, єдиний власник `/dev/ttyS3`) і мінімальний екран перевірки: стан, кнопки, «СТОП», перемикач «доріжка / емулятор»; повідомляє агенту «стартувала» / «здорова» | так (+NDK) |
 
 ## Що потрібно (macOS)
 
@@ -23,7 +25,7 @@
 ## Команди
 
 ```sh
-./gradlew :protocol:test :link:test :emulator:test :updater-core:test   # JVM-тести (без Android SDK)
+./gradlew :protocol:test :link:test :emulator:test :updater-core:test :control:test   # JVM-тести (без Android SDK)
 ./gradlew :app:assembleDebug              # debug-APK: app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:lintDebug                  # lint
 ./gradlew :app:assembleRelease            # release-APK; без ключа — app-release-unsigned.apk
@@ -32,7 +34,7 @@
 Машина без Android SDK (або без доступу до maven.google.com) — лише JVM-модулі:
 
 ```sh
-./gradlew -Ptreadmill.jvmOnly=true :protocol:test :link:test :emulator:test :updater-core:test
+./gradlew -Ptreadmill.jvmOnly=true :protocol:test :link:test :emulator:test :updater-core:test :control:test
 ```
 
 Debug-збірка має інший `applicationId` (суфікс `.debug`), тож ставиться поруч із релізною і не конфліктує з її підписом.
@@ -77,7 +79,8 @@ adb shell am start -n io.github.lakie.treadmill.debug/.app.MainActivity      # d
 
 - `INSTALL_FAILED_UPDATE_INCOMPATIBLE` — на планшеті та сама програма з іншим підписом (наприклад, debug замість релізу або збірка форку). Видалити: `adb uninstall <applicationId>` (дані програми зникнуть).
 - Застосунок заявляє себе домашнім екраном (HOME). Після встановлення Android спитає, який лаунчер використовувати; призначити за замовчуванням можна там же або пізніше скриптом провізіонування (ADR, Р7.8).
-- Доріжка від застосунку не залежить: зараз він нічого не пише в порт `/dev/ttyS3`, тож розробляти можна без підключеного до доріжки планшета. Агент `:updater` порт лише читає (4.5 с перед завантаженням і перед встановленням), щоб не ставити оновлення під час руху.
+- З етапу 2 сервіс **пише** в `/dev/ttyS3` (кадри кожні 200 мс; команди — лише за діями з екрана чи застосунків). Без доріжки вмикайте перемикач «Емулятор (без доріжки)» на головному екрані: сервіс закриває порт і працює з програмною клавіатурою. Debug-збірка стартує в режимі емулятора, реліз — зі справжнім портом. Перемикання дозволене лише, коли полотно стоїть або кадрів немає. Устрій сервісу й рішення — `docs/dev/service.md`.
+- Агент `:updater` стан для гейту бере з `ITreadmill` і порт сам не відкриває, поки його тримає сервіс. Лише коли сервіс недоступний або працює на емуляторі — читає порт 4.5 с, лише на читання.
 
 ### OTA: перший запуск агента
 
