@@ -27,6 +27,8 @@ val otaRepo = buildParam("otaRepo")
 // Порожній ключ маніфесту = OTA вимкнено: :updater не прийме жодного маніфесту (ADR 0001, Р7.3).
 val otaManifestPubkey = buildParam("otaManifestPubkey")
 val otaChannel = buildParam("otaChannel", "local")
+// Пакет OTA-агента (:updater), якому консоль повідомляє «стартувала» / «здорова» (Р7.7).
+val updaterId = buildParam("updaterApplicationId", "$appId.updater")
 val gitSha = buildParam("gitSha", "unknown")
 val buildNumber = buildParam("buildNumber", "local")
 
@@ -54,6 +56,12 @@ android {
         buildConfigField("String", "OTA_CHANNEL", quoted(otaChannel))
         buildConfigField("String", "GIT_SHA", quoted(gitSha))
         buildConfigField("String", "BUILD_NUMBER", quoted(buildNumber))
+        buildConfigField("String", "UPDATER_PACKAGE", quoted(updaterId))
+        manifestPlaceholders["updaterPackage"] = updaterId
+        ndk {
+            // :serial (JNI до /dev/ttyS3) — лише 32-біт, як userspace R804 (ADR 0001, Р2).
+            abiFilters += "armeabi-v7a"
+        }
     }
 
     signingConfigs {
@@ -79,6 +87,8 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            buildConfigField("String", "UPDATER_PACKAGE", quoted("$updaterId.debug"))
+            manifestPlaceholders["updaterPackage"] = "$updaterId.debug"
         }
     }
 
@@ -107,4 +117,12 @@ kotlin {
 
 dependencies {
     implementation(project(":protocol"))
+    implementation(project(":api"))
+    implementation(project(":control"))
+    implementation(project(":serial"))
+    // Також несе діагностику П8 (TlsCheck), яку tools/checks/p8-tls.sh запускає через app_process.
+    implementation(project(":updater-core"))
+    implementation(project(":console-core"))
+    // Приймач компаньйона (етап 7) — окремий процес :companion; консоль керує ним через CompanionClient.
+    implementation(project(":companion"))
 }

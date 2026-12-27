@@ -55,6 +55,37 @@ jobs:
         if: steps.sdk.outputs.install == 'true'
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
+      # Версії — з gradle.properties (treadmill.ndkVersion / treadmill.cmakeVersion).
+      - name: Install NDK and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          ndk=$(sed -n 's/^treadmill\.ndkVersion=//p' gradle.properties)
+          cmake=$(sed -n 's/^treadmill\.cmakeVersion=//p' gradle.properties)
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -d "$sdk/ndk/$ndk" ] && [ -d "$sdk/cmake/$cmake" ]; then
+            echo "NDK $ndk і CMake $cmake уже встановлені."
+            exit 0
+          fi
+          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$sdkmanager" ] || sdkmanager=$(command -v sdkmanager)
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" --install "ndk;$ndk" "cmake;$cmake" > /dev/null
+
+      # Компаньйон (Raspberry Pi): тести сервісу керування і shellcheck скриптів (companion/).
+      - name: Companion (Pi) tests and shellcheck
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd companion/control
+          if python3 -c 'import pytest' 2>/dev/null; then python3 -m pytest -q; else PYTHONPATH=. python3 -m unittest discover -s tests; fi
+          cd ..
+          if command -v shellcheck >/dev/null; then
+            shellcheck -x -P SCRIPTDIR install.sh bin/*
+          else
+            echo "::notice::shellcheck не встановлено на раннері — пропускаю."
+          fi
+
       # Також перевіряє контрольну суму gradle-wrapper.jar.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
@@ -64,7 +95,7 @@ jobs:
           TREADMILL_GIT_SHA: ${{ github.sha }}
           TREADMILL_BUILD_NUMBER: ci-${{ github.run_number }}
           TREADMILL_OTA_CHANNEL: ci
-        run: ./gradlew --no-daemon --stacktrace :protocol:test :app:assembleDebug :app:lintDebug
+        run: ./gradlew --no-daemon --stacktrace :protocol:test :link:test :emulator:test :updater-core:test :control:test :console-core:test :api:assembleDebug :api:lintDebug :serial:assembleDebug :serial:lintDebug :app:assembleDebug :app:lintDebug :updater:assembleDebug :updater:lintDebug :companion-core:test :companion:assembleDebug :companion:lintDebug :companion-demo:assembleDebug :companion-demo:lintDebug
 
       # Перевірка шляху підпису релізу без справжніх секретів: одноразовий ключ, який
       # живе лише в $RUNNER_TEMP цього job. Такий APK нікуди не публікується.
@@ -81,11 +112,12 @@ jobs:
           keytool -genkeypair -keystore "$TREADMILL_KEYSTORE_FILE" -storetype PKCS12 \
             -storepass "$TREADMILL_KEYSTORE_PASSWORD" -keypass "$TREADMILL_KEY_PASSWORD" \
             -alias "$TREADMILL_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 1 -dname "CN=CI throwaway"
-          ./gradlew --no-daemon --stacktrace :app:assembleRelease
+          ./gradlew --no-daemon --stacktrace :app:assembleRelease :updater:assembleRelease
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          apk=app/build/outputs/apk/release/app-release.apk
-          "$(ls -1 "$sdk"/build-tools/*/apksigner | sort -V | tail -1)" verify --min-sdk-version 23 --print-certs "$apk"
-          echo "package: $("$(ls -1 "$sdk"/build-tools/*/aapt2 | sort -V | tail -1)" dump packagename "$apk")"
+          for apk in app/build/outputs/apk/release/app-release.apk updater/build/outputs/apk/release/updater-release.apk; do
+            "$(ls -1 "$sdk"/build-tools/*/apksigner | sort -V | tail -1)" verify --min-sdk-version 23 --print-certs "$apk"
+            echo "package: $("$(ls -1 "$sdk"/build-tools/*/aapt2 | sort -V | tail -1)" dump packagename "$apk")"
+          done
           rm -f "$TREADMILL_KEYSTORE_FILE"
 
       - name: Upload test and lint reports
@@ -95,12 +127,24 @@ jobs:
           name: reports
           path: |
             protocol/build/reports/
+            link/build/reports/
+            emulator/build/reports/
+            updater-core/build/reports/
+            serial/build/reports/
+            serial/build/intermediates/cxx/
             app/build/reports/
+            updater/build/reports/
+            companion-core/build/reports/
+            companion-android/build/reports/
+            companion-demo/build/reports/
           retention-days: 7
 
       - name: Upload debug APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: treadmill-app-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            updater/build/outputs/apk/debug/*.apk
+            companion-demo/build/outputs/apk/debug/*.apk
           retention-days: 14

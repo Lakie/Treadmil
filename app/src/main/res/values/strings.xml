@@ -1,9 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Treadmil</string>
-    <string name="version_format">Версія %1$s (код %2$d)</string>
-    <string name="build_format">Збірка %1$s · %2$s · канал %3$s</string>
-    <string name="ota_format">OTA: %1$s · %2$s</string>
-    <string name="ota_key_set">ключ маніфесту задано</string>
-    <string name="ota_key_missing">OTA вимкнено (немає ключа маніфесту)</string>
+
+    <string name="service_notification_title">Доріжка</string>
+    <string name="service_notification_text">Сервіс доріжки працює</string>
+
+    <string name="consent_control">«%1$s» (%2$s) хоче керувати доріжкою: швидкість, нахил, стоп. Дозволити?</string>
+    <string name="consent_start">«%1$s» (%2$s) хоче запускати доріжку. Старт полотна — лише коли ви стоїте біля доріжки. Дозволити?</string>
+    <string name="consent_allow">Дозволити</string>
+    <string name="consent_deny">Заборонити</string>
+    <string name="permission_read_label">читання стану доріжки</string>
+    <string name="permission_read_description">Швидкість, час, дистанція, пульс і нахил доріжки</string>
+    <string name="consent_deferred_title">Запит на керування доріжкою</string>
+    <string name="consent_deferred_text">%1$s просить керувати доріжкою. Запит покажемо після зупинки.</string>
+    <string name="consent_title">Дозвіл для застосунку</string>
+    <string name="consent_note">Дозвіл можна відкликати: Налаштування › Дозволи застосунків. Аварійна зупинка — ключ безпеки або кнопка ■ на панелі доріжки.</string>
 </resources>

@@ -94,32 +94,41 @@ public class KeypadStatus private constructor(private val raw: ByteArray) {
 
     public companion object {
         /**
-         * Перевіряє кандидата: довжина, заголовок, XOR та інваріанти формату, які виконуються
-         * в усіх записаних дампах і відсікають хибні фази синхронізації:
-         * - `b1 == 0`, `b9 == 0` — байти без відомого значення, завжди 0;
-         * - `b12 ≤ 59` — секунди;
-         * - `b14 ≤ 99` — молодші розряди дистанції («десятково по сотнях»);
-         * - b5 — відомий код події ([KeypadEvent], крім [KeypadEvent.UNKNOWN]).
-         *
-         * Ціна: якщо інша прошивка клавіатури шле інші значення в цих байтах, її кадри буде
-         * відкинуто — консоль побачить «немає валідних кадрів» і не пошле жодної команди
-         * (режим «лише перегляд», ADR 0001, Р12.1), а не прийме сміття за стан.
+         * Сувора перевірка — для пошуку синхронізації: [isWellFormed] плюс відомий код події
+         * в b5 ([KeypadEvent], крім [KeypadEvent.UNKNOWN]). Невідомий код у хибній фазі —
+         * найчастіша ознака зсуву, тож без синхронізації такий кадр не приймається.
          */
         public fun isValidFrame(frame: ByteArray): Boolean =
+            isWellFormed(frame) && KeypadEvent.fromCode(frame.u8(5)) != KeypadEvent.UNKNOWN
+
+        /**
+         * Перевірка формату: довжина, заголовок, XOR та інваріанти, які виконуються в усіх
+         * записаних дампах і відсікають хибні фази синхронізації:
+         * - `b1 == 0`, `b9 == 0` — байти без відомого значення, завжди 0;
+         * - `b12 ≤ 59` — секунди;
+         * - `b14 ≤ 99` — молодші розряди дистанції («десятково по сотнях»).
+         *
+         * Коли синхронізація вже є, кадр з невідомим кодом події приймається з
+         * `event = UNKNOWN` (код — у [eventCode]): це валідний кадр, а не «кадрів немає».
+         *
+         * Ціна інваріантів: якщо інша прошивка клавіатури шле інші значення в цих байтах, її
+         * кадри буде відкинуто — консоль побачить «немає валідних кадрів» і не пошле жодної
+         * команди (режим «лише перегляд», ADR 0001, Р12.1), а не прийме сміття за стан.
+         */
+        public fun isWellFormed(frame: ByteArray): Boolean =
             frame.size == Protocol.STATUS_FRAME_LENGTH &&
                 frame.u8(0) == Protocol.HEADER &&
                 frame.u8(1) == 0 &&
                 frame.u8(9) == 0 &&
                 frame.u8(12) <= MAX_SECONDS &&
                 frame.u8(14) <= MAX_DISTANCE_LOW &&
-                KeypadEvent.fromCode(frame.u8(5)) != KeypadEvent.UNKNOWN &&
                 Protocol.hasValidChecksum(frame)
 
         private const val MAX_SECONDS = 59
         private const val MAX_DISTANCE_LOW = 99
 
-        /** Розбирає готовий кадр; `null`, якщо він не валідний за [isValidFrame]. */
+        /** Розбирає готовий кадр; `null`, якщо він не валідний за [isWellFormed]. */
         public fun parse(frame: ByteArray): KeypadStatus? =
-            if (isValidFrame(frame)) KeypadStatus(frame.copyOf()) else null
+            if (isWellFormed(frame)) KeypadStatus(frame.copyOf()) else null
     }
 }

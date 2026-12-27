@@ -1,0 +1,326 @@
+package io.github.lakie.treadmill.app.console
+
+import io.github.lakie.treadmill.app.ui.HumanTap
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.SharedPreferences
+import android.os.Binder
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.RemoteException
+import android.util.Log
+import io.github.lakie.treadmill.api.ITreadmill
+import io.github.lakie.treadmill.api.ITreadmillListener
+import io.github.lakie.treadmill.api.TreadmillApi
+import io.github.lakie.treadmill.api.TreadmillState
+import io.github.lakie.treadmill.app.service.TreadmillService
+import io.github.lakie.treadmill.console.Belt
+import io.github.lakie.treadmill.console.ConsoleController
+import io.github.lakie.treadmill.console.Features
+import io.github.lakie.treadmill.console.HistoryPolicy
+import io.github.lakie.treadmill.console.HistoryStore
+import io.github.lakie.treadmill.console.LinkStatus
+import io.github.lakie.treadmill.console.Profile
+import io.github.lakie.treadmill.console.ProfileManager
+import io.github.lakie.treadmill.console.ScreenMachine
+import io.github.lakie.treadmill.console.SessionRecorder
+import io.github.lakie.treadmill.console.Telemetry
+import io.github.lakie.treadmill.console.TreadmillPort
+import io.github.lakie.treadmill.console.WorkoutSummary
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+
+/**
+ * Усе, що консоль тримає один раз у головному процесі: одне підключення до `ITreadmill` з роллю
+ * UI, машина екранів, запис тренування, профілі, історія. Спільне для [io.github.lakie.treadmill.app.MainActivity]
+ * і тонкої панелі ([io.github.lakie.treadmill.app.panel.PanelService]). Усі методи — з головного потоку.
+ *
+ * **Інваріант (Р1):** STOP іде лише з [stop], що вимагає [HumanTap] (дотик кнопки). Закриття екрана, вихід у HOME,
+ * чужий застосунок, падіння цього процесу — нічого не шлють: сервіс лише знімає з нас керування.
+ */
+class ConsoleRuntime private constructor(private val context: Context) {
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
+    private val clientKey = Binder()
+    val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private val db = ConsoleDb(context)
+    val profiles = ProfileManager(SqlProfileStore(db, prefs))
+    val history: HistoryStore = SqlHistoryStore(db)
+    val machine = ScreenMachine()
+    val recorder = SessionRecorder()
+
+    private var service: ITreadmill? = null
+    @Volatile
+    private var token = 0L
+    private val tokenLock = Any()
+    private var bound = false
+
+    var telemetry: Telemetry = Telemetry.UNKNOWN
+        private set
+    var state: TreadmillState? = null
+        private set
+
+    /** Останнє збережене тренування (для «✓ Збережено в історії» і лаунчера). */
+    var lastSaved: WorkoutSummary? = null
+        private set
+
+    /** Останній код відмови сервісу (для діагностики в налаштуваннях). */
+    var lastResult: Int = TreadmillApi.RESULT_OK
+        private set
+
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
+
+    /** Події «тренування завершилось» (для тонкої панелі: PAUSE медіа й консоль на передній план). */
+    private val finishListeners = CopyOnWriteArrayList<(WorkoutSummary) -> Unit>()
+
+    val controller = ConsoleController(object : TreadmillPort {
+        override fun start(targetSpeedTenthsKmh: Int, targetInclinePercent: Int) = call { s, t -> s.start(t, targetSpeedTenthsKmh, targetInclinePercent) }
+        override fun setSpeed(speedTenthsKmh: Int) = call { s, t -> s.setSpeed(t, speedTenthsKmh) }
+        override fun setIncline(inclinePercent: Int) = call { s, t -> s.setIncline(t, inclinePercent) }
+    })
+
+    val features: Features
+        get() = Features(
+            pauseEnabled = prefs.getBoolean(KEY_PAUSE, false),
+            companionEnabled = prefs.getBoolean(KEY_COMPANION, false),
+        )
+
+    private val stateListener = object : ITreadmillListener.Stub() {
+        override fun onState(s: TreadmillState?) {
+            if (s != null) main.post { onState(s) }
+        }
+    }
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val s = ITreadmill.Stub.asInterface(binder)
+            service = s
+            // Binder-виклики підключення — не в головному потоці (процес :link може бути зайнятий).
+            val l = profiles.limits()
+            io.execute {
+                try {
+                    s.registerListener(stateListener)
+                    ensureToken(s)
+                    s.setProfileLimits(l.maxSpeedTenthsKmh ?: TreadmillApi.NO_LIMIT, l.maxInclinePercent ?: TreadmillApi.NO_LIMIT)
+                    val st = s.state
+                    main.post {
+                        if (service !== s) return@post
+                        onState(st)
+                    }
+                } catch (e: RemoteException) {
+                    Log.w(TAG, "сервіс доріжки", e)
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "сервіс доріжки", e) // SecurityException/IllegalStateException з сервісу
+                }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            // Процес :link упав — Android перепідключить сам; на доріжку нічого не шлемо.
+            service = null
+            token = 0
+            onState(null)
+        }
+    }
+
+    fun start() {
+        if (bound) return
+        TreadmillService.start(context)
+        bound = context.bindService(Intent(context, TreadmillService::class.java), connection, Context.BIND_AUTO_CREATE)
+    }
+
+    fun addListener(l: () -> Unit) {
+        listeners += l
+    }
+
+    fun removeListener(l: () -> Unit) {
+        listeners -= l
+    }
+
+    fun addFinishListener(l: (WorkoutSummary) -> Unit) {
+        finishListeners += l
+    }
+
+    fun removeFinishListener(l: (WorkoutSummary) -> Unit) {
+        finishListeners -= l
+    }
+
+    /** Поточний профіль; тренування записується профілю на момент стопу. */
+    fun profile(): Profile = profiles.current()
+
+    fun selectProfile(id: Long) {
+        profiles.select(id)
+        applyProfileLimits()
+        changed()
+    }
+
+    fun saveProfile(p: Profile): Long = profiles.save(p).also {
+        applyProfileLimits()
+        changed()
+    }
+
+    fun deleteProfile(id: Long) {
+        profiles.delete(id)
+        applyProfileLimits()
+        changed()
+    }
+
+    fun setFeature(key: String, value: Boolean) {
+        prefs.edit().putBoolean(key, value).apply()
+        changed()
+    }
+
+    /**
+     * STOP — лише з дотику людини: [HumanTap] створюється тільки в обробнику натискання кнопки
+     * («Стоп», «Скасувати»). Інших шляхів до `ITreadmill.stop` у консолі немає (інваріант Р1).
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun stop(tap: HumanTap): Int = call { s, t -> s.stop(t) } // STOP-ALLOWED: єдиний шлях до ITreadmill.stop
+
+    /** «Продовжити» після ручного втручання — повернути керування програмі/застосунку. */
+    fun resumeAutomatic(): Int = call { s, t -> s.resume(t) }
+
+    fun setTransportMode(emulator: Boolean): Int = service?.let {
+        try {
+            it.setTransportMode(if (emulator) TreadmillApi.MODE_EMULATOR else TreadmillApi.MODE_TREADMILL)
+        } catch (_: RemoteException) {
+            TreadmillApi.RESULT_UNAVAILABLE
+        }
+    } ?: TreadmillApi.RESULT_UNAVAILABLE
+
+    fun emulatorKey(key: Int): Int = service?.let {
+        try {
+            it.emulatorKey(key)
+        } catch (_: RemoteException) {
+            TreadmillApi.RESULT_UNAVAILABLE
+        }
+    } ?: TreadmillApi.RESULT_UNAVAILABLE
+
+    /** Застосунки з дозволами: пакет → дозволи. */
+    fun grantedApps(): List<Pair<String, String>> = try {
+        service?.grantedApps().orEmpty().map { it.substringBefore('|') to it.substringAfter('|', "") }
+    } catch (_: RemoteException) {
+        emptyList()
+    }
+
+    fun revokeApp(pkg: String): Int = try {
+        service?.revokeApp(pkg) ?: TreadmillApi.RESULT_UNAVAILABLE
+    } catch (_: RemoteException) {
+        TreadmillApi.RESULT_UNAVAILABLE
+    }
+
+    /**
+     * Токен UI — один на підключення: фонове підключення і дія кнопки, що прийшла раніше, не
+     * просять його двічі (запит і присвоєння під одним замком).
+     */
+    private fun ensureToken(s: ITreadmill): Long = synchronized(tokenLock) {
+        if (token > 0) return token
+        val t = s.requestControl(TreadmillApi.ROLE_UI, clientKey)
+        token = if (t > 0) t else 0
+        if (t <= 0) lastResult = (-t).toInt()
+        token
+    }
+
+    private fun applyProfileLimits() {
+        val s = service ?: return
+        val l = profiles.limits()
+        io.execute {
+            try {
+                s.setProfileLimits(l.maxSpeedTenthsKmh ?: TreadmillApi.NO_LIMIT, l.maxInclinePercent ?: TreadmillApi.NO_LIMIT)
+            } catch (_: RemoteException) {
+                // сервіс перезапуститься — ліміти відправимо при підключенні
+            }
+        }
+    }
+
+    private fun call(action: (ITreadmill, Long) -> Int): Int {
+        val s = service ?: return TreadmillApi.RESULT_UNAVAILABLE.also { lastResult = it }
+        return try {
+            action(s, ensureToken(s)).also { lastResult = it }
+        } catch (_: RemoteException) {
+            TreadmillApi.RESULT_UNAVAILABLE.also { lastResult = it }
+        }
+    }
+
+    private fun onState(s: TreadmillState?) {
+        state = s
+        val t = s?.let(::toTelemetry) ?: Telemetry.UNKNOWN
+        telemetry = t
+        controller.onTelemetry(t)
+        val profile = profiles.current()
+        val finished = recorder.onTelemetry(t, profile.maxHeartRate)
+        machine.onTelemetry(t, finished)
+        if (finished != null) {
+            if (HistoryPolicy.shouldSave(profile, finished)) {
+                lastSaved = finished
+                val pid = profile.id
+                io.execute {
+                    try {
+                        history.save(pid, finished)
+                    } catch (e: RuntimeException) {
+                        Log.w(TAG, "історія", e)
+                    }
+                }
+            }
+            finishListeners.forEach { it(finished) }
+        }
+        changed()
+    }
+
+    private fun changed() {
+        listeners.forEach { it() }
+    }
+
+    companion object {
+        private const val TAG = "Console"
+        const val PREFS = "console"
+        const val KEY_PAUSE = "feature.pause"
+        const val KEY_COMPANION = "companion.enabled"
+        const val KEY_COMPANION_HOST = "companion.host"
+        const val KEY_COMPANION_TOKEN = "companion.token"
+        const val KEY_COMPANION_BT = "companion.audio_bt"
+        const val DEFAULT_COMPANION_HOST = "192.168.77.2"
+
+        @Volatile
+        private var instance: ConsoleRuntime? = null
+
+        @Synchronized
+        fun get(context: Context): ConsoleRuntime =
+            instance ?: ConsoleRuntime(context.applicationContext).also {
+                instance = it
+                it.start()
+            }
+
+        fun toTelemetry(s: TreadmillState): Telemetry = Telemetry(
+            link = when (s.connection) {
+                TreadmillApi.CONNECTION_CONNECTED -> LinkStatus.CONNECTED
+                TreadmillApi.CONNECTION_STALE -> LinkStatus.STALE
+                else -> LinkStatus.LOST
+            },
+            belt = when (s.motion) {
+                TreadmillApi.MOTION_IDLE -> Belt.IDLE
+                TreadmillApi.MOTION_COUNTDOWN -> Belt.COUNTDOWN
+                TreadmillApi.MOTION_MOVING -> Belt.MOVING
+                TreadmillApi.MOTION_BRAKING -> Belt.BRAKING
+                else -> Belt.UNKNOWN
+            },
+            hasStatus = s.hasStatus,
+            speedTenthsKmh = s.speedTenthsKmh,
+            inclinePercent = s.inclinePercent,
+            elapsedSeconds = s.elapsedSeconds,
+            distanceMeters = s.distanceMeters,
+            heartRateBpm = s.heartRateBpm,
+            caloriesKcal = s.caloriesKcal,
+            eventCode = s.eventCode,
+            automaticSource = s.automaticSource,
+            automaticPaused = s.automaticPaused,
+            startSequenceActive = s.startPhase != TreadmillApi.START_NONE && s.startPhase != TreadmillApi.START_DONE && s.startPhase != TreadmillApi.START_ABORTED,
+            keyRemovedSinceIdle = s.keyRemovedSinceIdle,
+            safeForUpdate = s.safeForUpdate,
+        )
+    }
+}

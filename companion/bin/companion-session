@@ -1,0 +1,50 @@
+#!/bin/sh
+# X client started by xinit (companion-session.service): Chromium in kiosk mode, restarted if it exits.
+set -eu
+unset COMPANION_TOKEN  # only the control service needs it
+
+W="${COMPANION_WIDTH:-1280}"
+H="${COMPANION_HEIGHT:-720}"
+PROFILE="${COMPANION_PROFILE_DIR:-/var/lib/companion/chromium}"
+URL="${COMPANION_HOME_URL:-https://www.youtube.com/}"
+CDP="${COMPANION_CDP_PORT:-9222}"
+
+xset s off s noblank -dpms 2>/dev/null || true
+
+BROWSER="$(command -v chromium || command -v chromium-browser || true)"
+if [ -z "$BROWSER" ]; then
+    echo "companion-session: chromium not found" >&2
+    exit 1
+fi
+
+mkdir -p "$PROFILE"
+
+while :; do
+    # After a power cut Chromium shows a "restore pages" bubble; mark the last exit as clean.
+    prefs="$PROFILE/Default/Preferences"
+    if [ -f "$prefs" ]; then
+        sed -i -e 's/"exited_cleanly":false/"exited_cleanly":true/' \
+               -e 's/"exit_type":"[A-Za-z]*"/"exit_type":"Normal"/' "$prefs" || true
+    fi
+    # --remote-debugging-*: localhost only, used by the control service to open URLs.
+    "$BROWSER" \
+        --kiosk \
+        --user-data-dir="$PROFILE" \
+        --window-position=0,0 \
+        --window-size="$W,$H" \
+        --force-device-scale-factor=1 \
+        --no-first-run \
+        --noerrdialogs \
+        --disable-infobars \
+        --disable-session-crashed-bubble \
+        --disable-features=Translate,TranslateUI,MediaRouter \
+        --password-store=basic \
+        --autoplay-policy=no-user-gesture-required \
+        --touch-events=enabled \
+        --overscroll-history-navigation=0 \
+        --check-for-update-interval=31536000 \
+        --remote-debugging-address=127.0.0.1 \
+        --remote-debugging-port="$CDP" \
+        "$URL" || true
+    sleep 2
+done

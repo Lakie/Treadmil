@@ -1,0 +1,356 @@
+package io.github.lakie.treadmill.app.ui
+
+import io.github.lakie.treadmill.app.ui.HumanTap.Companion.onHumanTap
+import android.app.Activity
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import io.github.lakie.treadmill.app.console.ConsoleRuntime
+import io.github.lakie.treadmill.console.Belt
+import io.github.lakie.treadmill.console.ConsoleController
+import io.github.lakie.treadmill.console.Format
+import io.github.lakie.treadmill.console.HeartZones
+import io.github.lakie.treadmill.console.LinkStatus
+import io.github.lakie.treadmill.console.Page
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Сторінка в центральному вікні A2. */
+abstract class PageView(val shell: Shell) {
+    val activity: Activity get() = shell.activity
+    val rt: ConsoleRuntime get() = shell.rt
+    abstract val view: View
+    open fun onShow() {}
+    open fun onHide() {}
+    open fun render() {}
+}
+
+/**
+ * Каркас A2 (специфікація 6, A2): статус-бар 72, ліва навігація 152, центр, права смуга 232 з
+ * чотирма плитками, нижня смуга керування 120. Шари стану доріжки (відлік, гальмування,
+ * підсумок, ключ, немає зв'язку) — поверх. Класичні View: Compose в ADR не вирішено (С1).
+ */
+class Shell(val activity: Activity, val rt: ConsoleRuntime) {
+    val root = FrameLayout(activity).apply { setBackgroundColor(Palette.BG) }
+    private val a = activity
+    private val center = FrameLayout(a)
+    private val pages = LinkedHashMap<Page, PageView>()
+    private var shown: Page? = null
+
+    // Статус-бар
+    private val profileChip = a.label("", 24, Palette.TEXT, bold = true)
+    private val pageTitle = a.label("", 26, Palette.TEXT_2)
+    private val linkPill = a.label("", 22, Palette.TEXT_2)
+    private val clock = a.label("", 26, Palette.TEXT, bold = true)
+
+    // Права смуга
+    private val rightStrip = a.vertical()
+    private val speedTile = Tile(a, "Швидкість", "км/год", Palette.SPEED)
+    private val timeTile = Tile(a, "Час", "", Palette.TEXT)
+    private val distanceTile = Tile(a, "Дистанція", "км", Palette.TEXT)
+    private val pulseTile = Tile(a, "Пульс", "уд/хв", Palette.TEXT)
+
+    // Нижня смуга
+    private val controlStrip = a.horizontal()
+    private val footer = a.label("Аварійна зупинка — ключ безпеки або кнопка ■ на панелі доріжки.", 24, Palette.TEXT_3).apply {
+        gravity = Gravity.CENTER
+    }
+    private val inclineValue = a.label("0 %", 36, Palette.INCLINE, bold = true).apply { gravity = Gravity.CENTER }
+    private val speedValue = a.label("0,0", 36, Palette.SPEED, bold = true).apply { gravity = Gravity.CENTER }
+    private val motionControls = ArrayList<View>()
+    private lateinit var pauseButton: View
+
+    // Банери
+    private val staleBanner = banner("Немає зв'язку — цифри не оновлюються. Зупинка — кнопкою ■ або ключем.", Palette.WARN, Palette.ON_WARN)
+    private val pausedBanner = a.horizontal(Gravity.CENTER)
+    private val pausedText = a.label("", 24, Palette.ON_WARN, bold = true)
+
+    private val layers = Layers(this)
+    private val nav = LinkedHashMap<Page, TextView>()
+
+    init {
+        val column = a.vertical()
+        column.addView(statusBar(), lp(MATCH, a.dp(72)))
+        val body = a.horizontal(Gravity.NO_GRAVITY)
+        body.addView(navigation(), lp(a.dp(152), MATCH))
+        body.addView(center, lp(0, MATCH, 1f))
+        buildRightStrip()
+        body.addView(rightStrip, lp(a.dp(232), MATCH))
+        column.addView(body, lp(MATCH, 0, 1f))
+        buildControlStrip()
+        column.addView(controlStrip, lp(MATCH, a.dp(120)))
+        column.addView(footer, lp(MATCH, a.dp(48)))
+        root.addView(column, flp(MATCH, MATCH))
+
+        pausedBanner.background = rounded(Palette.WARN, a.dp(12))
+        pausedBanner.setPadding(a.dp(24), a.dp(8), a.dp(8), a.dp(8))
+        pausedBanner.addView(pausedText)
+        pausedBanner.space(a.dp(24))
+        pausedBanner.addView(a.button("Продовжити", 24, Palette.ON_WARN, Palette.WARN) { Results.toast(a, rt.resumeAutomatic()) })
+        root.addView(staleBanner, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = a.dp(84) })
+        root.addView(pausedBanner, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = a.dp(84) })
+        layers.attach(root)
+
+        pages[Page.HOME] = HomePage(this)
+        pages[Page.WORKOUT] = WorkoutPage(this)
+        pages[Page.MEDIA] = MediaPage(this)
+        pages[Page.HISTORY] = HistoryPage(this)
+        pages[Page.PROFILES] = ProfilesPage(this)
+        pages[Page.SETTINGS] = SettingsPage(this)
+        pages[Page.ALL_APPS] = AllAppsPage(this)
+        pages.values.forEach { center.addView(it.view.apply { visibility = View.GONE }, flp(MATCH, MATCH)) }
+    }
+
+    fun navigate(page: Page) {
+        rt.machine.navigate(page)
+        render()
+    }
+
+    fun page(p: Page): PageView? = pages[p]
+
+    /** Екран сховано (чужий застосунок, HOME іншого лаунчера): сторінка звільняє вікна поверх. */
+    fun onStop() {
+        shown?.let { pages[it]?.onHide() }
+        shown?.let { pages[it]?.view?.visibility = View.GONE }
+        shown = null
+    }
+
+    private fun banner(text: String, bg: Int, fg: Int): TextView = a.label(text, 24, fg, bold = true).apply {
+        background = rounded(bg, a.dp(12))
+        setPadding(a.dp(24), a.dp(16), a.dp(24), a.dp(16))
+        visibility = View.GONE
+    }
+
+    private fun statusBar(): View {
+        val bar = a.horizontal().apply {
+            setBackgroundColor(Palette.SURFACE)
+            setPadding(a.dp(16), 0, a.dp(24), 0)
+        }
+        profileChip.apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = a.dp(56)
+            setPadding(a.dp(8), 0, a.dp(20), 0)
+            background = rounded(Palette.SURFACE_2, a.dp(28))
+            compoundDrawablePadding = a.dp(12)
+            isClickable = true
+            contentDescription = "Змінити профіль"
+            setOnClickListener { navigate(Page.PROFILES) }
+        }
+        bar.addView(profileChip, lp(WRAP, a.dp(56)))
+        bar.space(a.dp(24))
+        bar.addView(pageTitle)
+        bar.fill()
+        bar.addView(linkPill)
+        bar.space(a.dp(32))
+        bar.addView(clock)
+        return bar
+    }
+
+    private fun navigation(): View {
+        val col = a.vertical(Gravity.CENTER_HORIZONTAL).apply {
+            setBackgroundColor(Palette.SURFACE)
+            setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12))
+        }
+        listOf(
+            Page.HOME to "⌂\nДім",
+            Page.PROFILES to "☺\nПрофіль",
+            Page.WORKOUT to "∿\nТренування",
+            Page.MEDIA to "▶\nМедіа",
+            Page.HISTORY to "☰\nІсторія",
+            Page.SETTINGS to "⚙\nНалаштування",
+        ).forEach { (page, text) ->
+            val b = a.button(text, 20, Palette.SURFACE, Palette.TEXT_2) { navigate(page) }.apply {
+                setLineSpacing(0f, 1.1f)
+                setPadding(0, a.dp(8), 0, a.dp(8))
+            }
+            nav[page] = b
+            col.addView(b, lp(MATCH, 0, 1f).apply { bottomMargin = a.dp(8) })
+        }
+        return col
+    }
+
+    private fun buildRightStrip() {
+        rightStrip.setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12))
+        rightStrip.setBackgroundColor(Palette.BG)
+        listOf(speedTile, timeTile, distanceTile, pulseTile).forEach {
+            rightStrip.addView(it.view, lp(MATCH, 0, 1f).apply { bottomMargin = a.dp(12) })
+        }
+    }
+
+    private fun buildControlStrip() {
+        controlStrip.setBackgroundColor(Palette.SURFACE)
+        controlStrip.setPadding(a.dp(16), a.dp(16), a.dp(16), a.dp(16))
+        val c = rt.controller
+        fun ctl(text: String, size: Int = 28, stroke: Int? = null, dashed: Boolean = false, w: Int = 64, action: () -> Int): View =
+            a.button(text, size, if (dashed) 0 else Palette.SURFACE_3, stroke = stroke, dashed = dashed) { Results.toast(a, action()) }
+                .also { motionControls += it; controlStrip.addView(it, lp(a.dp(w), a.dp(88)).apply { rightMargin = a.dp(8) }) }
+        // Зліва нахил: ▼ / 3 % / ▲, «0» (пунктир) і пресети 3 6 9.
+        ctl("▼") { c.inclineStep(-1) }
+        controlStrip.addView(inclineValue, lp(a.dp(100), WRAP))
+        ctl("▲") { c.inclineStep(1) }
+        controlStrip.space(a.dp(16))
+        ctl("0", stroke = Palette.INCLINE, dashed = true) { c.inclineZero() }.apply { contentDescription = "Нахил 0" }
+        ConsoleController.INCLINE_PRESETS.forEach { p -> ctl(p.toString()) { c.inclinePreset(p) } }
+        controlStrip.fill()
+        // Посередині Пауза (за прапорцем) і Стоп — по 200 px.
+        pauseButton = a.button("Пауза", 30, Palette.SURFACE_3) { /* PAUSE (3) не перевірено — кнопка прихована прапорцем */ }
+        controlStrip.addView(pauseButton, lp(a.dp(200), a.dp(88)).apply { rightMargin = a.dp(16) })
+        val stop = a.button("Стоп", 34, Palette.DANGER) {}.apply {
+            onHumanTap { tap -> Results.toast(a, rt.stop(tap)) } // STOP-ALLOWED: кнопка «Стоп» нижньої смуги
+        }
+        controlStrip.addView(stop, lp(a.dp(200), a.dp(88)))
+        controlStrip.fill()
+        // Справа швидкість: пресети 4 5 6 8 10 і − / 6,0 / +.
+        ConsoleController.SPEED_PRESETS.forEach { p -> ctl((p / 10).toString()) { c.speedPreset(p) } }
+        controlStrip.space(a.dp(16))
+        ctl("−", 32) { c.speedStep(-ConsoleController.SPEED_STEP) }
+        controlStrip.addView(speedValue, lp(a.dp(110), WRAP))
+        ctl("+", 32) { c.speedStep(ConsoleController.SPEED_STEP) }
+    }
+
+    fun render() {
+        val t = rt.telemetry
+        val screen = rt.machine.screen()
+        val profile = rt.profile()
+
+        // Статус-бар
+        profileChip.text = profile.name
+        profileChip.setCompoundDrawablesWithIntrinsicBounds(Avatar(a, profile), null, null, null)
+        clock.text = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date())
+        val (linkText, linkColor) = when (t.link) {
+            LinkStatus.CONNECTED -> "● Доріжка на зв'язку" to Palette.PRIMARY
+            LinkStatus.STALE -> "● Зв'язок переривається" to Palette.WARN
+            LinkStatus.LOST -> "● Немає зв'язку" to Palette.DANGER
+        }
+        linkPill.text = linkText
+        linkPill.setTextColor(linkColor)
+        pageTitle.text = TITLES[screen.page]
+
+        // Сторінка
+        if (shown != screen.page) {
+            shown?.let {
+                pages[it]?.view?.visibility = View.GONE
+                pages[it]?.onHide()
+            }
+            shown = screen.page
+            pages[screen.page]?.let {
+                it.view.visibility = View.VISIBLE
+                it.onShow()
+            }
+        }
+        nav.forEach { (p, b) ->
+            b.setTextColor(if (p == screen.page) Palette.TEXT else Palette.TEXT_2)
+            b.background = rounded(if (p == screen.page) Palette.SURFACE_3 else Palette.SURFACE, a.dp(12))
+        }
+
+        // Права і нижня смуги: під час тренування і на сторінці тренування.
+        val active = t.belt == Belt.MOVING || t.belt == Belt.BRAKING || t.belt == Belt.COUNTDOWN
+        val strips = active || screen.page == Page.WORKOUT
+        rightStrip.visibility = if (strips) View.VISIBLE else View.GONE
+        controlStrip.visibility = if (strips) View.VISIBLE else View.GONE
+        footer.visibility = if (strips) View.GONE else View.VISIBLE
+        pauseButton.visibility = if (rt.features.pauseEnabled) View.VISIBLE else View.GONE
+
+        val stale = t.link != LinkStatus.CONNECTED
+        val fade = if (stale) 0.4f else 1f
+        speedTile.set(Format.speed(t.speedTenthsKmh), fade)
+        timeTile.set(Format.duration(t.elapsedSeconds), fade)
+        distanceTile.set(Format.distanceKm(t.distanceMeters), fade)
+        val zone = HeartZones.zoneOf(t.heartRateBpm, profile.maxHeartRate)
+        pulseTile.set(Format.heartRate(t.heartRateBpm), fade, if (zone != null) "♥ зона ${zone.number} · ${zone.name}" else "Візьміться за ручки", zone?.color ?: Palette.TEXT_3)
+        inclineValue.text = "${t.inclinePercent} %"
+        speedValue.text = Format.speed(t.speedTenthsKmh)
+        val controls = t.link == LinkStatus.CONNECTED && t.belt == Belt.MOVING
+        motionControls.forEach { it.setActive(controls) }
+
+        staleBanner.visibility = if (screen.staleBanner) View.VISIBLE else View.GONE
+        val source = t.automaticSource
+        val paused = source != null && t.automaticPaused && t.belt == Belt.MOVING && !screen.staleBanner
+        pausedBanner.visibility = if (paused) View.VISIBLE else View.GONE
+        if (paused) pausedText.text = "${appLabel(source)} на паузі після ручної зміни"
+
+        layers.render(screen, t)
+        // Сторінка — після шарів: стрім компаньйона бачить, чи є шар поверх.
+        pages[screen.page]?.render()
+    }
+
+    fun appLabel(pkg: String?): String {
+        if (pkg == null) return ""
+        if (pkg == "program") return "Програма"
+        return try {
+            val pm = a.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        } catch (_: Exception) {
+            pkg
+        }
+    }
+
+    /** Шар стану доріжки зараз на екрані (зокрема «Ключ вийнято») — стрім компаньйона ховається. */
+    fun isLayerShown(): Boolean = layers.anyVisible()
+
+    private companion object {
+        val TITLES = mapOf(
+            Page.HOME to "",
+            Page.WORKOUT to "Тренування",
+            Page.MEDIA to "Медіа",
+            Page.HISTORY to "Історія",
+            Page.PROFILES to "Хто тренується?",
+            Page.SETTINGS to "Налаштування",
+            Page.ALL_APPS to "Усі застосунки",
+        )
+    }
+}
+
+/** Плитка правої смуги: підпис, число 64, одиниця. */
+class Tile(a: Activity, title: String, unit: String, valueColor: Int) {
+    val view: LinearLayout = a.vertical(Gravity.CENTER_VERTICAL).apply {
+        background = rounded(Palette.SURFACE, a.dp(20))
+        setPadding(a.dp(20), a.dp(8), a.dp(12), a.dp(8))
+    }
+    private val value = a.label("—", 64, valueColor, bold = true)
+    private val note = a.label(unit, 20, Palette.TEXT_3)
+
+    init {
+        view.addView(a.label(title, 22, Palette.TEXT_2))
+        view.addView(value)
+        view.addView(note)
+    }
+
+    fun set(v: String, alpha: Float, noteText: String? = null, noteColor: Int = Palette.TEXT_3) {
+        value.text = v
+        // Час після години — 50 px (г:мм:сс не влазить у 232).
+        value.textSize = if (v.length > 5) 50f else 64f
+        value.alpha = alpha
+        if (noteText != null) {
+            note.text = noteText
+            note.setTextColor(noteColor)
+        }
+    }
+}
+
+/** Аватар-літера кольору профілю. */
+class Avatar(a: Activity, profile: io.github.lakie.treadmill.console.Profile, sizeDp: Int = 44) : GradientDrawable() {
+    private val letter = profile.initial
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = Palette.BG
+        textAlign = android.graphics.Paint.Align.CENTER
+        textSize = a.dp(sizeDp) * 0.5f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+    }
+
+    init {
+        setShape(OVAL)
+        setColor(if (profile.isGuest) Palette.TEXT_3 else Palette.PROFILE[profile.colorIndex.mod(Palette.PROFILE.size)])
+        setSize(a.dp(sizeDp), a.dp(sizeDp))
+    }
+
+    override fun draw(canvas: android.graphics.Canvas) {
+        super.draw(canvas)
+        val b = bounds
+        canvas.drawText(letter, b.exactCenterX(), b.exactCenterY() - (paint.descent() + paint.ascent()) / 2, paint)
+    }
+}

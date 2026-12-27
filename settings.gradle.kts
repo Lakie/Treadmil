@@ -21,8 +21,10 @@ dependencyResolutionManagement {
 }
 
 // Чисті JVM-модулі збираються без Android SDK.
-include(":protocol")
+include(":protocol", ":link", ":emulator", ":updater-core", ":control", ":companion-core", ":console-core")
 
 if (!jvmOnly) {
-    include(":app")
+    include(":app", ":serial", ":updater", ":api", ":companion", ":companion-demo")
+    // Приймач компаньйона; тека companion/ зайнята образом Raspberry Pi.
+    project(":companion").projectDir = file("companion-android")
 }

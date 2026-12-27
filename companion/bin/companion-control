@@ -1,0 +1,7 @@
+#!/bin/sh
+# Control service (companion-control.service): touches -> uinput, audio route, URL, ping.
+set -eu
+XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export XDG_RUNTIME_DIR
+export PYTHONPATH="/opt/companion/control${PYTHONPATH:+:$PYTHONPATH}"
+exec python3 -m companion_control

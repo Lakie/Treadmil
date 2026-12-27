@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "channel": "dev",
+  "tag": "dev-main",
+  "repo": "Lakie/Treadmil",
+  "versionCode": 1042,
+  "versionName": "0.1.0-dev.42",
+  "gitSha": "0123456789abcdef0123456789abcdef01234567",
+  "builtAt": "2026-12-26T23:44:56Z",
+  "minUpdaterVersion": 0,
+  "minDbVersion": 0,
+  "assets": [
+    {
+      "role": "app",
+      "name": "treadmill-app.apk",
+      "packageName": "io.github.lakie.treadmill",
+      "size": 15,
+      "sha256": "ed50d5414e3b54c225ecf77445fd4b40f414edc700dbcd80210c03b6798afb94"
+    }
+  ],
+  "notes": "тест"
+}

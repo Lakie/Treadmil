@@ -1,0 +1,12 @@
+<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!-- mDNS: _treadmill-companion._tcp -> control port; TXT carries the stream port and protocol version. -->
+<service-group>
+  <name replace-wildcards="yes">Treadmill companion on %h</name>
+  <service>
+    <type>_treadmill-companion._tcp</type>
+    <port>5601</port>
+    <txt-record>v=1</txt-record>
+    <txt-record>stream=5600</txt-record>
+  </service>
+</service-group>

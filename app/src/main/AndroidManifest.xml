@@ -1,5 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Читання стану доріжки сторонніми застосунками (ADR 0001, Р5). -->
+    <permission
+        android:name="${applicationId}.permission.READ_TREADMILL"
+        android:description="@string/permission_read_description"
+        android:label="@string/permission_read_label"
+        android:protectionLevel="normal" />
+
+    <!-- Наші застосунки (той самий ключ): керування без згоди, prepareForUpdate, перемикання транспорту. -->
+    <permission
+        android:name="${applicationId}.permission.TREADMILL_ADMIN"
+        android:protectionLevel="signature" />
+
+    <!-- Дозвіл слати OTA-агенту «стартувала» / «здорова» (signature, оголошує :updater). -->
+    <uses-permission android:name="${updaterPackage}.permission.OTA_SIGNAL" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Тонка панель поверх нативних застосунків (5.8, ADR Р13). На API 23 — app-op:
+         провізіонування `appops set <пакет> SYSTEM_ALERT_WINDOW allow`. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:allowBackup="false"
@@ -23,5 +43,45 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- TreadmillService (Р4): окремий процес :link, єдиний власник /dev/ttyS3.
+             Експортований для ITreadmill; доступ перевіряється в коді за uid і сертифікатом
+             викликача (android:permission тут не ставимо: на Android 6 дозвіл, оголошений
+             застосунком, установленим пізніше, :updater не отримав би). -->
+        <service
+            android:name=".app.service.TreadmillService"
+            android:exported="true"
+            android:process=":link"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="io.github.lakie.treadmill.action.TREADMILL" />
+            </intent-filter>
+        </service>
+
+        <!-- Згода на консолі (повний екран): той самий процес, що й сервіс; не експортується. -->
+        <activity
+            android:name=".app.service.ConsentActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":link"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+
+        <!-- Тонка панель поверх чужих застосунків: головний процес консолі, не експортується. -->
+        <service
+            android:name=".app.panel.PanelService"
+            android:exported="false" />
+
+        <receiver
+            android:name=".app.service.BootReceiver"
+            android:exported="true"
+            android:process=":link">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Компаньйон (спайк С4)</string>
+    <string name="host_hint">IP компаньйона</string>
+    <string name="connect">Під\'єднати</string>
+    <string name="disconnect">Від\'єднати</string>
+    <string name="route_console">Звук: консоль</string>
+    <string name="route_bt">Звук: BT компаньйона</string>
+    <string name="back">Назад</string>
+    <string name="home">Додому</string>
+    <string name="center_window">Центр. вікно</string>
+    <string name="token_hint">токен</string>
+    <string name="separate_process">Процес :companion</string>
+    <string name="overlay_denied">немає дозволу на вікно поверх (appops SYSTEM_ALERT_WINDOW)</string>
+    <string name="state_line">%1$s · %2$d×%3$d · звук %4$s%5$s</string>
+    <string name="stats_line">%1$.1f к/с · %2$.0f кбіт/с · RTT %3$d мс · аудіо %4$d мс · відкинуто %5$d · розривів %6$d</string>
+</resources>

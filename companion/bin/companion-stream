@@ -1,0 +1,68 @@
+#!/bin/sh
+# Screen + audio capture -> H.264 (v4l2h264enc) + Opus/AAC -> MPEG-TS over TCP (one connection).
+# Started by companion-stream.service; settings come from /etc/companion/companion.conf.
+set -eu
+unset COMPANION_TOKEN  # only the control service needs it
+
+W="${COMPANION_WIDTH:-1280}"
+H="${COMPANION_HEIGHT:-720}"
+FPS="${COMPANION_FPS:-30}"
+BITRATE="${COMPANION_BITRATE:-4000000}"
+GOP="${COMPANION_GOP:-30}"
+CONVERTER="${COMPANION_CONVERTER:-v4l2convert}"
+CODEC="${COMPANION_AUDIO_CODEC:-opus}"
+ABITRATE="${COMPANION_AUDIO_BITRATE:-128000}"
+LISTEN="${COMPANION_LISTEN:-0.0.0.0}"
+PORT="${COMPANION_STREAM_PORT:-5600}"
+DISPLAY="${DISPLAY:-:0}"
+XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export DISPLAY XDG_RUNTIME_DIR
+
+# Wait for the X server and the audio server (both are started by other units).
+i=0
+until [ -S "/tmp/.X11-unix/X${DISPLAY#:}" ] && pactl info >/dev/null 2>&1; do
+    i=$((i + 1))
+    if [ "$i" -ge 120 ]; then
+        echo "companion-stream: X or PipeWire not ready after 60 s" >&2
+        exit 1
+    fi
+    sleep 0.5
+done
+
+case "$CONVERTER" in
+    v4l2convert) CONVERT="v4l2convert !" ;;
+    videoconvert) CONVERT="videoconvert n-threads=2 !" ;;
+    none) CONVERT="" ;;
+    *) echo "companion-stream: unknown COMPANION_CONVERTER=$CONVERTER" >&2; exit 2 ;;
+esac
+
+case "$CODEC" in
+    opus) AENC="opusenc bitrate=$ABITRATE frame-size=20 ! opusparse" ;;
+    aac) AENC="voaacenc bitrate=$ABITRATE ! aacparse ! audio/mpeg,stream-format=adts" ;;
+    *) echo "companion-stream: unknown COMPANION_AUDIO_CODEC=$CODEC" >&2; exit 2 ;;
+esac
+
+# Low latency: constrained baseline (no B-frames), SPS/PPS before every IDR, small leaky queues,
+# sink without clock sync. tcpserversink cannot start a client at a video keyframe (audio buffers
+# in the mux count as keyframes too), so the receiver drops video until SPS+PPS+IDR arrive.
+# A client more than 0.5 s behind skips to the newest data; more than 2 s behind is dropped.
+# shellcheck disable=SC2086 # CONVERT and AENC are intentionally word-split into pipeline tokens.
+exec gst-launch-1.0 -e \
+    mpegtsmux name=mux alignment=7 \
+    ! tcpserversink host="$LISTEN" port="$PORT" sync=false sync-method=latest \
+        unit-format=time units-soft-max=500000000 units-max=2000000000 recover-policy=latest \
+    ximagesrc display-name="$DISPLAY" use-damage=false show-pointer=false \
+    ! "video/x-raw,framerate=$FPS/1" \
+    ! queue max-size-buffers=2 leaky=downstream \
+    ! $CONVERT "video/x-raw,format=I420,width=$W,height=$H" \
+    ! v4l2h264enc extra-controls="controls,video_bitrate=$BITRATE,video_bitrate_mode=1,h264_i_frame_period=$GOP,repeat_sequence_header=1" \
+    ! "video/x-h264,profile=constrained-baseline,level=(string)4" \
+    ! h264parse config-interval=-1 \
+    ! queue max-size-buffers=4 \
+    ! mux. \
+    pulsesrc device=companion_stream.monitor do-timestamp=true buffer-time=40000 latency-time=10000 \
+    ! audioconvert ! audioresample \
+    ! "audio/x-raw,rate=48000,channels=2" \
+    ! queue max-size-time=100000000 leaky=downstream \
+    ! $AENC \
+    ! mux.

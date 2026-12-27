@@ -90,7 +90,11 @@ jobs:
           else
             branch="$GITHUB_REF_NAME"
             allowed=false
-            for pattern in $RELEASE_BRANCHES; do
+            # Шаблони ділимо за пробілами без розкриття glob щодо файлів у робочій теці.
+            set -f
+            read -r -a patterns <<< "$RELEASE_BRANCHES"
+            set +f
+            for pattern in "${patterns[@]}"; do
               # shellcheck disable=SC2053  # навмисне зіставлення з glob; * збігається і з '/'
               if [[ "$branch" == $pattern ]]; then allowed=true; break; fi
             done
@@ -117,7 +121,10 @@ jobs:
           status=$(curl -sSL --max-time 30 -o "$RUNNER_TEMP/current-manifest.json" -w '%{http_code}' "$manifest_url" || echo "000")
           case "$status" in
             200)
-              read -r cur_code cur_sha < <(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(int(m["versionCode"]), m.get("gitSha",""))' "$RUNNER_TEMP/current-manifest.json")
+              read -r cur_code cur_sha < <(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m.get("versionCode",""), m.get("gitSha","-"))' "$RUNNER_TEMP/current-manifest.json") || true
+              if ! [[ "${cur_code:-}" =~ ^[0-9]+$ ]]; then
+                echo "::error::Маніфест $manifest_url не містить числового versionCode ('${cur_code:-}')."; exit 1
+              fi
               if [ "$code" -le "$cur_code" ] && ! { [ "$code" -eq "$cur_code" ] && [ "$cur_sha" = "$GITHUB_SHA" ]; }; then
                 echo "::error::versionCode $code не більший за поточний $cur_code у $manifest_url. Збільште treadmill.versionCodeBase у gradle.properties."
                 exit 1
@@ -197,6 +204,21 @@ jobs:
           # Реліз лише читає кеш — не пише в нього.
           cache-read-only: true
 
+      # :updater залежить від :serial (JNI) — потрібні ті самі NDK і CMake, що й у CI.
+      - name: Install NDK and CMake
+        if: steps.keys.outputs.sign == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ndk=$(sed -n 's/^treadmill\.ndkVersion=//p' gradle.properties)
+          cmake=$(sed -n 's/^treadmill\.cmakeVersion=//p' gradle.properties)
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -d "$sdk/ndk/$ndk" ] && [ -d "$sdk/cmake/$cmake" ]; then exit 0; fi
+          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$sdkmanager" ] || sdkmanager=$(command -v sdkmanager)
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" --install "ndk;$ndk" "cmake;$cmake" > /dev/null
+
       # Ключі розгортаються лише в $RUNNER_TEMP і видаляються в кінці (навіть при помилці).
       - name: Prepare keys
         if: steps.keys.outputs.sign == 'true'
@@ -230,11 +252,13 @@ jobs:
           TREADMILL_VERSION_NAME: ${{ needs.plan.outputs.version_name }}
           TREADMILL_VERSION_CODE: ${{ needs.plan.outputs.version_code }}
           TREADMILL_OTA_CHANNEL: ${{ needs.plan.outputs.channel }}
+          # Агент каналу dev читає тег dev-<слаг> саме цієї гілки.
+          TREADMILL_OTA_BRANCH: ${{ needs.plan.outputs.channel == 'dev' && github.ref_name || '' }}
           TREADMILL_OTA_REPO: ${{ github.repository }}
           TREADMILL_OTA_MANIFEST_PUBKEY: ${{ steps.prep.outputs.pubkey }}
           TREADMILL_GIT_SHA: ${{ github.sha }}
           TREADMILL_BUILD_NUMBER: ${{ github.run_number }}
-        run: ./gradlew --no-daemon --stacktrace :app:assembleRelease
+        run: ./gradlew --no-daemon --stacktrace :app:assembleRelease :updater:assembleRelease
 
       - name: Verify APK and write manifest
         if: steps.keys.outputs.sign == 'true'
@@ -244,25 +268,33 @@ jobs:
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           apksigner=$(ls -1 "$sdk"/build-tools/*/apksigner | sort -V | tail -1)
           aapt2=$(ls -1 "$sdk"/build-tools/*/aapt2 | sort -V | tail -1)
-          apk=app/build/outputs/apk/release/app-release.apk
-          test -f "$apk" || { echo "::error::Немає підписаного $apk"; ls -la app/build/outputs/apk/release/ || true; exit 1; }
-          # Відбиток сертифіката — публічна інформація; з ним :updater звірятиме встановлену версію.
-          "$apksigner" verify --min-sdk-version 23 --print-certs "$apk"
-          # APK має містити саме ту версію, яку оголосить маніфест.
-          badging=$("$aapt2" dump badging "$apk" | head -1)
-          echo "$badging"
-          app_id=$(printf '%s' "$badging" | sed -n "s/.* name='\([^']*\)'.*/\1/p")
-          apk_code=$(printf '%s' "$badging" | sed -n "s/.* versionCode='\([^']*\)'.*/\1/p")
-          apk_name=$(printf '%s' "$badging" | sed -n "s/.* versionName='\([^']*\)'.*/\1/p")
-          if [ "$apk_code" != "$VERSION_CODE" ] || [ "$apk_name" != "$VERSION_NAME" ] || [ -z "$app_id" ]; then
-            echo "::error::APK: $app_id $apk_code/$apk_name, очікувалось $VERSION_CODE/$VERSION_NAME"; exit 1
-          fi
           mkdir -p dist
-          cp "$apk" dist/treadmill-app.apk
+          # Перевіряє підпис і версію APK, копіює в dist/<ім'я>; друкує applicationId.
+          check_apk() {
+            local apk=$1 out=$2
+            test -f "$apk" || { echo "::error::Немає підписаного $apk"; ls -la "$(dirname "$apk")" || true; exit 1; }
+            # Відбиток сертифіката — публічна інформація; з ним :updater звірятиме встановлену версію.
+            "$apksigner" verify --min-sdk-version 23 --print-certs "$apk" >&2
+            # APK має містити саме ту версію, яку оголосить маніфест.
+            local badging app_id apk_code apk_name
+            badging=$("$aapt2" dump badging "$apk" | head -1)
+            echo "$badging" >&2
+            app_id=$(printf '%s' "$badging" | sed -n "s/.* name='\([^']*\)'.*/\1/p")
+            apk_code=$(printf '%s' "$badging" | sed -n "s/.* versionCode='\([^']*\)'.*/\1/p")
+            apk_name=$(printf '%s' "$badging" | sed -n "s/.* versionName='\([^']*\)'.*/\1/p")
+            if [ "$apk_code" != "$VERSION_CODE" ] || [ "$apk_name" != "$VERSION_NAME" ] || [ -z "$app_id" ]; then
+              echo "::error::$apk: $app_id $apk_code/$apk_name, очікувалось $VERSION_CODE/$VERSION_NAME" >&2; exit 1
+            fi
+            cp "$apk" "dist/$out"
+            printf '%s' "$app_id"
+          }
+          app_id=$(check_apk app/build/outputs/apk/release/app-release.apk treadmill-app.apk)
+          updater_id=$(check_apk updater/build/outputs/apk/release/updater-release.apk treadmill-updater.apk)
           python3 tools/release/make_manifest.py --out dist/manifest.json \
             --channel "$CHANNEL" --tag "$TAG" --repo "$GITHUB_REPOSITORY" \
             --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" --git-sha "$GITHUB_SHA" \
             --asset "app=dist/treadmill-app.apk:$app_id" \
+            --asset "updater=dist/treadmill-updater.apk:$updater_id" \
             --notes "Build ${GITHUB_RUN_NUMBER} from ${GITHUB_REF_NAME} @ ${GITHUB_SHA:0:7}"
           openssl dgst -sha256 -sign "$RUNNER_TEMP/ota-manifest.pem" -out dist/manifest.json.sig dist/manifest.json
           openssl pkey -in "$RUNNER_TEMP/ota-manifest.pem" -pubout -out "$RUNNER_TEMP/ota-manifest.pub.pem"
@@ -272,6 +304,8 @@ jobs:
 
       # Порядок активів: APK → підпис → маніфест. Маніфест з'являється останнім, тож планшет не
       # побачить маніфест, для якого ще немає APK чи підпису.
+      # Ковзний dev-реліз НІКОЛИ не видаляється: тег переміщується, реліз оновлюється на місці,
+      # активи замінюються (--clobber). Збій посередині лишає попередню збірку доступною.
       - name: Publish release
         if: steps.keys.outputs.sign == 'true'
         shell: bash
@@ -280,19 +314,86 @@ jobs:
         run: |
           set -euo pipefail
           repo=(--repo "$GITHUB_REPOSITORY")
+          api="repos/$GITHUB_REPOSITORY"
           notes="versionName ${VERSION_NAME}, versionCode ${VERSION_CODE}, commit ${GITHUB_SHA}, run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          # Тимчасові збої API (403/5xx під час зміни налаштувань) — до 3 спроб.
+          retry() {
+            local i
+            for i in 1 2 3; do
+              if "$@"; then return 0; fi
+              [ "$i" -lt 3 ] && { echo "::warning::Спроба $i не вдалася: $1 $2 — повтор через $((i * 15)) с"; sleep $((i * 15)); }
+            done
+            return 1
+          }
+          assets=(dist/treadmill-app.apk dist/treadmill-updater.apk)
           if [ "$CHANNEL" = "dev" ]; then
-            # Ковзний pre-release: видаляємо попередній реліз разом з тегом і створюємо заново на поточному коміті.
-            gh release delete "$TAG" "${repo[@]}" --cleanup-tag --yes 2>/dev/null || true
-            gh release create "$TAG" dist/treadmill-app.apk "${repo[@]}" --target "$GITHUB_SHA" \
-              --prerelease --latest=false --title "dev: ${GITHUB_REF_NAME}" --notes "Ковзна dev-збірка гілки ${GITHUB_REF_NAME}. ${notes}"
+            title="dev: ${GITHUB_REF_NAME}"
+            body="Ковзна dev-збірка гілки ${GITHUB_REF_NAME}. ${notes}"
+            # 1. Тег — на поточний коміт (перемістити або створити).
+            #    GITHUB_TOKEN не може вказати тег на коміт, що змінює .github/workflows (403 «Resource
+            #    not accessible by integration»: потрібен дозвіл workflows, якого в токена немає).
+            #    Лише ця відмова — попередження: тег лишається, де був, реліз і активи оновлюються,
+            #    а коміт збірки пишемо в тіло релізу (і він є в manifest.json, gitSha). Будь-яка інша
+            #    помилка — падіння кроку.
+            tag_ref() {
+              local out i
+              for i in 1 2 3; do
+                if out=$(gh api "$@" 2>&1 >/dev/null); then return 0; fi
+                if printf '%s' "$out" | grep -q 'Resource not accessible by integration'; then
+                  echo "::warning title=Тег не переміщено::$TAG: GITHUB_TOKEN не має права на коміт ${GITHUB_SHA:0:7} (ймовірно, він змінює workflow). Реліз і активи оновлюються."
+                  return 2
+                fi
+                echo "::warning::Спроба $i: gh api $1 $2: $out"
+                [ "$i" -lt 3 ] && sleep $((i * 15))
+              done
+              echo "::error::Не вдалося оновити тег $TAG: $out"; exit 1
+            }
+            tag_moved=true
+            tag_exists=true
+            if gh api "$api/git/ref/tags/$TAG" >/dev/null 2>&1; then
+              tag_ref -X PATCH "$api/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true || tag_moved=false
+            else
+              tag_ref -X POST "$api/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" || { tag_moved=false; tag_exists=false; }
+            fi
+            if [ "$tag_moved" != true ]; then
+              body="${body} · Коміт збірки: ${GITHUB_SHA} (тег ${TAG} не переміщено — дивіться gitSha у manifest.json)."
+            fi
+            # 2. Реліз — оновити на місці або створити (без активів).
+            rel_id=$(gh api "$api/releases/tags/$TAG" --jq .id 2>/dev/null || true)
+            if [ -n "$rel_id" ]; then
+              # target_commitish — лише коли тег перемістився: інакше GitHub відповідає тим самим 403
+              # (коміт приносить зміни workflow), і реліз не оновився б зовсім.
+              target=()
+              [ "$tag_moved" = true ] && target=(-f target_commitish="$GITHUB_SHA")
+              retry gh api -X PATCH "$api/releases/$rel_id" "${target[@]}" -f name="$title" \
+                -f body="$body" -F prerelease=true -f make_latest=false >/dev/null
+            elif [ "$tag_exists" = true ]; then
+              retry gh release create "$TAG" "${repo[@]}" --verify-tag --prerelease --latest=false --title "$title" --notes "$body"
+              rel_id=$(gh api "$api/releases/tags/$TAG" --jq .id)
+            else
+              # Тег створити не дали — реліз створює його сам на коміті збірки (той самий дозвіл;
+              # якщо й тут відмова — крок падає).
+              retry gh release create "$TAG" "${repo[@]}" --target "$GITHUB_SHA" --prerelease --latest=false --title "$title" --notes "$body"
+              rel_id=$(gh api "$api/releases/tags/$TAG" --jq .id)
+            fi
           elif gh release view "$TAG" "${repo[@]}" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/treadmill-app.apk "${repo[@]}" --clobber
+            rel_id=$(gh api "$api/releases/tags/$TAG" --jq .id)
           else
-            gh release create "$TAG" dist/treadmill-app.apk "${repo[@]}" --verify-tag --latest --title "$TAG" --notes "$notes"
+            retry gh release create "$TAG" "${repo[@]}" --verify-tag --latest --title "$TAG" --notes "$notes"
+            rel_id=$(gh api "$api/releases/tags/$TAG" --jq .id)
           fi
-          gh release upload "$TAG" dist/manifest.json.sig "${repo[@]}" --clobber
-          gh release upload "$TAG" dist/manifest.json "${repo[@]}" --clobber
+          # 3. Активи: APK → підпис → маніфест.
+          retry gh release upload "$TAG" "${assets[@]}" "${repo[@]}" --clobber
+          retry gh release upload "$TAG" dist/manifest.json.sig "${repo[@]}" --clobber
+          retry gh release upload "$TAG" dist/manifest.json "${repo[@]}" --clobber
+          # 4. Лише після успішного завантаження — прибрати активи з іншими іменами (старі схеми).
+          keep=" treadmill-app.apk treadmill-updater.apk manifest.json manifest.json.sig "
+          gh api "$api/releases/$rel_id/assets" --paginate --jq '.[] | "\(.id) \(.name)"' | while read -r id name; do
+            case "$keep" in
+              *" $name "*) ;;
+              *) echo "Прибираю застарілий актив $name"; retry gh api -X DELETE "$api/releases/assets/$id" ;;
+            esac
+          done
 
       - name: Remove keys
         if: always()

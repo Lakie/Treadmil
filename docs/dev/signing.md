@@ -9,6 +9,24 @@
 
 Репозиторій публічний: **ключі, паролі, `.jks`, `.pem` ніколи не комітити** і не вставляти в issue, PR, чат чи логи. `.gitignore` уже відкидає `*.jks`, `*.keystore`, `*.p12`, `*.pem`, `*.key`, але покладатися на це не варто — тримайте ключі поза текою репозиторію.
 
+## Швидкий шлях: одна команда
+
+```sh
+brew install --cask temurin@17     # keytool, якщо JDK ще немає
+brew install gh && gh auth login   # необов'язково: тоді секрети завантажаться самі
+tools/release/gen-keys.sh          # або: tools/release/gen-keys.sh --dir ~/treadmill-keys --repo Lakie/Treadmil
+```
+
+Скрипт:
+- генерує keystore (RSA 4096, ~35 років) і ключ маніфесту (EC P-256) з випадковими паролями в теці `~/treadmill-keys` (права 700/600); тека всередині git-репозиторію не приймається, наявні ключі не перезаписуються;
+- якщо є авторизований `gh` — кладе 5 секретів в environment `release` (значення — через stdin, не в аргументах); якщо environment ще немає — підкаже створити його в UI або запропонує `gh api -X PUT repos/<repo>/environments/release`;
+- попереджає, якщо такі ж ключі лежать серед секретів репозиторію;
+- нічого секретного не друкує; показує лише відбиток сертифіката і публічний ключ маніфесту.
+
+Після нього лишаються кроки 5.1 (Deployment branches and tags, Required reviewers), 5.2–5.4 і **офлайн-копія теки** (розділ 6). Без `gh` скрипт підкаже, які файли вставити в секрети вручну.
+
+Нижче — те саме вручну.
+
 ## 1. Підготовка
 
 ```sh
@@ -101,7 +119,7 @@ base64 -i treadmil-release.jks | tr -d '\n' | pbcopy
 
 1. **Branch ruleset** `protect-main`: *Enforcement status* = Active; *Target branches* → *Include default branch* (`main`); правила: **Restrict deletions**, **Block force pushes**. За бажанням — *Require a pull request before merging* і *Require status checks to pass* (`ci / Tests + debug APK`).
 2. **Tag ruleset** `release-tags`: *Enforcement status* = Active; *Target tags* → *Include by pattern* `v*`; правила: **Restrict creations**, **Restrict updates**, **Restrict deletions**; *Bypass list* → **Repository admin** (тобто лише власник створює теги `v*`).
-   Теги `dev-*` у ruleset не додавайте: workflow видаляє і створює їх сам на кожен push.
+   Теги `dev-*` у ruleset не додавайте: workflow сам переміщує їх на новий коміт на кожен push (реліз оновлюється на місці, не видаляється).
 
 Stable-реліз додатково перевіряє, що тег стоїть на коміті з `main`; інакше job падає.
 

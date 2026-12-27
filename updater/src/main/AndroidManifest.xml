@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Сигнали «стартувала» / «здорова» приймаються лише від застосунків з нашим ключем:
+         інакше чужий застосунок міг би 3× APP_STARTED відкотити здорову версію (Р7.7, Р12.2).
+         :app має uses-permission; на Android 6 агента треба встановити ДО :app. -->
+    <permission
+        android:name="${applicationId}.permission.OTA_SIGNAL"
+        android:protectionLevel="signature" />
+
+    <!-- ITreadmill: стан для гейту і prepareForUpdate (Р7.1, Р7.6). Сервіс довіряє нашому
+         сертифікату й без цього дозволу (на Android 6 його не видадуть, якщо :app став пізніше). -->
+    <uses-permission android:name="${appPackage}.permission.TREADMILL_ADMIN" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material">
+
+        <!-- Сторінка агента: стан, канал, журнал, перевірка, ручний відкат, діагностика TLS (Р7.1). -->
+        <activity
+            android:name=".UpdaterActivity"
+            android:exported="true"
+            android:screenOrientation="sensorLandscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".UpdateService"
+            android:exported="false" />
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Сигнали від :app (явний компонент): «стартував» і «здоровий» (Р7.7). -->
+        <receiver
+            android:name=".HealthReceiver"
+            android:exported="true"
+            android:permission="${applicationId}.permission.OTA_SIGNAL" />
+    </application>
+</manifest>

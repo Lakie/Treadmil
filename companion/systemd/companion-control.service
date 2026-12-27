@@ -1,0 +1,18 @@
+[Unit]
+Description=Treadmill companion: control channel (touch -> uinput, audio route, URL)
+After=companion-session.service
+Wants=companion-session.service
+
+[Service]
+Type=simple
+User=companion
+SupplementaryGroups=input
+EnvironmentFile=/etc/companion/companion.conf
+ExecStart=/opt/companion/bin/companion-control
+Restart=always
+RestartSec=1
+NoNewPrivileges=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

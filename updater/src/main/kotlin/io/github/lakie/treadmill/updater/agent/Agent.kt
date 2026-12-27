@@ -1,0 +1,103 @@
+package io.github.lakie.treadmill.updater.agent
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import io.github.lakie.treadmill.updater.BundledTrust
+import io.github.lakie.treadmill.updater.EngineConfig
+import io.github.lakie.treadmill.updater.GateResolver
+import io.github.lakie.treadmill.updater.HealthCheck
+import io.github.lakie.treadmill.updater.ManifestVerifier
+import io.github.lakie.treadmill.updater.OtaChannel
+import io.github.lakie.treadmill.updater.UpdateEngine
+import java.io.File
+
+/** Складання агента з адаптерів Android і розклад перевірок. */
+object Agent {
+    const val ACTION_APP_STARTED = "io.github.lakie.treadmill.action.APP_STARTED"
+    const val ACTION_APP_HEALTHY = "io.github.lakie.treadmill.action.APP_HEALTHY"
+    const val EXTRA_VERSION_CODE = "versionCode"
+
+    private const val DEV_INTERVAL_MS = 5 * 60 * 1000L
+    private const val STABLE_INTERVAL_MS = 4 * 60 * 60 * 1000L
+    private const val HEALTH_DELAY_MS = HealthCheck.DEFAULT_TIMEOUT_MILLIS + 30_000L
+
+    fun defaultChannel(): OtaChannel {
+        val branch = BuildConfig.OTA_BRANCH
+        return if (BuildConfig.OTA_CHANNEL == "dev" && branch.isNotBlank()) OtaChannel.Dev(branch) else OtaChannel.Stable
+    }
+
+    fun store(context: Context) = PrefsStore(context, defaultChannel())
+
+    fun log(context: Context) = FileLog(context)
+
+    /** null у збірці без ключа — OTA вимкнено. */
+    private fun verifier(): ManifestVerifier? = try {
+        ManifestVerifier.fromBase64(BuildConfig.OTA_MANIFEST_PUBKEY)
+    } catch (_: Exception) {
+        null // некоректний ключ = OTA вимкнено, а не падіння сервісу
+    }
+
+    fun engine(context: Context): UpdateEngine {
+        val app = context.applicationContext
+        val log = log(app)
+        val trust = BundledTrust.composite(BundledTrust.systemTrustManager())
+        val treadmill = TreadmillClient(app, BuildConfig.APP_PACKAGE, log::append)
+        return UpdateEngine(
+            config = EngineConfig(
+                repo = BuildConfig.OTA_REPO,
+                verifier = verifier(),
+                appPackage = BuildConfig.APP_PACKAGE,
+                updaterPackage = app.packageName,
+                updaterVersionCode = BuildConfig.VERSION_CODE,
+                workDir = File(app.filesDir, "ota"),
+                expectedSigners = AndroidApkInspector.ownSigners(app),
+            ),
+            http = OkHttpOta(trust),
+            packages = AndroidPackages(app),
+            installer = SuInstaller(app),
+            store = store(app),
+            // Порт має одного власника: поки сервіс його тримає, стан — з ITreadmill (Р7.1).
+            gate = { GateResolver.resolve(treadmill.gateView()) { SerialGate(log::append).probePort() } },
+            // Р7.6: сервіс перевіряє спокій і закриває порт без STOP; відмова — відкласти.
+            beforeInstall = { pkg -> pkg != BuildConfig.APP_PACKAGE || treadmill.prepareForUpdate() },
+            log = log::append,
+            inspector = AndroidApkInspector(app),
+            // До pm install: встановлення :app не вбиває агента, але самооновлення в тому ж проході — так.
+            onHealthWatchStarted = { scheduleHealthCheck(app) },
+        )
+    }
+
+    fun schedule(context: Context) {
+        val interval = if (store(context).channel is OtaChannel.Dev) DEV_INTERVAL_MS else STABLE_INTERVAL_MS
+        val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarm.setInexactRepeating(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            SystemClock.elapsedRealtime() + interval,
+            interval,
+            servicePending(context, UpdateService.ACTION_CHECK, REQUEST_CHECK),
+        )
+    }
+
+    fun scheduleHealthCheck(context: Context) {
+        val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarm.setAndAllowWhileIdle(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            SystemClock.elapsedRealtime() + HEALTH_DELAY_MS,
+            servicePending(context, UpdateService.ACTION_HEALTH, REQUEST_HEALTH),
+        )
+    }
+
+    private fun servicePending(context: Context, action: String, request: Int): PendingIntent =
+        PendingIntent.getService(
+            context,
+            request,
+            Intent(context, UpdateService::class.java).setAction(action),
+            PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+    private const val REQUEST_CHECK = 1
+    private const val REQUEST_HEALTH = 2
+}

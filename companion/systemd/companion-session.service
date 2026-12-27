@@ -1,0 +1,31 @@
+# X server on the Pi's own KMS output (HDMI forced on at 1280x720, no monitor needed) + Chromium kiosk.
+# Runs as the unprivileged user "companion" in a logind session on tty7 (the pattern the cage
+# kiosk compositor documents): logind hands the session the GPU and input devices, and the
+# user's PipeWire runs for it.
+[Unit]
+Description=Treadmill companion: X + Chromium kiosk
+After=systemd-user-sessions.service network-online.target sound.target
+Wants=network-online.target
+Conflicts=getty@tty7.service
+After=getty@tty7.service
+
+[Service]
+Type=simple
+User=companion
+PAMName=login
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty7
+UtmpMode=user
+EnvironmentFile=/etc/companion/companion.conf
+ExecStart=/usr/bin/xinit /opt/companion/bin/companion-session -- :0 vt7 -keeptty -nolisten tcp -nocursor -s 0 -dpms
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

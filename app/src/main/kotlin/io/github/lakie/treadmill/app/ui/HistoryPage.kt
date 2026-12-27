@@ -1,0 +1,107 @@
+package io.github.lakie.treadmill.app.ui
+
+import android.app.AlertDialog
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import io.github.lakie.treadmill.console.Format
+import io.github.lakie.treadmill.console.HistoryEntry
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Історія (5.9), мінімум v1: ліворуч список тренувань поточного профілю, праворуч деталі —
+ * час, км, ккал, графік, «Видалити» з підтвердженням.
+ */
+class HistoryPage(shell: Shell) : PageView(shell) {
+    private val a = activity
+    override val view: LinearLayout = a.horizontal(Gravity.NO_GRAVITY).apply { setPadding(a.dp(24), a.dp(16), a.dp(24), a.dp(16)) }
+    private val list = a.vertical()
+    private val details = a.vertical().apply {
+        background = rounded(Palette.SURFACE, a.dp(20))
+        setPadding(a.dp(32), a.dp(24), a.dp(32), a.dp(24))
+    }
+    private val title = a.label("", 32, Palette.TEXT, bold = true)
+    private val stats = a.label("", 28, Palette.TEXT_2)
+    private val graph = GraphView(a)
+    private val delete = a.button("Видалити", 24, Palette.DANGER_BG, Palette.DANGER) { confirmDelete() }
+    private val empty = a.label("Тут з'являться ваші тренування. Почніть перше — кнопка «Старт» на головному екрані.", 28, Palette.TEXT_3).apply {
+        gravity = Gravity.CENTER
+    }
+    private var selected: HistoryEntry? = null
+    private val dateFormat = SimpleDateFormat("d MMMM, HH:mm", Locale.forLanguageTag("uk"))
+    private val dayFormat = SimpleDateFormat("d MMMM", Locale.forLanguageTag("uk"))
+
+    init {
+        val scroll = ScrollView(a)
+        scroll.addView(list)
+        view.addView(scroll, lp(0, MATCH, 1f))
+        view.space(a.dp(24))
+        details.addView(title)
+        details.addView(stats, lp(MATCH, WRAP).apply { topMargin = a.dp(12) })
+        details.addView(graph, lp(MATCH, 0, 1f).apply { topMargin = a.dp(24); bottomMargin = a.dp(24) })
+        val actions = a.horizontal()
+        actions.fill()
+        actions.addView(delete, lp(WRAP, a.dp(72)))
+        details.addView(actions)
+        view.addView(details, lp(0, MATCH, 2f))
+        view.addView(empty, lp(0, MATCH, 3f))
+    }
+
+    override fun onShow() {
+        val p = rt.profile()
+        val entries = if (p.isGuest) emptyList() else rt.history.list(p.id)
+        list.removeAllViews()
+        empty.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
+        details.visibility = if (entries.isEmpty()) View.GONE else View.VISIBLE
+        list.visibility = if (entries.isEmpty()) View.GONE else View.VISIBLE
+        if (p.isGuest) empty.text = "Гість — без історії. Оберіть профіль у статус-барі."
+        val km = entries.sumOf { it.summary.distanceMeters }
+        if (entries.isNotEmpty()) list.addView(a.label("${entries.size} тренувань · ${Format.distanceKm(km)} км", 24, Palette.TEXT_3), lp(MATCH, WRAP).apply { bottomMargin = a.dp(12) })
+        entries.forEach { e ->
+            val s = e.summary
+            val b = a.button(
+                "${dateFormat.format(Date(s.startedAtMillis))}\n${Format.duration(s.durationSeconds)} · ${Format.distanceKm(s.distanceMeters)} км",
+                24, Palette.SURFACE_2, radiusDp = 16,
+            ) { select(e.id) }.apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setLineSpacing(0f, 1.2f)
+                setPadding(a.dp(20), a.dp(12), a.dp(20), a.dp(12))
+            }
+            list.addView(b, lp(MATCH, WRAP).apply { bottomMargin = a.dp(12) })
+        }
+        entries.firstOrNull()?.let { select(it.id) }
+    }
+
+    private fun select(id: Long) {
+        val e = rt.history.get(id) ?: return
+        selected = e
+        val s = e.summary
+        title.text = dateFormat.format(Date(s.startedAtMillis))
+        stats.text = listOfNotNull(
+            Format.duration(s.durationSeconds),
+            "${Format.distanceKm(s.distanceMeters)} км",
+            "${s.caloriesKcal} ккал",
+            "сер. ${Format.speed(s.avgSpeedTenthsKmh)} км/год",
+            s.avgHeartRateBpm?.let { "пульс $it" },
+            "набір ${s.elevationGainMeters} м",
+            if (s.endedByKey) "зупинено ключем" else null,
+        ).joinToString(" · ")
+        graph.setSamples(s.samples, force = true)
+    }
+
+    private fun confirmDelete() {
+        val e = selected ?: return
+        AlertDialog.Builder(a)
+            .setMessage("Видалити тренування за ${dayFormat.format(Date(e.summary.startedAtMillis))}? Дію не можна скасувати.")
+            .setPositiveButton("Видалити") { _, _ ->
+                rt.history.delete(e.id)
+                selected = null
+                onShow()
+            }
+            .setNegativeButton("Залишити", null)
+            .show()
+    }
+}
