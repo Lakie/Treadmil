@@ -91,7 +91,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
 
     private val stateListener = object : ITreadmillListener.Stub() {
         override fun onState(s: TreadmillState?) {
-            if (s != null) main.post { onState(s) }
+            if (s != null) main.post { applyState(s) }
         }
     }
 
@@ -109,7 +109,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
                     val st = s.state
                     main.post {
                         if (service !== s) return@post
-                        onState(st)
+                        applyState(st)
                     }
                 } catch (e: RemoteException) {
                     Log.w(TAG, "сервіс доріжки", e)
@@ -123,7 +123,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
             // Процес :link упав — Android перепідключить сам; на доріжку нічого не шлемо.
             service = null
             token = 0
-            onState(null)
+            applyState(null)
         }
     }
 
@@ -246,7 +246,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
         }
     }
 
-    private fun onState(s: TreadmillState?) {
+    private fun applyState(s: TreadmillState?) {
         state = s
         val t = s?.let(::toTelemetry) ?: Telemetry.UNKNOWN
         telemetry = t
