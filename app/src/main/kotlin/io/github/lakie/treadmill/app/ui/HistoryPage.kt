@@ -9,6 +9,8 @@ import android.widget.Toast
 import io.github.lakie.treadmill.app.export.StoragePermission
 import io.github.lakie.treadmill.console.Format
 import io.github.lakie.treadmill.console.HistoryEntry
+import io.github.lakie.treadmill.console.library.PlanCatalog
+import io.github.lakie.treadmill.console.library.WorkoutCatalog
 import io.github.lakie.treadmill.export.ExportFormat
 import io.github.lakie.treadmill.export.SinkResult
 import io.github.lakie.treadmill.garmin.GarminOutboxStore
@@ -33,6 +35,8 @@ class HistoryPage(shell: Shell) : PageView(shell) {
     }
     private val title = a.label("", 32, Palette.TEXT, bold = true)
     private val stats = a.label("", 28, Palette.TEXT_2)
+    /** Тренування бібліотеки: назва, варіант (оригінал/адаптовано), стан, відмінність від плану, план. */
+    private val programInfo = a.label("", 22, Palette.TEXT_2)
     private val graph = GraphView(a)
     private val delete = a.button("Видалити", 24, Palette.DANGER_BG, Palette.DANGER) { confirmDelete() }
     private val export = a.button("Експорт", 24) { exportSelected() }
@@ -53,6 +57,7 @@ class HistoryPage(shell: Shell) : PageView(shell) {
         view.space(a.dp(24))
         details.addView(title)
         details.addView(stats, lp(MATCH, WRAP).apply { topMargin = a.dp(12) })
+        details.addView(programInfo, lp(MATCH, WRAP).apply { topMargin = a.dp(8) })
         details.addView(graph, lp(MATCH, 0, 1f).apply { topMargin = a.dp(24); bottomMargin = a.dp(24) })
         val actions = a.horizontal()
         actions.addView(export, lp(WRAP, a.dp(72)))
@@ -107,6 +112,18 @@ class HistoryPage(shell: Shell) : PageView(shell) {
             "набір ${s.elevationGainMeters} м",
             if (s.endedByKey) "зупинено ключем" else null,
         ).joinToString(" · ")
+        val run = try {
+            rt.workouts.library.result(id)
+        } catch (_: RuntimeException) {
+            null
+        }
+        programInfo.text = run?.let { r ->
+            val name = WorkoutCatalog.byId(r.workoutId)?.nameUk ?: r.workoutId
+            val plan = r.plan?.let { ref -> PlanCatalog.byId(ref.planId)?.let { p -> " · План ${p.letter}, етап ${p.track(ref.trackId).stages.getOrNull(ref.stageIndex)?.code}" } }.orEmpty()
+            val feedback = r.feedback?.let { " · «${it.uk}»" }.orEmpty()
+            "«$name» · ${r.variant.uk} · ${r.status.uk}$plan$feedback" + if (r.deviation.isNotEmpty()) "\nВідмінність від плану: ${r.deviation}" else ""
+        }.orEmpty()
+        programInfo.visibility = if (run == null) View.GONE else View.VISIBLE
         graph.setSamples(s.samples, force = true)
         renderGarmin()
     }

@@ -7,7 +7,9 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import io.github.lakie.treadmill.console.Format
 import io.github.lakie.treadmill.console.Page
+import io.github.lakie.treadmill.console.HeartRateSignal
 import io.github.lakie.treadmill.console.ProgramChart
+import io.github.lakie.treadmill.console.SegmentKind
 import io.github.lakie.treadmill.console.ProgramPhase
 import io.github.lakie.treadmill.console.ProgramSegment
 import io.github.lakie.treadmill.console.ProgramStatus
@@ -33,6 +35,25 @@ class WorkoutPage(shell: Shell) : PageView(shell) {
         onHumanTap(filterObscured = true) { tap -> Results.toast(a, rt.resumeProgram(tap)) }
     }
     private val programCancel = a.button("Завершити програму", 24, Palette.SURFACE_3) { rt.cancelProgram() }
+
+    // Бібліотека тренувань: попередження перед підвищенням, утримане підвищення, пульс, полегшення.
+    private val libraryRow = a.horizontal()
+    private val libraryText = a.label("", 24, Palette.WARN)
+    private val confirmUp = a.button("Підвищити", 24, Palette.PRIMARY, Palette.ON_PRIMARY) {}.apply {
+        onHumanTap(filterObscured = true) { tap -> Results.toast(a, rt.confirmIncrease(tap)) }
+    }
+    private val declineUp = a.button("Відмовитися", 24, Palette.SURFACE_3) {}.apply {
+        onHumanTap(filterObscured = true) { tap -> rt.declineIncrease(tap, reduce = false) }
+    }
+    private val reduceUp = a.button("Зменшити", 24, Palette.SURFACE_3) {}.apply {
+        onHumanTap(filterObscured = true) { tap -> rt.declineIncrease(tap, reduce = true) }
+    }
+    private val resumeEased = a.button("Продовжити полегшено", 24, Palette.SURFACE_3) {}.apply {
+        onHumanTap(filterObscured = true) { tap -> Results.toast(a, rt.resumeProgramEased(tap)) }
+    }
+    private val cooldown = a.button("Легка заминка", 24, Palette.SURFACE_3) {}.apply {
+        onHumanTap(filterObscured = true) { tap -> Results.toast(a, rt.cooldownProgram(tap)) }
+    }
     private val programNone = a.vertical(Gravity.CENTER)
     private var autoTabShown = false
     private var showGraph = true
@@ -77,6 +98,11 @@ class WorkoutPage(shell: Shell) : PageView(shell) {
         head.space(a.dp(12))
         head.addView(programCancel, lp(WRAP, a.dp(64)))
         program.addView(head)
+        libraryRow.addView(libraryText, lp(0, WRAP, 1f))
+        for (b in listOf(confirmUp, declineUp, reduceUp, resumeEased, cooldown)) {
+            libraryRow.addView(b, lp(WRAP, a.dp(64)).apply { leftMargin = a.dp(8) })
+        }
+        program.addView(libraryRow, lp(MATCH, WRAP).apply { topMargin = a.dp(8) })
         program.addView(programChart, lp(MATCH, 0, 1f).apply { topMargin = a.dp(12); bottomMargin = a.dp(12) })
         program.addView(segmentNow)
         program.addView(segmentNext, lp(MATCH, WRAP).apply { topMargin = a.dp(4) })
@@ -137,6 +163,7 @@ class WorkoutPage(shell: Shell) : PageView(shell) {
         }
         programResume.visibility = if (s.phase == ProgramPhase.PAUSED) View.VISIBLE else View.GONE
         programCancel.visibility = if (s.active) View.VISIBLE else View.GONE
+        renderLibrary(s)
         val limits = rt.profiles.limits()
         programChart.set(ProgramChart.bars(p, limits), s.segmentIndex, if (s.phase == ProgramPhase.STARTING) null else ProgramChart.position(s))
         val seg = s.segment
@@ -154,6 +181,32 @@ class WorkoutPage(shell: Shell) : PageView(shell) {
             next != null -> "Далі: ${next.kind.label} · ${Format.speed(ProgramTargets.speed(next, limits))} км/год · ${ProgramTargets.incline(next, limits)} %"
             else -> "Останній сегмент — після нього програма відпустить керування, полотно не зупиниться"
         }
+    }
+
+    /** Рядок бібліотеки тренувань: усі дії — лише дотиком, жодна не зупиняє полотно. */
+    private fun renderLibrary(s: ProgramStatus) {
+        val up = s.upcoming
+        val held = s.held
+        val hrLost = s.heartRate == HeartRateSignal.LOST
+        libraryText.text = when {
+            held != null -> "Підвищення до ${Format.speed(held.speedTenthsKmh)} км/год · ${held.inclinePercent} % чекає «Підвищити»" +
+                if (hrLost) " — немає сигналу пульсу" else ""
+            up != null -> "Через ${up.secondsLeft} с: ${Format.speed(up.speedTenthsKmh)} км/год · ${up.inclinePercent} %" +
+                if (up.needsConfirm) " — лише після «Підвищити»" else ""
+            hrLost -> "Немає сигналу пульсу — навантаження не підвищується, керуйте за відчуттям"
+            s.heartRate == HeartRateSignal.HIGH -> "Пульс вище вашої зони — зменште швидкість"
+            s.heartRate == HeartRateSignal.LOW -> "Пульс нижче вашої зони — можна трохи додати, якщо комфортно"
+            else -> ""
+        }
+        val running = s.phase == ProgramPhase.RUNNING
+        confirmUp.visibility = if (running && (held != null || up?.needsConfirm == true)) View.VISIBLE else View.GONE
+        declineUp.visibility = if (running && up != null) View.VISIBLE else View.GONE
+        reduceUp.visibility = if (running && up != null) View.VISIBLE else View.GONE
+        resumeEased.visibility = if (s.phase == ProgramPhase.PAUSED && s.program?.ramp != null) View.VISIBLE else View.GONE
+        val p = s.program
+        val hasCooldownAhead = p != null && (s.segmentIndex + 1..p.segments.lastIndex).any { p.segments[it].kind == SegmentKind.COOLDOWN }
+        cooldown.visibility = if (s.active && s.phase != ProgramPhase.STARTING && hasCooldownAhead) View.VISIBLE else View.GONE
+        libraryRow.visibility = if (libraryText.text.isEmpty() && listOf(confirmUp, declineUp, reduceUp, resumeEased, cooldown).all { it.visibility == View.GONE }) View.GONE else View.VISIBLE
     }
 
     private fun remaining(seg: ProgramSegment, amount: Int): String = when (seg.length) {
