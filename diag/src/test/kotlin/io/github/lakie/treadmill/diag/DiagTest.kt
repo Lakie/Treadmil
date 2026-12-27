@@ -120,14 +120,117 @@ class DiagTest {
     }
 
     @Test
-    fun pinGateLocksAfterFailures() {
+    fun pinGateLocksPerAddressWithGrowingLock() {
         var now = 0L
         val g = PinGate({ now })
-        repeat(5) { assertEquals(PinGate.Verdict.WRONG, g.check("000000", "123456")) }
-        assertEquals(PinGate.Verdict.LOCKED, g.check("123456", "123456"))
+        repeat(5) { assertEquals(PinGate.Verdict.WRONG, g.check("10.0.0.66", "000000", "123456")) }
+        assertEquals(PinGate.Verdict.LOCKED, g.check("10.0.0.66", "123456", "123456"))
+        // Чужий не блокує власника.
+        assertEquals(PinGate.Verdict.OK, g.check("10.0.0.2", "123456", "123456"))
+        assertEquals(60_000, g.lockedForMs("10.0.0.66"))
         now += 60_000
-        assertEquals(PinGate.Verdict.OK, g.check("123456", "123456"))
-        assertEquals(PinGate.Verdict.WRONG, g.check(null, "123456"))
+        repeat(5) { assertEquals(PinGate.Verdict.WRONG, g.check("10.0.0.66", "1", "123456")) }
+        assertEquals(120_000, g.lockedForMs("10.0.0.66"), "друга серія — удвічі довше")
+        now += 120_000
+        repeat(5) { g.check("10.0.0.66", "1", "123456") }
+        assertEquals(240_000, g.lockedForMs("10.0.0.66"))
+        now += 240_000
+        assertEquals(PinGate.Verdict.OK, g.check("10.0.0.66", "123456", "123456"))
+        assertEquals(PinGate.Verdict.WRONG, g.check("10.0.0.66", null, "123456"))
+    }
+
+    @Test
+    fun pinGateLockIsCapped() {
+        var now = 0L
+        val g = PinGate({ now }, maxLockMs = 3_600_000)
+        repeat(30) {
+            repeat(5) { g.check("a", "x", "123456") }
+            assertTrue(g.lockedForMs("a") <= 3_600_000)
+            now += g.lockedForMs("a")
+        }
+    }
+
+    @Test
+    fun slowHeaderIsCutByDeadline() {
+        val server = DiagServer(0, dir, { "123456" }, log = {}, bindAddress = InetAddress.getLoopbackAddress())
+        server.start()
+        try {
+            java.net.Socket("127.0.0.1", server.boundPort).use { s ->
+                s.soTimeout = 15_000
+                val out = s.getOutputStream()
+                val t0 = System.nanoTime()
+                out.write("GET /logs?pin=123456 HTTP/1.1\r\n".toByteArray())
+                // По байту раз на секунду — кожне читання встигає за тайм-аут, але загальний дедлайн 5 с.
+                var closed = false
+                repeat(12) {
+                    if (closed) return@repeat
+                    try {
+                        out.write('X'.code)
+                        out.flush()
+                    } catch (_: java.io.IOException) {
+                        closed = true
+                    }
+                    Thread.sleep(1_000)
+                }
+                val reply = s.getInputStream().bufferedReader().readLine().orEmpty()
+                assertTrue(reply.startsWith("HTTP/1.1 400") || closed, reply)
+                assertTrue(System.nanoTime() - t0 < 14_000_000_000L)
+            }
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun newTailClientEvictsPrevious() {
+        File(dir, "main.log").writeText("рядок\n")
+        val server = DiagServer(0, dir, { "123456" }, log = {}, bindAddress = InetAddress.getLoopbackAddress())
+        server.start()
+        try {
+            fun open(): java.io.BufferedReader {
+                val c = java.net.URI("http://127.0.0.1:${server.boundPort}/tail?pin=123456").toURL().openConnection() as HttpURLConnection
+                c.readTimeout = 10_000
+                assertEquals(200, c.responseCode)
+                return c.inputStream.bufferedReader().also { r -> while (r.readLine()?.contains("рядок") != true) Unit }
+            }
+            val first = open()
+            open()
+            // Перший клієнт отримує кінець потоку (або обрив), а не висить.
+            val ended = try {
+                var l: String? = first.readLine()
+                while (l != null) l = first.readLine()
+                true
+            } catch (_: java.io.IOException) {
+                true
+            }
+            assertTrue(ended)
+        } finally {
+            server.close()
+        }
+    }
+
+    /** Сторож: у :diag єдиний запис у транспорт — делегування в DiagTransport; доріжці ніхто нічого не шле. */
+    @Test
+    fun diagNeverWritesToTreadmill() {
+        val src = File("src/main/kotlin")
+        assertTrue(src.isDirectory, src.absolutePath)
+        // Жодних команд доріжці й побудови кадрів (CommandFrame лише декодується).
+        val commands = Regex("""\.encode\(|\b(setSpeed|setIncline|resume|stop|pressStart|pressStop|emulatorKey)\s*\(""")
+        val streamWrite = Regex("""\b(out|zip|DiagZip)\.write\(|\bfun write\(""")
+        src.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }.forEach { f ->
+            val lines = f.readLines()
+            lines.forEachIndexed { i, l ->
+                assertFalse(commands.containsMatchIn(l), "${f.name}:${i + 1}: $l")
+                if (!l.contains("write(")) return@forEachIndexed
+                val ok = if (f.name == "DiagTransport.kt") l.trim() in setOf("override fun write(frame: ByteArray) {", "inner.write(frame)") else streamWrite.containsMatchIn(l)
+                assertTrue(ok, "${f.name}:${i + 1}: $l")
+            }
+            if (f.name != "DiagTransport.kt") {
+                assertFalse(lines.any { Regex("""^import io\.github\.lakie\.treadmill\.(link|control|api)\.""").containsMatchIn(it) }, "${f.name}: доступ до лінку лише в DiagTransport")
+            }
+        }
+        val t = File(src, "io/github/lakie/treadmill/diag/DiagTransport.kt").readLines()
+        assertEquals(1, t.count { it.trim() == "inner.write(frame)" })
     }
 
     @Test

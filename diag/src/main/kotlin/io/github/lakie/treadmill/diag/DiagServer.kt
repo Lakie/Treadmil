@@ -51,28 +51,48 @@ public class DiagServerSettings(private val store: KeyValueStore, private val ra
 }
 
 /**
- * Обмеження спроб PIN: [maxFailures] невдалих за [windowMs] — далі всі запити з PIN відбиваються
- * до кінця вікна (429). Порівняння PIN — за сталий час.
+ * Обмеження спроб PIN **для кожної адреси окремо**: чужий у мережі не блокує власника.
+ * [maxFailures] невдалих поспіль — адреса заблокована на [baseLockMs], кожна наступна серія
+ * подвоює блокування (до [maxLockMs]). Вдалий PIN скидає лічильник адреси. Порівняння — за сталий час.
+ * Адрес пам'ятаємо не більше [maxTracked] (найстаріші витісняються).
  */
-public class PinGate(private val clock: () -> Long, private val maxFailures: Int = 5, private val windowMs: Long = 60_000) {
-    private var windowStart = 0L
-    private var failures = 0
+public class PinGate(
+    private val clock: () -> Long,
+    private val maxFailures: Int = 5,
+    private val baseLockMs: Long = 60_000,
+    private val maxLockMs: Long = 3_600_000,
+    private val maxTracked: Int = 256,
+) {
+    private class Entry(var failures: Int = 0, var series: Int = 0, var lockedUntil: Long = 0)
+
+    private val entries = object : LinkedHashMap<String, Entry>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>?): Boolean = size > maxTracked
+    }
 
     public enum class Verdict { OK, WRONG, LOCKED }
 
     @Synchronized
-    public fun check(given: String?, expected: String): Verdict {
+    public fun check(address: String, given: String?, expected: String): Verdict {
         val now = clock()
-        if (now - windowStart >= windowMs) {
-            windowStart = now
-            failures = 0
-        }
-        if (failures >= maxFailures) return Verdict.LOCKED
+        val e = entries.getOrPut(address) { Entry() }
+        if (now < e.lockedUntil) return Verdict.LOCKED
         val ok = given != null && MessageDigest.isEqual(given.toByteArray(), expected.toByteArray())
-        if (ok) return Verdict.OK
-        failures++
+        if (ok) {
+            entries.remove(address)
+            return Verdict.OK
+        }
+        if (++e.failures >= maxFailures) {
+            e.failures = 0
+            e.series++
+            val lock = (baseLockMs shl (e.series - 1).coerceAtMost(20)).coerceAtMost(maxLockMs)
+            e.lockedUntil = now + lock
+        }
         return Verdict.WRONG
     }
+
+    /** Скільки ще заблоковано адресу, мс (0 — не заблоковано). */
+    @Synchronized
+    public fun lockedForMs(address: String): Long = ((entries[address]?.lockedUntil ?: 0) - clock()).coerceAtLeast(0)
 }
 
 /**
@@ -98,6 +118,9 @@ public class DiagServer(
 
     @Volatile
     private var server: ServerSocket? = null
+
+    @Volatile
+    private var tailClient: Socket? = null
 
     public val isRunning: Boolean get() = server?.isClosed == false
 
@@ -155,7 +178,7 @@ public class DiagServer(
             respond(out, 403, "лише локальна мережа\n")
             return
         }
-        val line = readHead(c.getInputStream()) ?: return respond(out, 400, "поганий запит\n")
+        val line = readHead(c) ?: return respond(out, 400, "поганий запит\n")
         val parts = line.split(' ')
         if (parts.size < 2 || parts[0] != "GET") return respond(out, 405, "лише GET\n")
         val target = parts[1]
@@ -163,8 +186,9 @@ public class DiagServer(
         val query = parseQuery(target.substringAfter('?', ""))
         if (path == "/") return respond(out, 200, HELP)
         if (path != "/logs" && path != "/tail") return respond(out, 404, "невідомий шлях\n")
-        when (gate.check(query["pin"], pin())) {
-            PinGate.Verdict.LOCKED -> return respond(out, 429, "забагато невірних PIN, зачекайте хвилину\n")
+        val who = c.inetAddress.hostAddress ?: "?"
+        when (gate.check(who, query["pin"], pin())) {
+            PinGate.Verdict.LOCKED -> return respond(out, 429, "забагато невірних PIN, зачекайте ${(gate.lockedForMs(who) + 999) / 1000} с\n")
             PinGate.Verdict.WRONG -> {
                 log("невірний PIN з ${c.inetAddress.hostAddress}")
                 return respond(out, 403, "невірний PIN\n")
@@ -172,6 +196,7 @@ public class DiagServer(
             PinGate.Verdict.OK -> Unit
         }
         log("$path для ${c.inetAddress.hostAddress}")
+        c.soTimeout = READ_TIMEOUT_MS
         if (path == "/logs") {
             Diag.log?.flush(1_000)
             out.write(head(200, "application/zip", chunked = false, extra = "Content-Disposition: attachment; filename=\"treadmill-logs.zip\"\r\n"))
@@ -182,7 +207,21 @@ public class DiagServer(
         }
     }
 
+    /** `/tail` — один клієнт: новий витісняє попереднього (його з'єднання закривається). */
     private fun tail(c: Socket, out: OutputStream) {
+        val previous = synchronized(this) { tailClient.also { tailClient = c } }
+        if (previous != null) {
+            log("/tail: попередній клієнт ${previous.inetAddress.hostAddress} витіснений")
+            runCatching { previous.close() }
+        }
+        try {
+            tailLoop(c, out)
+        } finally {
+            synchronized(this) { if (tailClient === c) tailClient = null }
+        }
+    }
+
+    private fun tailLoop(c: Socket, out: OutputStream) {
         out.write(head(200, "text/plain; charset=utf-8", chunked = true))
         val offsets = HashMap<String, Long>()
         var lastWrite = clock()
@@ -195,7 +234,7 @@ public class DiagServer(
             offsets[f.name] = len
         }
         out.flush()
-        while (isRunning && !c.isClosed) {
+        while (isRunning && !c.isClosed && tailClient === c) {
             var any = false
             for (f in current()) {
                 val len = f.length()
@@ -263,13 +302,25 @@ public class DiagServer(
         return "HTTP/1.1 $code $reason\r\nContent-Type: $type\r\n$te${extra}Cache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray()
     }
 
-    /** Рядок запиту; заголовки дочитуються й відкидаються (не більше [MAX_HEAD] байтів). */
-    private fun readHead(input: InputStream): String? {
+    /**
+     * Рядок запиту; заголовки дочитуються й відкидаються (не більше [MAX_HEAD] байтів і не довше
+     * [HEAD_DEADLINE_MS] загалом — повільний клієнт не тримає слот, надсилаючи по байту).
+     */
+    private fun readHead(c: Socket): String? {
+        val input: InputStream = c.getInputStream()
+        val deadline = clock() + HEAD_DEADLINE_MS
         val buf = StringBuilder()
         var first: String? = null
         var total = 0
         while (true) {
-            val b = input.read()
+            val left = deadline - clock()
+            if (left <= 0) return null
+            c.soTimeout = left.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val b = try {
+                input.read()
+            } catch (_: java.net.SocketTimeoutException) {
+                return null
+            }
             if (b < 0) return first
             if (++total > MAX_HEAD) return null
             if (b == '\n'.code) {
@@ -300,6 +351,7 @@ public class DiagServer(
         public const val DEFAULT_PORT: Int = 8765
         private const val MAX_CLIENTS = 3
         private const val READ_TIMEOUT_MS = 10_000
+        private const val HEAD_DEADLINE_MS = 5_000L
         private const val MAX_HEAD = 8 * 1024
         private const val TAIL_INITIAL_BYTES = 16 * 1024L
         private const val MAX_CHUNK = 64 * 1024L
