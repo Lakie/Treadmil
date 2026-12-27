@@ -53,7 +53,9 @@ public object ControlCodec {
 
     private fun line(map: Map<String, Any?>): String = Json.write(map) + "\n"
 
-    public fun hello(client: String): String = line(mapOf("t" to "hello", "v" to VERSION, "client" to client))
+    /** [token] = pairing token from the Pi's /etc/companion/companion.conf (COMPANION_TOKEN). */
+    public fun hello(client: String, token: String = ""): String =
+        line(mapOf("t" to "hello", "v" to VERSION, "client" to client, "token" to token))
 
     public fun ping(id: Long): String = line(mapOf("t" to "ping", "id" to id))
 
@@ -90,11 +92,14 @@ public object ControlCodec {
                 val stream = obj["stream"] as? Map<*, *> ?: emptyMap<String, Any>()
                 val audio = obj["audio"] as? Map<*, *> ?: emptyMap<String, Any>()
                 ServerMessage.Hello(
-                    version = long(obj, "v")?.toInt() ?: throw BadMessage("hello without v"),
+                    version = long(obj, "v")?.coerceIn(0L, Int.MAX_VALUE.toLong())?.toInt() ?: throw BadMessage("hello without v"),
                     server = obj["server"] as? String ?: "",
-                    screenWidth = long(screen, "w")?.toInt() ?: 0,
-                    screenHeight = long(screen, "h")?.toInt() ?: 0,
-                    streamPort = long(stream, "port")?.toInt() ?: 0,
+                    screenWidth = long(screen, "w")?.coerceIn(0L, 16384L)?.toInt() ?: 0,
+                    screenHeight = long(screen, "h")?.coerceIn(0L, 16384L)?.toInt() ?: 0,
+                    // 0 = not given (the console uses its configured port); anything else must be a port.
+                    streamPort = (long(stream, "port") ?: 0L).also {
+                        if (it !in 0L..65535L) throw BadMessage("bad stream port $it")
+                    }.toInt(),
                     audioCodec = stream["audio"] as? String ?: "",
                     route = AudioRoute.fromWire(audio["route"] as? String) ?: AudioRoute.CONSOLE,
                     btAvailable = audio["bt"] == true,

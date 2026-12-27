@@ -8,7 +8,7 @@ import kotlin.test.assertIs
 class ControlTest {
     @Test
     fun `client lines`() {
-        assertEquals("{\"t\":\"hello\",\"v\":1,\"client\":\"r804\"}\n", ControlCodec.hello("r804"))
+        assertEquals("{\"t\":\"hello\",\"v\":1,\"client\":\"r804\",\"token\":\"ab\"}\n", ControlCodec.hello("r804", "ab"))
         assertEquals("{\"t\":\"ping\",\"id\":5}\n", ControlCodec.ping(5))
         assertEquals(
             "{\"t\":\"touch\",\"p\":[[0,0,65535],[3,100,200]]}\n",
@@ -57,6 +57,16 @@ class ControlTest {
             ControlCodec.parseServer("{\"t\":\"error\",\"code\":\"unknown_type\",\"detail\":\"x\",\"id\":3}"),
         )
         assertEquals(ServerMessage.Unknown("future"), ControlCodec.parseServer("{\"t\":\"future\",\"x\":[1,{}]}"))
+    }
+
+    @Test
+    fun `hello with an impossible stream port is rejected`() {
+        for (port in listOf("-1", "65536", "99999999999")) {
+            assertFailsWith<ControlCodec.BadMessage>(port) {
+                ControlCodec.parseServer("{\"t\":\"hello\",\"v\":1,\"stream\":{\"port\":$port}}")
+            }
+        }
+        assertEquals(0, (ControlCodec.parseServer("{\"t\":\"hello\",\"v\":1}") as ServerMessage.Hello).streamPort)
     }
 
     @Test

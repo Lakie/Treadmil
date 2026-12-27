@@ -71,24 +71,26 @@ public class AvSync(
         public object Drop : Decision()
     }
 
-    private var clockPtsUs: Long? = null
-    private var clockAtNanos = 0L
+    /** (pts, at) written by the audio thread, read by the video thread: one immutable pair. */
+    private class Clock(val ptsUs: Long, val atNanos: Long)
 
-    public val hasAudioClock: Boolean get() = clockPtsUs != null
+    @Volatile
+    private var clock: Clock? = null
+
+    public val hasAudioClock: Boolean get() = clock != null
 
     /** The audio sample with stream time [ptsUs] was audible at system time [atNanos]. */
     public fun onAudioClock(ptsUs: Long, atNanos: Long) {
-        clockPtsUs = ptsUs
-        clockAtNanos = atNanos
+        clock = Clock(ptsUs, atNanos)
     }
 
     public fun clearAudioClock() {
-        clockPtsUs = null
+        clock = null
     }
 
     public fun decide(framePtsUs: Long, nowNanos: Long): Decision {
-        val base = clockPtsUs ?: return Decision.Render(nowNanos)
-        val audioNowUs = base + (nowNanos - clockAtNanos) / 1_000
+        val c = clock ?: return Decision.Render(nowNanos)
+        val audioNowUs = c.ptsUs + (nowNanos - c.atNanos) / 1_000
         val leadUs = framePtsUs - audioNowUs
         return when {
             leadUs < -maxLateUs -> Decision.Drop

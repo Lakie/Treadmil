@@ -56,6 +56,10 @@ public class SpsInfo(public val profileIdc: Int, public val levelIdc: Int, publi
 
 /** Minimal SPS parser: profile, level and the cropped picture size (ITU-T H.264 §7.3.2.1.1). */
 public object SpsParser {
+    /** Largest picture the console's decoder is asked to handle (RK3368: 1080p). */
+    public const val MAX_WIDTH: Int = 1920
+    public const val MAX_HEIGHT: Int = 1088
+
     private val HIGH_PROFILES = setOf(100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135)
 
     /** [nal] starts with the NAL header byte (type 7). Returns null if it is not a valid SPS. */
@@ -123,10 +127,11 @@ public object SpsParser {
             val subH = if (chromaFormat == 1) 2 else 1
             subW to subH * heightFactor
         }
-        val width = widthMbs * 16 - cropUnitX * (cropL + cropR)
-        val height = heightFactor * heightMapUnits * 16 - cropUnitY * (cropT + cropB)
-        if (width <= 0 || height <= 0) return null
-        return SpsInfo(profile, level, width, height)
+        // Long arithmetic: ue() values from a hostile stream can be up to 2^31.
+        val width = widthMbs.toLong() * 16 - cropUnitX.toLong() * (cropL.toLong() + cropR)
+        val height = heightFactor.toLong() * heightMapUnits * 16 - cropUnitY.toLong() * (cropT.toLong() + cropB)
+        if (width <= 0 || height <= 0 || width > MAX_WIDTH || height > MAX_HEIGHT) return null
+        return SpsInfo(profile, level, width.toInt(), height.toInt())
     }
 
     private fun skipScalingList(r: BitReader, size: Int) {

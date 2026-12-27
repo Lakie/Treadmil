@@ -128,7 +128,7 @@ public class TsDemuxer(private val listener: TsListener) {
         }
         val hasPayload = afc and 1 != 0
         val pktEnd = p + PACKET_SIZE
-        if (!hasPayload || payload > pktEnd) return
+        if (!hasPayload || payload >= pktEnd) return // afLen may eat the whole packet
         if (pid == NULL_PID) return
 
         val last = lastCc[pid]
@@ -159,6 +159,7 @@ public class TsDemuxer(private val listener: TsListener) {
 
     /** Returns (start, end) of the section body after table header checks, or null. */
     private fun section(b: ByteArray, payload: Int, end: Int, tableId: Int): IntArray? {
+        if (payload >= end) return null
         val ptr = payload + 1 + (b[payload].toInt() and 0xFF)
         if (ptr + 3 > end || (b[ptr].toInt() and 0xFF) != tableId) return null
         val len = ((b[ptr + 1].toInt() and 0x0F) shl 8) or (b[ptr + 2].toInt() and 0xFF)
@@ -184,6 +185,7 @@ public class TsDemuxer(private val listener: TsListener) {
 
     private fun parsePmt(b: ByteArray, payload: Int, end: Int) {
         val (start, stop) = section(b, payload, end, 0x02) ?: return
+        if (start + 4 > stop) return
         val progInfoLen = ((b[start + 2].toInt() and 0x0F) shl 8) or (b[start + 3].toInt() and 0xFF)
         var i = start + 4 + progInfoLen
         val found = LinkedHashMap<Int, EsKind>()
@@ -199,7 +201,7 @@ public class TsDemuxer(private val listener: TsListener) {
                 0x06 -> if (hasOpusRegistration(b, infoStart, infoEnd)) EsKind.OPUS else null
                 else -> null
             }
-            if (kind != null) found[pid] = kind
+            if (kind != null && found.size < MAX_STREAMS) found[pid] = kind
             i = infoEnd
         }
         if (found != streams) {
@@ -227,8 +229,17 @@ public class TsDemuxer(private val listener: TsListener) {
         private var buf = ByteArray(4096)
         private var len = 0
 
+        /** Grew past [MAX_PES]: garbage, never emitted. */
+        private var corrupt = false
+
         fun append(src: ByteArray, off: Int, n: Int) {
-            if (len + n > MAX_PES) return // garbage; finish() will reject it
+            if (corrupt) return
+            if (len + n > MAX_PES) {
+                corrupt = true
+                buf = ByteArray(0)
+                len = 0
+                return
+            }
             if (len + n > buf.size) buf = buf.copyOf(maxOf(buf.size * 2, len + n))
             System.arraycopy(src, off, buf, len, n)
             len += n
@@ -243,7 +254,7 @@ public class TsDemuxer(private val listener: TsListener) {
         }
 
         fun finish(pid: Int): PesPacket? {
-            if (len < 9 || buf[0].toInt() != 0 || buf[1].toInt() != 0 || buf[2].toInt() != 1) return null
+            if (corrupt || len < 9 || buf[0].toInt() != 0 || buf[1].toInt() != 0 || buf[2].toInt() != 1) return null
             val flags = (buf[7].toInt() and 0xFF) shr 6
             val hdrLen = buf[8].toInt() and 0xFF
             val dataStart = 9 + hdrLen
@@ -261,6 +272,7 @@ public class TsDemuxer(private val listener: TsListener) {
         private const val PAT_PID = 0
         private const val NULL_PID = 0x1FFF
         private const val MAX_PES = 4 * 1024 * 1024
+        private const val MAX_STREAMS = 8
 
         internal fun readTimestamp(b: ByteArray, p: Int): Long =
             (((b[p].toLong() and 0x0E) shl 29) or
