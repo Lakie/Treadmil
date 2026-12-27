@@ -81,6 +81,19 @@ class ProgramEngineTest {
         assertTrue(runCatching { Program("x", "X", "", listOf(seg(10, 50, 16))) }.isFailure)
     }
 
+    @Test
+    fun `the chart lays segments out by duration and follows the program`() {
+        val bars = ProgramChart.bars(simple, ProfileLimits(maxSpeedTenthsKmh = 60, maxInclinePercent = null))
+        assertEquals(listOf(0f, 0.4f, 0.8f), bars.map { it.start })
+        assertEquals(1f, bars.last().end)
+        assertEquals(listOf(50f / 60, 1f, 40f / 60), bars.map { it.speed }, "ціль після ліміту, шкала від найбільшої")
+        assertEquals(3f / 15, bars[1].incline)
+        assertEquals(0f, ProgramChart.position(engine.status))
+        started()
+        run(1, 15)
+        assertEquals(0.6f, ProgramChart.position(engine.status))
+    }
+
     // ------------------------------------------------------------------ Старт
 
     @Test

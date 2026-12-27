@@ -42,7 +42,7 @@ class HomePage(shell: Shell) : PageView(shell) {
         }
         left.addView(q, lp(MATCH, WRAP).apply { topMargin = a.dp(16) })
         val more = a.horizontal(Gravity.NO_GRAVITY)
-        more.addView(a.button("Програми · скоро", 26, Palette.SURFACE_2, Palette.TEXT_3, radiusDp = 20) {}.apply { setActive(false) }, lp(0, a.dp(100), 1f))
+        more.addView(a.button("Програми", 26, Palette.SURFACE_2, radiusDp = 20) { shell.navigate(Page.PROGRAMS) }, lp(0, a.dp(100), 1f))
         more.space(a.dp(16))
         more.addView(a.button("Історія", 26, Palette.SURFACE_2, radiusDp = 20) { shell.navigate(Page.HISTORY) }, lp(0, a.dp(100), 1f))
         left.addView(more, lp(MATCH, WRAP).apply { topMargin = a.dp(16) })

@@ -161,3 +161,29 @@ public object BuiltInPrograms {
 
     public fun byId(id: String): Program? = ALL.firstOrNull { it.id == id }
 }
+
+/** Геометрія графіка цілей програми (вкладка «Програма», список «Програми»), у частках 0..1. */
+public object ProgramChart {
+    public data class Bar(val start: Float, val end: Float, val speed: Float, val incline: Float, val kind: SegmentKind)
+
+    /** Нижня межа шкали швидкості: повільна програма не малюється на всю висоту. */
+    private const val MIN_SCALE_TENTHS = 60
+
+    /** Смуги сегментів: x — за оцінкою тривалості, висота — ціль після лімітів профілю. */
+    public fun bars(program: Program, limits: ProfileLimits): List<Bar> {
+        val total = program.estimatedSeconds.toFloat()
+        val scale = maxOf(MIN_SCALE_TENTHS, program.segments.maxOf { ProgramTargets.speed(it, limits) }).toFloat()
+        var at = 0
+        return program.segments.map { s ->
+            val start = at / total
+            at += s.estimatedSeconds
+            Bar(start, at / total, ProgramTargets.speed(s, limits) / scale, ProgramTargets.incline(s, limits) / Program.MAX_INCLINE.toFloat(), s.kind)
+        }
+    }
+
+    /** Де зараз програма на осі x. */
+    public fun position(status: ProgramStatus): Float {
+        val p = status.program ?: return 0f
+        return (status.elapsedEstimateSeconds.toFloat() / p.estimatedSeconds).coerceIn(0f, 1f)
+    }
+}

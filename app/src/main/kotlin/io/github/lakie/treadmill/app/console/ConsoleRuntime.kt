@@ -30,6 +30,10 @@ import io.github.lakie.treadmill.console.HistoryStore
 import io.github.lakie.treadmill.console.LinkStatus
 import io.github.lakie.treadmill.console.Profile
 import io.github.lakie.treadmill.console.PanelLogic
+import io.github.lakie.treadmill.console.Program
+import io.github.lakie.treadmill.console.ProgramEngine
+import io.github.lakie.treadmill.console.ProgramPhase
+import io.github.lakie.treadmill.console.ProgramPort
 import io.github.lakie.treadmill.console.ProfileManager
 import io.github.lakie.treadmill.console.RenderGate
 import io.github.lakie.treadmill.console.ScreenMachine
@@ -55,6 +59,11 @@ class ConsoleRuntime private constructor(private val context: Context) {
     private val settleRender = Runnable { changed() }
     private val io = Executors.newSingleThreadExecutor()
     private val clientKey = Binder()
+
+    /** Окремий клієнт з роллю PROGRAM: рушій програм — автоматичне джерело, ручне втручання ставить його на паузу. */
+    private val programKey = Binder()
+    @Volatile
+    private var programToken = 0L
     val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private val db = ConsoleDb.get(context)
@@ -99,6 +108,21 @@ class ConsoleRuntime private constructor(private val context: Context) {
         override fun setIncline(inclinePercent: Int) = call { s, t -> s.setIncline(t, inclinePercent) }
     })
 
+    /**
+     * Рушій програм тренувань (роль PROGRAM). Порт без зупинки: START лише з [startProgram]
+     * (дотик людини), далі SET_SPEED/SET_INCLINE на межах сегментів. Падіння цього процесу —
+     * сервіс знімає керування програми, полотно їде як було.
+     */
+    val programs = ProgramEngine(
+        object : ProgramPort {
+            override fun start(targetSpeedTenthsKmh: Int, targetInclinePercent: Int) = programCall { s, t -> s.start(t, targetSpeedTenthsKmh, targetInclinePercent) }
+            override fun setSpeed(speedTenthsKmh: Int) = programCall { s, t -> s.setSpeed(t, speedTenthsKmh) }
+            override fun setIncline(inclinePercent: Int) = programCall { s, t -> s.setIncline(t, inclinePercent) }
+            override fun release() = releaseProgram()
+        },
+        { profiles.limits() },
+    )
+
     val features: Features
         get() = Features(
             pauseEnabled = prefs.getBoolean(KEY_PAUSE, false),
@@ -139,6 +163,8 @@ class ConsoleRuntime private constructor(private val context: Context) {
             // Процес :link упав — Android перепідключить сам; на доріжку нічого не шлемо.
             service = null
             token = 0
+            programToken = 0
+            programs.onServiceLost()
             applyState(null)
         }
     }
@@ -200,6 +226,29 @@ class ConsoleRuntime private constructor(private val context: Context) {
     /** «Продовжити» після ручного втручання — повернути керування програмі/застосунку. */
     fun resumeAutomatic(): Int = call { s, t -> s.resume(t) }
 
+    /**
+     * Почати програму — лише з дотику кнопки ([HumanTap]). Далі відлік показує доріжка.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun startProgram(tap: HumanTap, program: Program): Int = programs.begin(program).also { changed() }
+
+    /**
+     * «Продовжити» від людини: сервіс знімає паузу й утримання (токен UI), тоді рушій програм
+     * повторює цілі поточного сегмента. Якщо сервіс відмовив — програма лишається на паузі.
+     */
+    fun resumeProgram(): Int {
+        val code = resumeAutomatic()
+        if (code == TreadmillApi.RESULT_OK && programs.status.phase == ProgramPhase.PAUSED) programs.resume()
+        changed()
+        return code
+    }
+
+    /** «Завершити програму»: керування відпущено, полотно їде далі як було (нічого не шлемо). */
+    fun cancelProgram() {
+        programs.cancel()
+        changed()
+    }
+
     fun setTransportMode(emulator: Boolean): Int = service?.let {
         try {
             it.setTransportMode(if (emulator) TreadmillApi.MODE_EMULATOR else TreadmillApi.MODE_TREADMILL)
@@ -241,6 +290,35 @@ class ConsoleRuntime private constructor(private val context: Context) {
         token
     }
 
+    private fun ensureProgramToken(s: ITreadmill): Long = synchronized(tokenLock) {
+        if (programToken > 0) return programToken
+        val t = s.requestControl(TreadmillApi.ROLE_PROGRAM, programKey)
+        programToken = if (t > 0) t else 0
+        programToken
+    }
+
+    private fun programCall(action: (ITreadmill, Long) -> Int): Int {
+        val s = service ?: return TreadmillApi.RESULT_UNAVAILABLE
+        return try {
+            val t = ensureProgramToken(s)
+            if (t <= 0) TreadmillApi.RESULT_INVALID_TOKEN else action(s, t)
+        } catch (_: RemoteException) {
+            TreadmillApi.RESULT_UNAVAILABLE
+        }
+    }
+
+    /** Відпустити токен PROGRAM. `releaseControl` нічого не шле на доріжку. */
+    private fun releaseProgram() {
+        val s = service
+        val t = synchronized(tokenLock) { programToken.also { programToken = 0 } }
+        if (s == null || t <= 0) return
+        try {
+            s.releaseControl(t)
+        } catch (_: RemoteException) {
+            // сервіс зник — керування знято й так
+        }
+    }
+
     private fun applyProfileLimits() {
         val s = service ?: return
         val l = profiles.limits()
@@ -267,6 +345,9 @@ class ConsoleRuntime private constructor(private val context: Context) {
         val t = s?.let(::toTelemetry) ?: Telemetry.UNKNOWN
         telemetry = t
         controller.onTelemetry(t)
+        val programBefore = programs.status
+        programs.onTelemetry(t)
+        val programChanged = programs.status != programBefore
         val profile = profiles.current()
         val finished = recorder.onTelemetry(t, profile.maxHeartRate)
         machine.onTelemetry(t, finished)
@@ -292,7 +373,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
             finishListeners.forEach { it(finished) }
         }
         // Однакові кадри спокою не перемальовують екран (R804: ~3 % CPU у спокої).
-        if (renderGate.shouldRender(t, machine.screen(), force = finished != null || s == null)) changed()
+        if (renderGate.shouldRender(t, machine.screen(), force = finished != null || s == null || programChanged)) changed()
         // «Стоп» → «Старт» на тонкій панелі настає за часом, а не за кадром (кадри спокою однакові
         // й не перемальовуються): примусово перемалювати на межі START_AFTER_IDLE_MS.
         val running = t.belt == Belt.MOVING || t.belt == Belt.COUNTDOWN || t.belt == Belt.BRAKING

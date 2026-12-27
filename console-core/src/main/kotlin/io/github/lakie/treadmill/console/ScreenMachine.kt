@@ -1,7 +1,7 @@
 package io.github.lakie.treadmill.console
 
 /** Сторінки основного вікна (ліва навігація A2 і лаунчер). */
-public enum class Page { HOME, PROFILES, WORKOUT, MEDIA, HISTORY, SETTINGS, ALL_APPS }
+public enum class Page { HOME, PROFILES, WORKOUT, MEDIA, HISTORY, SETTINGS, ALL_APPS, PROGRAMS }
 
 /** Шар поверх сторінки — керується станом доріжки, а не дотиками (специфікація, розділ 4). */
 public enum class Layer { NONE, COUNTDOWN, BRAKING, SUMMARY, KEY_OUT, NO_LINK }
@@ -90,7 +90,7 @@ public class ScreenMachine {
                 inWorkout = true
                 summary = null
                 keyOutSummary = null
-                if (page == Page.HOME || page == Page.PROFILES || page == Page.HISTORY) page = Page.WORKOUT
+                if (page == Page.HOME || page == Page.PROFILES || page == Page.HISTORY || page == Page.PROGRAMS) page = Page.WORKOUT
             }
         }
         if (belt == Belt.BRAKING && lastBelt != Belt.BRAKING) brakingFrom = maxOf(lastMovingSpeed, t.speedTenthsKmh)
