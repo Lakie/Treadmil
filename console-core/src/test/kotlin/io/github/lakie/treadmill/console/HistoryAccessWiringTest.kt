@@ -29,6 +29,15 @@ class HistoryAccessWiringTest {
     }
 
     @Test
+    fun `history changes are never announced to observers, who need no permission`() {
+        // registerContentObserver на URI провайдера дозволу не потребує: notifyChange сказав би будь-кому, коли людина тренується.
+        app.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { f ->
+            val text = f.readText()
+            listOf("notifyChange(", "setNotificationUri(").forEach { assertTrue(!text.contains(it), "${f.name}: $it") }
+        }
+    }
+
+    @Test
     fun `the consent check fails closed and accepts only our own uid`() {
         val access = src("service/HistoryAccessProvider.kt")
         assertTrue(access.contains("if (Binder.getCallingUid() != Process.myUid()) throw SecurityException"))

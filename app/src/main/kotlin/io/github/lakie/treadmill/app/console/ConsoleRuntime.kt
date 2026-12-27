@@ -19,7 +19,6 @@ import io.github.lakie.treadmill.api.TreadmillApi
 import io.github.lakie.treadmill.api.TreadmillEvents
 import io.github.lakie.treadmill.app.export.Exports
 import io.github.lakie.treadmill.app.garmin.GarminSync
-import io.github.lakie.treadmill.app.export.HistoryProvider
 import io.github.lakie.treadmill.api.TreadmillState
 import io.github.lakie.treadmill.app.service.TreadmillService
 import io.github.lakie.treadmill.console.Belt
@@ -76,7 +75,8 @@ class ConsoleRuntime private constructor(private val context: Context) {
 
     private val db = ConsoleDb.get(context)
     val profiles = ProfileManager(SqlProfileStore(db, prefs))
-    val history: HistoryStore = SqlHistoryStore(db) { HistoryProvider.notifyChanged(context) }
+    // Змін на URI провайдера не оголошуємо: спостерігач не потребує дозволу (export.md).
+    val history: HistoryStore = SqlHistoryStore(db)
 
     /** Експорт у файл, «Поділитися», автоекспорт (етап 5). */
     val exports = Exports(context, history, prefs)

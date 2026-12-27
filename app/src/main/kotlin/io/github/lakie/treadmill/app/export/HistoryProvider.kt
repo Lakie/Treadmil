@@ -54,9 +54,9 @@ class HistoryProvider : ContentProvider() {
             PROFILES -> HistoryQueries.build(HistoryQueries.PROFILES, projection, selection, selectionArgs, sortOrder, limit)
             else -> throw IllegalArgumentException("невідомий URI")
         }
-        val c = ConsoleDb.get(context!!).readableDatabase.rawQuery(q.sql, q.args.toTypedArray())
-        c.setNotificationUri(context!!.contentResolver, workoutsUri(context!!))
-        return c
+        // Без setNotificationUri і notifyChange: registerContentObserver дозволу не потребує, тож
+        // сповіщення про зміни сказали б будь-якому застосунку без згоди, коли людина тренується.
+        return ConsoleDb.get(context!!).readableDatabase.rawQuery(q.sql, q.args.toTypedArray())
     }
 
     override fun getType(uri: Uri): String? {
@@ -98,11 +98,6 @@ class HistoryProvider : ContentProvider() {
 
         fun authority(context: Context): String = context.packageName + HistoryContract.AUTHORITY_SUFFIX
 
-        /** Спостерігачі провайдера підписуються на цей URI (зміни будь-якого тренування). */
         fun workoutsUri(context: Context): Uri = Uri.Builder().scheme("content").authority(authority(context)).path(HistoryContract.PATH_WORKOUTS).build()
-
-        fun notifyChanged(context: Context) {
-            context.contentResolver.notifyChange(workoutsUri(context), null)
-        }
     }
 }
