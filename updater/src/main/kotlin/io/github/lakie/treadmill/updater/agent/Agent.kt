@@ -49,6 +49,12 @@ object Agent {
         return GateResolver.resolve(treadmill.gateView()) { SerialGate(log::append).probePort() }
     }
 
+    /** Гейт без зонда порту (див. [GateResolver.fromServiceOnly]); для опитування сторінкою агента. */
+    fun gateFromService(context: Context): TreadmillGate? {
+        val app = context.applicationContext
+        return GateResolver.fromServiceOnly(TreadmillClient(app, BuildConfig.APP_PACKAGE) {}.gateView())
+    }
+
     fun engine(context: Context): UpdateEngine {
         val app = context.applicationContext
         val log = log(app)

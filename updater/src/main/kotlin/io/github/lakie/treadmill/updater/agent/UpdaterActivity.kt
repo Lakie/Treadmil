@@ -24,9 +24,12 @@ class UpdaterActivity : Activity() {
     private lateinit var installButton: Button
 
     /**
-     * Свіжий гейт зі стану сервісу (фоновий потік, раз на [REFRESH_MS]). Кнопка «Встановити» —
-     * лише при SAFE_IDLE або NO_FRAMES (порт мовчить: доріжки немає; так само дозволяє `UpdatePolicy`).
+     * Свіжий гейт зі стану сервісу (фоновий потік, раз на [REFRESH_MS]), **без зонда порту**.
+     * Кнопка «Встановити» — при SAFE_IDLE або NO_FRAMES (порт мовчить: доріжки немає). Якщо сервіс
+     * на емуляторі чи недоступний (`null`), стан справжнього порту знає лише зонд — кнопка активна,
+     * а зонд і гейт робить [InstallPromptActivity] безпосередньо перед діалогом.
      */
+    @Volatile private var needsProbe = false
     @Volatile private var gate: TreadmillGate? = null
     @Volatile private var gateAt = 0L
     private val gateExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -108,7 +111,8 @@ class UpdaterActivity : Activity() {
         refresh()
     }
 
-    private fun gateFresh(): Boolean = InstallPromptActivity.allows(gate) && SystemClock.elapsedRealtime() - gateAt < GATE_FRESH_MS
+    private fun gateFresh(): Boolean =
+        (needsProbe || InstallPromptActivity.allows(gate)) && SystemClock.elapsedRealtime() - gateAt < GATE_FRESH_MS
 
     private fun confirmInstall() {
         if (!gateFresh()) return
@@ -131,13 +135,15 @@ class UpdaterActivity : Activity() {
 
     private fun refresh() {
         gateExecutor.execute {
-            val g = try {
-                Agent.gate(this)
+            try {
+                val g = Agent.gateFromService(this)
+                gate = g
+                needsProbe = g == null
+                gateAt = SystemClock.elapsedRealtime()
             } catch (_: RuntimeException) {
-                null
+                gate = null
+                needsProbe = false
             }
-            gate = g
-            gateAt = SystemClock.elapsedRealtime()
         }
         installButton.isEnabled = gateFresh()
         val store = Agent.store(this)
@@ -147,7 +153,12 @@ class UpdaterActivity : Activity() {
         status.text = buildString {
             appendLine("Агент ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.GIT_SHA.take(SHORT_SHA)} · $key")
             appendLine("Консоль ${BuildConfig.APP_PACKAGE}: ${app ?: "не встановлена"}")
-            appendLine("Доріжка: ${gate ?: "—"}" + if (gateFresh()) "" else " · «Встановити» лише коли полотно стоїть")
+            appendLine(
+                "Доріжка: " + when {
+                    needsProbe -> "сервіс на емуляторі або недоступний — порт перевірю перед встановленням"
+                    else -> (gate?.toString() ?: "—") + if (gateFresh()) "" else " · «Встановити» лише коли полотно стоїть"
+                },
+            )
             append("Канал: ${PrefsStore.formatChannel(channel)} → ${channel.manifestUrl(BuildConfig.OTA_REPO)}")
             store.pending?.let { append("\nОчікую «здоровий» від ${it.newVersionCode}") }
             if (store.badVersions.isNotEmpty()) append("\nПогані версії: ${store.badVersions.sorted().joinToString()}")

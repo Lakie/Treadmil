@@ -135,6 +135,25 @@ class UpdateEngineTest {
     }
 
     @Test
+    fun `the gate (and the agent's port probe) is asked only when there is a candidate to install`() {
+        var gateCalls = 0
+        fun e() = UpdateEngine(
+            EngineConfig("Lakie/Treadmil", verifier, appPkg, updPkg, 1041, workDir = File(dir, "ota")),
+            http, packages, installer, store, { gateCalls++; gate }, { now }, { Long.MAX_VALUE }, log = { logs += it },
+        )
+        http.publish(manifestJson(1041))
+        assertEquals(CheckOutcome.UP_TO_DATE, e().check())
+        assertEquals(0, gateCalls, "актуальна версія — порт не зондуємо")
+        http.publish(manifestJson(1042))
+        installer.silent = false
+        assertEquals(CheckOutcome.AWAITING_USER, e().check())
+        assertEquals(0, gateCalls, "спосіб c з розкладу лише готує файл")
+        gate = TreadmillGate.BUSY
+        assertEquals(CheckOutcome.DEFERRED, e().check(userConfirmed = true, allowInteractive = true))
+        assertTrue(gateCalls >= 1, "перед встановленням гейт обов'язковий")
+    }
+
+    @Test
     fun `OTA disabled without a key, nothing is fetched`() {
         assertEquals(CheckOutcome.DISABLED, engine(verifierOverride = null).check())
         assertTrue(http.requested.isEmpty())

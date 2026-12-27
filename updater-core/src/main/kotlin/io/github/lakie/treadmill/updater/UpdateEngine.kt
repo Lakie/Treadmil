@@ -163,11 +163,15 @@ public class UpdateEngine(
             return CheckOutcome.REJECTED
         }
         log("маніфест ${manifest.tag}: ${manifest.versionName} (${manifest.versionCode})")
-        var gateState = gate()
+        // Гейт (а з ним, можливо, зонд порту агентом) — лише коли є кандидат на встановлення,
+        // а не на кожну планову перевірку (R804: агент відкривав ttyS3 кожні 5 хв).
+        var gateState: TreadmillGate? = null
         var result = CheckOutcome.UP_TO_DATE
         var appInstalled = false
         for ((role, pkg) in listOf(ROLE_APP to config.appPackage, ROLE_UPDATER to config.updaterPackage)) {
-            val outcome = handleRole(manifest, role, pkg, channel, gateState, userConfirmed, allowInteractive) { gateState = gate(); gateState }
+            val outcome = handleRole(manifest, role, pkg, channel, { gateState ?: gate().also { gateState = it } }, userConfirmed, allowInteractive) {
+                gate().also { gateState = it }
+            }
             if (role == ROLE_APP && outcome == CheckOutcome.INSTALLED) appInstalled = true
             if (outcome != CheckOutcome.UP_TO_DATE) result = outcome
             if (outcome != CheckOutcome.UP_TO_DATE && outcome != CheckOutcome.INSTALLED) break
@@ -181,7 +185,7 @@ public class UpdateEngine(
         role: String,
         pkg: String,
         channel: OtaChannel,
-        gateNow: TreadmillGate,
+        gateNow: () -> TreadmillGate,
         userConfirmed: Boolean,
         allowInteractive: Boolean,
         regate: () -> TreadmillGate,
@@ -194,7 +198,16 @@ public class UpdateEngine(
             badVersions = if (role == ROLE_APP) store.badVersions else emptySet(),
             freeBytes = freeBytes(),
         )
-        val asset = when (val d = UpdatePolicy.decide(manifest, role, pkg, installed, channel, gateNow, userConfirmed)) {
+        // Спершу без гейту: «актуально» чи «відхилено» не залежать від стану доріжки.
+        val silent = installer.silentAvailable()
+        val prelim = UpdatePolicy.decide(manifest, role, pkg, installed, channel, TreadmillGate.SAFE_IDLE, userConfirmed = true)
+        if (prelim !is UpdateDecision.Install && prelim !is UpdateDecision.Deferred) {
+            if (prelim is UpdateDecision.Rejected) log("$role: відхилено — ${prelim.reason}")
+            return if (prelim == UpdateDecision.UpToDate) CheckOutcome.UP_TO_DATE else CheckOutcome.REJECTED
+        }
+        // Спосіб c з розкладу лише готує файл — гейт не потрібен, порт не чіпаємо.
+        val decision = if (!silent && !allowInteractive) prelim else UpdatePolicy.decide(manifest, role, pkg, installed, channel, gateNow(), userConfirmed)
+        val asset = when (val d = decision) {
             UpdateDecision.UpToDate -> return CheckOutcome.UP_TO_DATE
             is UpdateDecision.Deferred -> {
                 log("$role: відкладено — ${d.reason}")
@@ -238,7 +251,6 @@ public class UpdateEngine(
             return CheckOutcome.ERROR
         }
         // Спосіб c: без людини нічого не встановлюємо і лінк не закриваємо — лише готуємо файл.
-        val silent = installer.silentAvailable()
         if (!silent && !allowInteractive) {
             log("$role: ${manifest.versionName} готово — натисніть «Встановити (доріжка стоїть)» на сторінці агента")
             return CheckOutcome.AWAITING_USER
