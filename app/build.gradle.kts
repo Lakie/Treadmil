@@ -125,6 +125,9 @@ dependencies {
     implementation(project(":console-core"))
     // Експорт (TCX, CSV), схема історії з міграціями, запити ContentProvider (етап 5).
     implementation(project(":export"))
+    // Неофіційне вивантаження в Garmin Connect (етап 5, docs/dev/garmin.md); OkHttp — той самий, що в :updater.
+    implementation(project(":garmin"))
+    implementation(libs.okhttp)
     // Приймач компаньйона (етап 7) — окремий процес :companion; консоль керує ним через CompanionClient.
     implementation(project(":companion"))
 }

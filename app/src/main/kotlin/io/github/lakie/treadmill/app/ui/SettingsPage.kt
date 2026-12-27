@@ -15,6 +15,7 @@ import io.github.lakie.treadmill.BuildConfig
 import io.github.lakie.treadmill.api.TreadmillApi
 import io.github.lakie.treadmill.app.console.ConsoleRuntime
 import io.github.lakie.treadmill.app.export.FileSink
+import io.github.lakie.treadmill.app.garmin.GarminActivity
 import io.github.lakie.treadmill.app.export.StoragePermission
 import io.github.lakie.treadmill.console.Belt
 import io.github.lakie.treadmill.console.Page
@@ -131,6 +132,16 @@ class SettingsPage(shell: Shell) : PageView(shell) {
         text("Зараз: ${p.name}" + if (p.isGuest) " (без історії)" else " · макс. пульс ${p.maxHeartRate}")
         text("Особисті ліміти швидкості й нахилу діють у сервісі доріжки разом із загальними (менше значення).", Palette.TEXT_3, 24)
         action("Усі профілі — керувати") { shell.navigate(Page.PROFILES) }
+        // Garmin Connect — окремо для кожного профілю (гість без історії — без Garmin).
+        val all = rt.profiles.profiles().filter { !it.isGuest }
+        if (all.isNotEmpty()) {
+            content.addView(a.label("Garmin Connect", 28, Palette.TEXT, bold = true), lp(WRAP, WRAP).apply { topMargin = a.dp(16); bottomMargin = a.dp(12) })
+            all.forEach { pr ->
+                val status = rt.garmin.status(pr.id)?.let { "під'єднано (${it.accountLabel})" } ?: "не під'єднано"
+                action("${pr.name} › Garmin Connect — $status") { a.startActivity(GarminActivity.intent(a, pr.id)) }
+            }
+            text("Неофіційний спосіб: Garmin може будь-коли його зламати.", Palette.TEXT_3, 22)
+        }
     }
 
     /** Автоекспорт — за замовчуванням вимкнено; дозвіл на сховище просимо, коли людина вмикає перемикач. */
@@ -233,12 +244,18 @@ class SettingsPage(shell: Shell) : PageView(shell) {
     private fun permissions() {
         val apps = rt.grantedApps()
         if (apps.isEmpty()) {
-            text("Жоден сторонній застосунок не має дозволу керувати доріжкою.", Palette.TEXT_3)
+            text("Жоден сторонній застосунок не має дозволу керувати доріжкою чи читати історію.", Palette.TEXT_3)
             return
         }
         apps.forEach { (pkg, caps) ->
             val row = a.horizontal()
-            val what = caps.split(',').filter { it.isNotEmpty() }.joinToString(", ") { if (it == "START") "запуск" else "керування" }
+            val what = caps.split(',').filter { it.isNotEmpty() }.joinToString(", ") {
+                when (it) {
+                    "START" -> "запуск"
+                    "HISTORY" -> "історія тренувань"
+                    else -> "керування"
+                }
+            }
             row.addView(a.label("${shell.appLabel(pkg)} — $what", 26, Palette.TEXT), lp(0, WRAP, 1f))
             row.addView(a.button("Відкликати", 24, Palette.DANGER_BG, Palette.DANGER) {
                 Results.toast(a, rt.revokeApp(pkg))

@@ -18,6 +18,7 @@ import io.github.lakie.treadmill.api.ITreadmillListener
 import io.github.lakie.treadmill.api.TreadmillApi
 import io.github.lakie.treadmill.api.TreadmillEvents
 import io.github.lakie.treadmill.app.export.Exports
+import io.github.lakie.treadmill.app.garmin.GarminSync
 import io.github.lakie.treadmill.app.export.HistoryProvider
 import io.github.lakie.treadmill.api.TreadmillState
 import io.github.lakie.treadmill.app.service.TreadmillService
@@ -79,6 +80,14 @@ class ConsoleRuntime private constructor(private val context: Context) {
 
     /** Експорт у файл, «Поділитися», автоекспорт (етап 5). */
     val exports = Exports(context, history, prefs)
+
+    /** Неофіційне вивантаження в Garmin Connect для прив'язаних профілів (docs/dev/garmin.md). */
+    internal val garmin = GarminSync(
+        context, db, history,
+        profileName = { id -> profiles.profiles().firstOrNull { it.id == id }?.name },
+        beltIdle = { telemetry.belt == Belt.IDLE || telemetry.belt == Belt.UNKNOWN },
+        onChanged = { main.post { changed() } },
+    )
 
     /** Broadcast-події (Р5): лише переходи, без персональних даних. */
     private val events = ConsoleEventDetector()
@@ -230,6 +239,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
     }
 
     fun deleteProfile(id: Long) {
+        garmin.unlink(id)
         profiles.delete(id)
         applyProfileLimits()
         changed()
@@ -436,6 +446,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
                     }
                     broadcast(ConsoleEvent.WORKOUT_ENDED, id)
                     id?.let(exports::afterSaved)
+                    id?.let { garmin.afterSaved(it, pid) }
                 }
             } else {
                 broadcast(ConsoleEvent.WORKOUT_ENDED, null)

@@ -4,6 +4,8 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import io.github.lakie.treadmill.app.garmin.GarminActivity
+import io.github.lakie.treadmill.app.garmin.GarminSync
 import io.github.lakie.treadmill.console.Belt
 import io.github.lakie.treadmill.console.Format
 import io.github.lakie.treadmill.console.Greeting
@@ -15,7 +17,8 @@ import java.util.Calendar
 
 /**
  * Лаунчер (5.1): «Старт» — найбільша ціль, три швидкі старти, Програми й Історія; справа —
- * останнє тренування і сітка застосунків 3×2.
+ * останнє тренування і сітка застосунків 3×2. Над усім — банер Garmin, поки є постійна проблема
+ * вивантаження (торкнутися — сторінка Garmin того профілю).
  */
 class HomePage(shell: Shell) : PageView(shell) {
     private val a = activity
@@ -25,10 +28,20 @@ class HomePage(shell: Shell) : PageView(shell) {
     private val startNote = a.label("", 24, Palette.WARN)
     private val quick = ArrayList<View>()
     private val lastWorkout = a.label("", 24, Palette.TEXT_2)
+    private var garminProfile = 0L
+    private val garminBanner = a.label("", 22, Palette.ON_WARN, bold = true).apply {
+        background = rounded(Palette.WARN, a.dp(12))
+        setPadding(a.dp(20), a.dp(12), a.dp(20), a.dp(12))
+        isClickable = true
+        filterTouchesWhenObscured = true
+        visibility = View.GONE
+        setOnClickListener { a.startActivity(GarminActivity.intent(a, garminProfile)) }
+    }
 
     init {
         val left = a.vertical()
         left.addView(greeting)
+        left.addView(garminBanner, lp(MATCH, WRAP).apply { topMargin = a.dp(12) })
         left.space(a.dp(24))
         left.addView(start, lp(MATCH, a.dp(250)))
         left.addView(startNote, lp(MATCH, a.dp(40)).apply { topMargin = a.dp(8) })
@@ -89,6 +102,12 @@ class HomePage(shell: Shell) : PageView(shell) {
         // Вигляд «неактивна», але дотик лишається: на нього людина бачить причину (Results.start).
         start.alpha = if (canStart) 1f else 0.4f
         quick.forEach { it.alpha = if (canStart) 1f else 0.4f }
+        val banner = GarminSync.bannerText(rt.garmin.problems) { id -> rt.profiles.profiles().firstOrNull { it.id == id }?.name }
+        garminBanner.visibility = if (banner == null) View.GONE else View.VISIBLE
+        if (banner != null) {
+            garminProfile = banner.first
+            if (garminBanner.text.toString() != banner.second) garminBanner.text = banner.second
+        }
         startNote.text = when {
             t.link != LinkStatus.CONNECTED -> "Немає зв'язку з доріжкою — стартуйте кнопкою ▶ на панелі"
             rt.machine.keyHint() -> "Вставте ключ безпеки"

@@ -17,6 +17,7 @@ import io.github.lakie.treadmill.console.WorkoutSummary
 import io.github.lakie.treadmill.export.HistorySchema
 import io.github.lakie.treadmill.export.SqlDb
 import io.github.lakie.treadmill.export.SqlRow
+import io.github.lakie.treadmill.garmin.GarminOutboxStore
 
 /**
  * Локальна БД консолі (ADR 0001, Р8): профілі, історія тренувань, семпли 1 Гц. Звичайний
@@ -43,9 +44,13 @@ internal class ConsoleDb private constructor(context: Context) : SQLiteOpenHelpe
      */
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
-    /** Таблиця семплів і перенесення тренувань без семплів — на кожному відкритті, ідемпотентно. */
+    /** Таблиці семплів і черги Garmin, перенесення тренувань без семплів — на кожному відкритті, ідемпотентно. */
     override fun onOpen(db: SQLiteDatabase) {
-        if (!db.isReadOnly) HistorySchema.ensureSamples(AndroidSqlDb(db))
+        if (!db.isReadOnly) {
+            HistorySchema.ensureSamples(AndroidSqlDb(db))
+            // Черга Garmin — теж додаткова таблиця (user_version не змінюється).
+            GarminOutboxStore(AndroidSqlDb(db)).ensureTable()
+        }
     }
 
     companion object {
