@@ -1,0 +1,255 @@
+package io.github.lakie.treadmill.control
+
+import io.github.lakie.treadmill.link.CommandResult
+import io.github.lakie.treadmill.link.ControlSource
+import io.github.lakie.treadmill.link.ExternalPolicy
+import io.github.lakie.treadmill.link.LinkSnapshot
+import io.github.lakie.treadmill.link.TreadmillLink
+
+/**
+ * Ядро `ITreadmill` без Android (ADR 0001, Р3a, Р4, Р5): хто може керувати і чим.
+ *
+ * - **Наші застосунки** (той самий сертифікат, що й у сервісу, або наш signature-дозвіл) отримують
+ *   токен одразу, з роллю UI (дії людини), PROGRAM або EXTERNAL.
+ * - **Сторонні** — завжди EXTERNAL(пакет). Дозвіл «керування» (швидкість, нахил, STOP) і «запуск»
+ *   (START) видає людина на консолі ([ConsentRequest]), окремо, на пару пакет + сертифікат.
+ *   Перший `requestControl` без дозволу «керування» і перший `start` без дозволу «запуск» дають
+ *   [ResultCode.NEEDS_CONSENT] і показують запит; дію після згоди клієнт повторює сам — сервіс
+ *   нічого не запускає «відкладено».
+ * - Токен прив'язаний до uid викликача і до його Binder-ключа ([clientKey]): чужий uid з тим самим
+ *   числом токена отримує [ResultCode.INVALID_TOKEN].
+ *
+ * **Інваріант «жодного автоматичного STOP»:** смерть клієнта ([clientDied]), [releaseControl],
+ * перемикання лінку ([attach]) і [prepareForUpdate] нічого не шлють. Клієнт втрачає керування,
+ * його команди руху викидаються з черги (`TreadmillLink.release`), полотно лишається як було.
+ */
+public class ControlCore(
+    private val ownCerts: Set<String>,
+    private val grants: GrantStore,
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Після відмови той самий запит не показується стільки часу (захист від нав'язливих запитів). */
+    private val denyCooldownMs: Long = DEFAULT_DENY_COOLDOWN_MS,
+    /** Новий запит згоди — показати діалог на консолі. Викликається поза замком. */
+    private val onConsentRequested: (ConsentRequest) -> Unit = {},
+) : ExternalPolicy {
+
+    private class Client(val token: Long, val caller: Caller, val clientKey: Any, val source: ControlSource)
+
+    private val lock = Any()
+    private var link: TreadmillLink? = null
+    private var nextToken = 1L
+    private var nextConsentId = 1L
+    private val clients = LinkedHashMap<Long, Client>()
+    private val consents = LinkedHashMap<Long, ConsentRequest>()
+    private val deniedUntil = HashMap<String, Long>()
+
+    /** Пакети з дозволами для політики лінку; незмінний знімок, читається без замка (лінк кличе з-під свого замка). */
+    @Volatile
+    private var policy: Map<String, Set<Capability>> = emptyMap()
+
+    /** Підключити лінк (новий транспорт) або відключити (`null`). Старий лінк закриває власник — STOP не шлеться. */
+    public fun attach(newLink: TreadmillLink?) {
+        synchronized(lock) { link = newLink }
+    }
+
+    public fun isTrusted(caller: Caller): Boolean =
+        caller.hasSignaturePermission || (caller.certSha256.isNotEmpty() && caller.certSha256 == ownCerts)
+
+    public fun snapshot(nowNanos: Long): LinkSnapshot? = synchronized(lock) { link }?.snapshot(nowNanos)
+
+    // ------------------------------------------------------------------ Токени
+
+    public fun requestControl(caller: Caller, role: ClientRole, clientKey: Any): TokenResult {
+        var consent: ConsentRequest? = null
+        val result = synchronized(lock) {
+            val trusted = isTrusted(caller)
+            val effectiveRole = if (trusted) role else ClientRole.EXTERNAL
+            if (!trusted && Capability.CONTROL !in grants.granted(caller.packageName, caller.certSha256)) {
+                consent = requestConsentLocked(caller, Capability.CONTROL)
+                return@synchronized TokenResult.rejected(if (consent != null || hasPendingConsent(caller, Capability.CONTROL)) ResultCode.NEEDS_CONSENT else ResultCode.NOT_ALLOWED)
+            }
+            clients.values.firstOrNull { it.clientKey == clientKey && it.caller.uid == caller.uid && it.source == sourceOf(caller, effectiveRole) }
+                ?.let { return@synchronized TokenResult(it.token, ResultCode.OK) }
+            val token = nextToken++
+            clients[token] = Client(token, caller, clientKey, sourceOf(caller, effectiveRole))
+            refreshPolicy()
+            TokenResult(token, ResultCode.OK)
+        }
+        consent?.let(onConsentRequested)
+        return result
+    }
+
+    /** Клієнт відмовився від керування. Його команди руху викидаються; STOP не шлеться. */
+    public fun releaseControl(caller: Caller, token: Long): Int = synchronized(lock) {
+        val client = clientLocked(caller, token) ?: return@synchronized ResultCode.INVALID_TOKEN
+        removeLocked(listOf(client))
+        ResultCode.OK
+    }
+
+    /**
+     * Процес клієнта помер (`IBinder.DeathRecipient`). **Нічого не шлемо** — лише знімаємо його
+     * керування і викидаємо його команди руху (якщо цим джерелом більше ніхто не керує).
+     */
+    public fun clientDied(clientKey: Any) {
+        synchronized(lock) { removeLocked(clients.values.filter { it.clientKey == clientKey }) }
+    }
+
+    // ------------------------------------------------------------------ Керування
+
+    public fun start(caller: Caller, token: Long, targetSpeedTenthsKmh: Int, targetInclinePercent: Int): Int {
+        var consent: ConsentRequest? = null
+        val code = synchronized(lock) {
+            val client = clientLocked(caller, token) ?: return@synchronized ResultCode.INVALID_TOKEN
+            val source = client.source
+            if (source is ControlSource.External && !isTrusted(caller) &&
+                Capability.START !in grants.granted(caller.packageName, caller.certSha256)
+            ) {
+                consent = requestConsentLocked(caller, Capability.START)
+                return@synchronized if (consent != null || hasPendingConsent(caller, Capability.START)) ResultCode.NEEDS_CONSENT else ResultCode.NOT_ALLOWED
+            }
+            withLink { it.start(source, targetSpeedTenthsKmh, targetInclinePercent) }
+        }
+        consent?.let(onConsentRequested)
+        return code
+    }
+
+    public fun setSpeed(caller: Caller, token: Long, speedTenthsKmh: Int): Int = synchronized(lock) {
+        val client = clientLocked(caller, token) ?: return@synchronized ResultCode.INVALID_TOKEN
+        withLink { it.setSpeed(client.source, speedTenthsKmh) }
+    }
+
+    public fun setIncline(caller: Caller, token: Long, inclinePercent: Int): Int = synchronized(lock) {
+        val client = clientLocked(caller, token) ?: return@synchronized ResultCode.INVALID_TOKEN
+        withLink { it.setIncline(client.source, inclinePercent) }
+    }
+
+    /** STOP — явна дія людини (UI) або стороннього застосунку з дозволом «керування». Програмі заборонено (лінк). */
+    public fun stop(caller: Caller, token: Long): Int = synchronized(lock) {
+        val client = clientLocked(caller, token) ?: return@synchronized ResultCode.INVALID_TOKEN
+        withLink { it.stop(client.source) }
+    }
+
+    /** Повернути керування автоматичному джерелу після ручного втручання — лише людина (UI). */
+    public fun resume(caller: Caller, token: Long): Int = synchronized(lock) {
+        val client = clientLocked(caller, token) ?: return@synchronized ResultCode.INVALID_TOKEN
+        if (client.source != ControlSource.LocalUi) return@synchronized ResultCode.NOT_ALLOWED
+        val l = link ?: return@synchronized ResultCode.UNAVAILABLE
+        val automatic = l.snapshot(Long.MIN_VALUE).automaticSource ?: return@synchronized ResultCode.OK
+        if (l.resume(automatic)) ResultCode.OK else ResultCode.NOT_ALLOWED
+    }
+
+    /**
+     * Р7.6: перед самопереустановкою — лише наш сертифікат і лише в спокої. Виняток — порт
+     * відкритий довше за пробу і з нього не прийшло жодного байта ([silentPort], планшет без
+     * доріжки). Лінк закривається, **STOP не шлеться**. Порт закриває власник лінку.
+     */
+    public fun prepareForUpdate(caller: Caller, nowNanos: Long, silentPort: Boolean): Int = synchronized(lock) {
+        if (!isTrusted(caller)) return@synchronized ResultCode.NOT_ALLOWED
+        val l = link ?: return@synchronized ResultCode.OK
+        val s = l.snapshot(nowNanos)
+        if (!s.safeForUpdate && !(silentPort && s.status == null)) return@synchronized ResultCode.NOT_SAFE
+        l.prepareForUpdate()
+        ResultCode.OK
+    }
+
+    // ------------------------------------------------------------------ Згода
+
+    public fun pendingConsents(): List<ConsentRequest> = synchronized(lock) { consents.values.toList() }
+
+    /** Рішення людини на консолі. Дозвіл зберігається для пари пакет + сертифікат. */
+    public fun resolveConsent(id: Long, allow: Boolean): Boolean = synchronized(lock) {
+        val request = consents.remove(id) ?: return@synchronized false
+        if (allow) {
+            grants.grant(request.packageName, request.certSha256, request.capability)
+        } else {
+            deniedUntil[GrantKeys.key(request.packageName, request.certSha256) + "#" + request.capability] = clock() + denyCooldownMs
+        }
+        refreshPolicy()
+        true
+    }
+
+    /** Відкликати дозвіл (налаштування). Активні клієнти пакета втрачають керування; STOP не шлеться. */
+    public fun revoke(packageName: String, capability: Capability) {
+        synchronized(lock) {
+            grants.revoke(packageName, capability)
+            if (capability == Capability.CONTROL) {
+                removeLocked(clients.values.filter { it.source == ControlSource.External(packageName) && !isTrusted(it.caller) })
+            }
+            refreshPolicy()
+        }
+    }
+
+    public fun activeClients(): List<Pair<String, ClientRole>> = synchronized(lock) {
+        clients.values.map { it.caller.packageName to roleOf(it.source) }
+    }
+
+    // ------------------------------------------------------------------ ExternalPolicy (для лінку)
+
+    override fun canControl(packageName: String): Boolean = Capability.CONTROL in policy[packageName].orEmpty()
+
+    override fun canStart(packageName: String): Boolean = Capability.START in policy[packageName].orEmpty()
+
+    // ------------------------------------------------------------------ Внутрішнє
+
+    private inline fun withLink(block: (TreadmillLink) -> CommandResult): Int {
+        val l = link ?: return ResultCode.UNAVAILABLE
+        return ResultCode.of(block(l))
+    }
+
+    private fun clientLocked(caller: Caller, token: Long): Client? = clients[token]?.takeIf { it.caller.uid == caller.uid && it.caller.packageName == caller.packageName }
+
+    private fun removeLocked(gone: List<Client>) {
+        if (gone.isEmpty()) return
+        gone.forEach { clients.remove(it.token) }
+        val l = link
+        for (source in gone.map { it.source }.toSet()) {
+            if (clients.values.none { it.source == source }) l?.release(source)
+        }
+        refreshPolicy()
+    }
+
+    private fun sourceOf(caller: Caller, role: ClientRole): ControlSource = when (role) {
+        ClientRole.UI -> ControlSource.LocalUi
+        ClientRole.PROGRAM -> ControlSource.Program
+        ClientRole.EXTERNAL -> ControlSource.External(caller.packageName)
+    }
+
+    private fun roleOf(source: ControlSource): ClientRole = when (source) {
+        ControlSource.LocalUi -> ClientRole.UI
+        ControlSource.Program -> ClientRole.PROGRAM
+        else -> ClientRole.EXTERNAL
+    }
+
+    private fun hasPendingConsent(caller: Caller, capability: Capability): Boolean =
+        consents.values.any { it.packageName == caller.packageName && it.certSha256 == caller.certSha256 && it.capability == capability }
+
+    /** Новий запит або `null`, якщо такий уже чекає чи нещодавно відхилений. */
+    private fun requestConsentLocked(caller: Caller, capability: Capability): ConsentRequest? {
+        if (hasPendingConsent(caller, capability)) return null
+        val deniedKey = GrantKeys.key(caller.packageName, caller.certSha256) + "#" + capability
+        deniedUntil[deniedKey]?.let { if (clock() < it) return null else deniedUntil.remove(deniedKey) }
+        if (consents.size >= MAX_PENDING_CONSENTS) return null
+        val request = ConsentRequest(nextConsentId++, caller.packageName, caller.certSha256, capability)
+        consents[request.id] = request
+        return request
+    }
+
+    /**
+     * Політика лінку: сторонній пакет має дозвіл, лише поки в нього є активний токен, і лише
+     * для сертифіката, з яким цей токен видано.
+     */
+    private fun refreshPolicy() {
+        val map = HashMap<String, MutableSet<Capability>>()
+        for (c in clients.values) {
+            val source = c.source as? ControlSource.External ?: continue
+            val caps = if (isTrusted(c.caller)) Capability.entries.toSet() else grants.granted(c.caller.packageName, c.caller.certSha256)
+            map.getOrPut(source.packageName) { HashSet() } += caps
+        }
+        policy = map
+    }
+
+    public companion object {
+        public const val DEFAULT_DENY_COOLDOWN_MS: Long = 10 * 60 * 1000L
+        public const val MAX_PENDING_CONSENTS: Int = 4
+    }
+}
