@@ -10,11 +10,14 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebViewDatabase
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -54,6 +57,9 @@ class GarminActivity : Activity() {
     private lateinit var content: LinearLayout
     private var web: WebView? = null
     private var busy = false
+    private var pages = 0
+    private val stuck = Runnable { showStuck() }
+    private val hint by lazy { label("", 22, Palette.WARN, bold = true) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -193,7 +199,17 @@ class GarminActivity : Activity() {
             setSupportMultipleWindows(false)
             cacheMode = WebSettings.LOAD_NO_CACHE
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            // Віджет SSO Garmin зверстаний під маленький iframe: на 1920×1080 поля ~190×27 px (прогін 1102).
+            // Масштаб сторінки (не лише тексту): useWideViewPort вимкнено, тож вузька сторінка
+            // збільшується разом з полями й кнопками. Щипок і «A−/A+» — без кнопок зуму на екрані.
+            useWideViewPort = false
+            loadWithOverviewMode = false
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
         }
+        // Відсотки — у фізичних пікселях (Chromium ділить на густину), тож множимо на неї.
+        w.setInitialScale((LOGIN_SCALE_PERCENT * resources.displayMetrics.density).toInt())
         // Сеттер, а не властивість: getWebViewClient() — лише з API 26.
         w.setWebViewClient(object : WebViewClient() {
             // На API 23 викликається лише цей (рядковий) варіант.
@@ -205,7 +221,19 @@ class GarminActivity : Activity() {
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                catchTicket(url)
+                if (catchTicket(url)) return
+                // Перша сторінка — форма; кожен наступний перехід (надсилання форми, MFA) запускає
+                // відлік: квитка немає за LOGIN_STUCK_MS — Garmin, мабуть, не пустив вхід.
+                pages++
+                hint.text = ""
+                root.removeCallbacks(stuck)
+                if (pages > 1) root.postDelayed(stuck, LOGIN_STUCK_MS)
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                // 403/429 на саму сторінку після надсилання — типова відмова Cloudflare.
+                val code = errorResponse.statusCode
+                if (request.isForMainFrame && pages > 1 && (code == 403 || code == 429)) showStuck()
             }
 
             override fun onPageFinished(view: WebView, url: String) {
@@ -218,11 +246,20 @@ class GarminActivity : Activity() {
             }
         })
         web = w
+        pages = 0
         val frame = vertical()
         val bar = horizontal().apply { setPadding(dp(16), dp(8), dp(16), dp(8)) }
         bar.addView(button("Скасувати", 24, Palette.SURFACE_2) { closeLogin() }, lp(WRAP, dp(64)))
         bar.space(dp(16))
         bar.addView(label("Вхід у Garmin Connect (сторінка Garmin)", 24, Palette.TEXT_2))
+        bar.space(dp(16))
+        bar.addView(button("A−", 24, Palette.SURFACE_2) { w.zoomBy(ZOOM_STEP_OUT) }, lp(dp(72), dp(64)))
+        bar.space(dp(8))
+        bar.addView(button("A+", 24, Palette.SURFACE_2) { w.zoomBy(ZOOM_STEP_IN) }, lp(dp(72), dp(64)))
+        bar.space(dp(16))
+        hint.text = ""
+        (hint.parent as? ViewGroup)?.removeView(hint)
+        bar.addView(hint, lp(0, WRAP, 1f))
         frame.addView(bar, lp(MATCH, WRAP))
         frame.addView(w, lp(MATCH, 0, 1f))
         frame.setBackgroundColor(Palette.BG)
@@ -256,8 +293,14 @@ class GarminActivity : Activity() {
         return true
     }
 
+    private fun showStuck() {
+        if (web == null || busy) return
+        hint.text = "Garmin не пустив вхід — спробуйте оновити Android System WebView"
+    }
+
     private fun closeLogin() {
         val w = web ?: return
+        root.removeCallbacks(stuck)
         web = null
         w.stopLoading()
         val frame: View? = root.findViewWithTag(LOGIN_TAG)
@@ -288,6 +331,10 @@ class GarminActivity : Activity() {
     companion object {
         private const val EXTRA_PROFILE = "profile_id"
         private const val LOGIN_TAG = "garmin-login"
+        private const val LOGIN_SCALE_PERCENT = 200
+        private const val ZOOM_STEP_IN = 1.25f
+        private const val ZOOM_STEP_OUT = 0.8f
+        private const val LOGIN_STUCK_MS = 60_000L
         private const val TICKET_JS =
             "(function(){var m=document.documentElement.innerHTML.match(/embed\\?ticket=(ST-[A-Za-z0-9._-]+)/);return m?m[1]:'';})()"
 
