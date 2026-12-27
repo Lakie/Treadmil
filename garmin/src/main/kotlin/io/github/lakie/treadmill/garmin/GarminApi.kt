@@ -37,6 +37,16 @@ public class GarminConfig(
         .addQueryParameter("redirectAfterAccountCreationUrl", service)
         .build().toString()
 
+    /** Хост SSO: лише на ньому шукаємо квиток у сторінці. */
+    public val ssoHost: String get() = sso.toHttpUrl().host
+
+    /** Хости, куди WebView входу може переходити (верхній рівень): SSO і Connect. */
+    public fun loginHostAllowed(url: String): Boolean {
+        val u = url.toHttpUrlOrNullSafe() ?: return false
+        val s = sso.toHttpUrl()
+        return u.scheme == s.scheme && (u.host == s.host || u.host == CONNECT_HOST)
+    }
+
     /** Квиток `ST-…` з адреси, на яку SSO перенаправляє після входу; null — це ще не вона. */
     public fun ticketFrom(url: String): String? {
         val u = url.toHttpUrlOrNullSafe() ?: return null
@@ -53,6 +63,7 @@ public class GarminConfig(
 
     private companion object {
         val TICKET = Regex("ST-[A-Za-z0-9._-]{1,512}")
+        const val CONNECT_HOST = "connect.garmin.com"
     }
 }
 
@@ -64,7 +75,7 @@ public sealed class GarminException(message: String) : Exception(message) {
     /** OAuth1 не приймають (протермінований чи відкликаний): потрібен новий вхід. */
     public class AuthRejected(message: String) : GarminException(message)
 
-    /** Garmin відповів кодом, який повтор не виправить, або 5xx/429 (тоді [transient]). */
+    /** Код HTTP, відмінний від 2xx; 408/429/5xx — [transient]. */
     public class Http(public val code: Int, message: String) : GarminException(message) {
         public val transient: Boolean get() = code == 408 || code == 429 || code >= 500
     }
@@ -86,10 +97,13 @@ public sealed class UploadResult {
     /** Мережа, 5xx, 429: повторити з паузою, людині не повідомляти. */
     public data class Transient(val reason: String) : UploadResult()
 
-    /** Garmin відхилив файл (4xx) — повтор не допоможе. */
+    /** Garmin явно відхилив файл (400/422 або `failures`) — повтор того самого файлу не допоможе. */
     public data class Rejected(val reason: String) : UploadResult()
 
-    /** Неочікуваний формат відповіді — Garmin змінив API. */
+    /**
+     * Неочікувана відповідь (інший код, як-от 403/404, чи формат) — можливо, Garmin змінив API або
+     * тимчасово блокує. Повтор з паузою, людині — сповіщення.
+     */
     public data class Unexpected(val reason: String) : UploadResult()
 }
 
@@ -103,21 +117,30 @@ public class GarminApi(private val http: OkHttpClient, private val config: Garmi
     @Volatile
     private var consumer: OAuthConsumer? = null
 
-    /** Consumer з публічного файлу (кешується в пам'яті; :app зберігає копію через [consumerCache]). */
-    public fun consumer(consumerCache: ConsumerCache? = null): OAuthConsumer {
-        consumer?.let { return it }
+    /**
+     * Consumer: спершу пам'ять і збережена копія ([consumerCache]), мережа — лише коли копії немає
+     * або [refresh] (Garmin відхилив ключ). Публічний файл контролює третя сторона, тож без потреби
+     * його не смикаємо.
+     */
+    public fun consumer(consumerCache: ConsumerCache? = null, refresh: Boolean = false): OAuthConsumer {
+        if (!refresh) {
+            consumer?.let { return it }
+            consumerCache?.load()?.let {
+                consumer = it
+                return it
+            }
+        }
         val loaded = try {
             val text = call(Request.Builder().url(config.consumerUrl).build()) { it.bodyText() }
             val m = MiniJson.parseObject(text)
             OAuthConsumer(
                 m.str("consumer_key")?.takeIf { it.isNotBlank() } ?: throw GarminException.Format("немає consumer_key"),
                 m.str("consumer_secret")?.takeIf { it.isNotBlank() } ?: throw GarminException.Format("немає consumer_secret"),
-            ).also { consumerCache?.save(it) }
-        } catch (e: GarminException) {
-            consumerCache?.load() ?: throw e
+            )
         } catch (e: JsonException) {
-            consumerCache?.load() ?: throw GarminException.Format("consumer: ${e.message}")
+            throw GarminException.Format("consumer: ${e.message}")
         }
+        consumerCache?.save(loaded)
         consumer = loaded
         return loaded
     }
@@ -242,7 +265,8 @@ public class GarminApi(private val http: OkHttpClient, private val config: Garmi
                 duplicate -> UploadResult.Duplicate
                 code == 401 -> UploadResult.NeedsRelink
                 code == 408 || code == 429 || code >= 500 -> UploadResult.Transient("HTTP $code")
-                code !in 200..299 -> UploadResult.Rejected("HTTP $code")
+                code == 400 || code == 422 -> UploadResult.Rejected("HTTP $code")
+                code !in 200..299 -> UploadResult.Unexpected("HTTP $code")
                 result == null -> UploadResult.Unexpected("немає detailedImportResult")
                 failures.isNotEmpty() -> UploadResult.Rejected("Garmin відхилив файл")
                 else -> UploadResult.Uploaded(

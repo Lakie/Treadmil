@@ -11,7 +11,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private class TestDb(val c: Connection) : SqlDb {
+internal class TestDb(val c: Connection) : SqlDb {
     override fun exec(sql: String, args: List<Any?>) {
         c.prepareStatement(sql).use { st ->
             args.forEachIndexed { i, a -> st.setObject(i + 1, a) }
@@ -119,6 +119,33 @@ class GarminOutboxTest {
         store.relinked(10, 50)
         assertEquals(listOf(1L, 2L, 3L), store.due(50).map { it.workoutId }.sorted())
         assertTrue(store.problems().isEmpty())
+    }
+
+    @Test
+    fun relinkKeepsRejectedRetryFailedTakesAll() {
+        store.enqueue(1, 10, 0)
+        store.enqueue(2, 10, 0)
+        store.enqueue(3, 10, 0)
+        store.update(OutboxPolicy.apply(store.get(1)!!, UploadResult.Rejected("HTTP 400"), 1))
+        store.update(OutboxPolicy.apply(store.get(2)!!, UploadResult.Unexpected("HTTP 403"), 1))
+        store.update(OutboxPolicy.apply(store.get(3)!!, UploadResult.Uploaded("1"), 1))
+        store.relinked(10, 10)
+        assertEquals(OutboxState.REJECTED, store.get(1)!!.state)
+        assertEquals(10L, store.get(2)!!.nextAttemptAt)
+        assertNull(store.get(2)!!.problem)
+        assertEquals(1, store.retryFailed(10, 20).let { store.due(20).count { it.workoutId == 1L } })
+        assertEquals(OutboxState.SENT, store.get(3)!!.state)
+    }
+
+    @Test
+    fun runnerSkipsRelinkProfileAndStopsOnTransient() {
+        listOf(1L, 2L, 3L).forEach { store.enqueue(it, if (it == 3L) 20 else 10, 0) }
+        val calls = ArrayList<Long>()
+        OutboxRunner(store, { calls += it.workoutId; if (it.profileId == 10L) UploadResult.NeedsRelink else UploadResult.Transient("мережа") }, { 0 }).run()
+        assertEquals(listOf(1L, 3L), calls)
+        assertEquals(OutboxState.NEEDS_RELINK, store.get(2)!!.state)
+        OutboxRunner(store, { throw IllegalStateException() }, { 1_000_000 }).run()
+        assertEquals(OutboxProblem.UNEXPECTED, store.get(3)!!.problem)
     }
 
     @Test

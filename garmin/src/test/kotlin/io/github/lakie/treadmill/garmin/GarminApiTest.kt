@@ -55,13 +55,20 @@ class GarminApiTest {
     }
 
     @Test
-    fun consumerFallsBackToCacheWhenFileIsGone() {
-        server.enqueue(MockResponse().setResponseCode(404))
+    fun consumerCacheFirstNetworkOnlyOnRefresh() {
+        var saved: OAuthConsumer? = null
         val cache = object : ConsumerCache {
             override fun load() = OAuthConsumer("old", "olds")
-            override fun save(consumer: OAuthConsumer) = Unit
+            override fun save(consumer: OAuthConsumer) { saved = consumer }
         }
         assertEquals("old", api.consumer(cache).key)
+        assertEquals(0, server.requestCount, "копія є — мережу не смикаємо")
+        server.enqueue(json(200, """{"consumer_key":"new","consumer_secret":"news"}"""))
+        assertEquals("new", api.consumer(cache, refresh = true).key)
+        assertEquals("new", saved?.key)
+        assertEquals("new", api.consumer(cache).key)
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertFailsWith<GarminException.Http> { api.consumer(cache, refresh = true) }
     }
 
     @Test
@@ -132,6 +139,9 @@ class GarminApiTest {
         assertIs<UploadResult.Transient>(GarminApi.uploadResult(503, "<html/>"))
         assertIs<UploadResult.Transient>(GarminApi.uploadResult(429, ""))
         assertIs<UploadResult.Rejected>(GarminApi.uploadResult(400, ""))
+        assertIs<UploadResult.Rejected>(GarminApi.uploadResult(422, ""))
+        assertIs<UploadResult.Unexpected>(GarminApi.uploadResult(403, "<html>Cloudflare</html>"))
+        assertIs<UploadResult.Unexpected>(GarminApi.uploadResult(404, ""))
         assertIs<UploadResult.Rejected>(GarminApi.uploadResult(202, """{"detailedImportResult":{"failures":[{"messages":[{"code":100,"content":"bad"}]}]}}"""))
         assertIs<UploadResult.Unexpected>(GarminApi.uploadResult(200, "<html>new UI</html>"))
         assertIs<UploadResult.Unexpected>(GarminApi.uploadResult(200, """{"result":"ok"}"""))
@@ -184,6 +194,47 @@ class GarminApiTest {
         val r = GarminUploader(api, { consumer }, { now }).upload(tokens(expiresAt = 0), "w.tcx", ByteArray(1)) {}
         assertEquals(UploadResult.NeedsRelink, r)
         assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun uploaderRetriesRefreshWithFreshConsumer() {
+        server.enqueue(MockResponse().setResponseCode(401))
+        server.enqueue(json(200, """{"access_token":"A4","expires_in":3600}"""))
+        server.enqueue(json(200, """{"detailedImportResult":{"uploadId":8,"failures":[]}}"""))
+        val asked = ArrayList<Boolean>()
+        val r = GarminUploader(api, { refresh -> asked += refresh; if (refresh) OAuthConsumer("ck2", "cs2") else consumer }, { now })
+            .upload(tokens(expiresAt = 0), "w.tcx", ByteArray(1)) {}
+        assertEquals(UploadResult.Uploaded("8"), r)
+        assertEquals(listOf(false, true), asked)
+        server.takeRequest()
+        assertTrue("oauth_consumer_key=\"ck2\"" in server.takeRequest().getHeader("Authorization")!!)
+    }
+
+    @Test
+    fun refreshForbiddenOtherThanAuthIsUnexpectedNotRejected() {
+        server.enqueue(MockResponse().setResponseCode(404))
+        val r = GarminUploader(api, { consumer }, { now }).upload(tokens(expiresAt = 0), "w.tcx", ByteArray(1)) {}
+        assertIs<UploadResult.Unexpected>(r)
+    }
+
+    @Test
+    fun queueOfThreeWith403NeverRejected() {
+        val db = TestDb(java.sql.DriverManager.getConnection("jdbc:sqlite::memory:"))
+        db.exec("CREATE TABLE workout (id INTEGER PRIMARY KEY)")
+        val store = GarminOutboxStore(db).also { it.ensureTable() }
+        listOf(1L, 2L, 3L).forEach { store.enqueue(it, 10, now) }
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(403).setBody("<html>blocked</html>")) }
+        val uploader = GarminUploader(api, { consumer }, { now })
+        val runner = OutboxRunner(store, { uploader.upload(tokens(), "w${it.workoutId}.tcx", ByteArray(1)) {} }, { now })
+        runner.run()
+        assertEquals(1, server.requestCount, "прохід зупинився на неочікуваній відповіді")
+        now += OutboxPolicy.backoff(1)
+        runner.run()
+        runner.run()
+        val items = listOf(1L, 2L, 3L).map { store.get(it)!! }
+        assertTrue(items.none { it.state == OutboxState.REJECTED }, items.toString())
+        assertTrue(items.all { it.state == OutboxState.PENDING })
+        assertEquals(OutboxProblem.UNEXPECTED, items[0].problem)
     }
 
     @Test

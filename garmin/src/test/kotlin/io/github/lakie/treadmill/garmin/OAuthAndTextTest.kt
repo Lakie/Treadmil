@@ -75,6 +75,12 @@ class OAuthAndTextTest {
         assertNull(c.ticketFrom("https://sso.garmin.com/sso/embed?ticket=XX-1"))
         assertNull(c.ticketFrom("https://sso.garmin.com/sso/embed?ticket=ST-1%22%3E"))
         assertNull(c.ticketFrom("not a url"))
+        assertEquals("sso.garmin.com", c.ssoHost)
+        assertTrue(c.loginHostAllowed("https://sso.garmin.com/sso/signin?x=1"))
+        assertTrue(c.loginHostAllowed("https://connect.garmin.com/modern/"))
+        assertFalse(c.loginHostAllowed("https://www.garmin.com/"))
+        assertFalse(c.loginHostAllowed("http://sso.garmin.com/"))
+        assertFalse(c.loginHostAllowed("https://sso.garmin.com.evil.example/"))
     }
 
     @Test

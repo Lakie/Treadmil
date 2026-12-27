@@ -19,6 +19,7 @@ import android.webkit.WebViewDatabase
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Toast
 import io.github.lakie.treadmill.app.console.ConsoleRuntime
 import io.github.lakie.treadmill.app.ui.MATCH
 import io.github.lakie.treadmill.app.ui.Palette
@@ -108,11 +109,7 @@ class GarminActivity : Activity() {
                     "тільки ключі доступу, зашифровані на планшеті.",
                 Palette.TEXT_3, 22,
             )
-            text(
-                "Профілі без PIN: будь-хто біля консолі зможе надіслати тренування від імені цього " +
-                    "профілю (лише надіслати, не читати ваші дані в Garmin).",
-                Palette.WARN, 22,
-            )
+            noPinWarning()
             action("Під'єднати", Palette.PRIMARY, Palette.ON_PRIMARY) { startLogin() }
         } else {
             val df = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
@@ -127,11 +124,31 @@ class GarminActivity : Activity() {
             sync.problems[profileId]?.takeIf { it.isNotEmpty() }?.let { p ->
                 text("Проблема: " + p.joinToString("; ") { it.text }, Palette.WARN, 24)
             }
+            noPinWarning()
             val row = horizontal()
+            row.addView(button("Надіслати всі невдалі", 24) { retryFailed() }, lp(WRAP, dp(72)))
+            row.space(dp(16))
             row.addView(button("Під'єднати знову", 24) { startLogin() }, lp(WRAP, dp(72)))
             row.space(dp(16))
             row.addView(button("Від'єднати", 24, Palette.DANGER_BG, Palette.DANGER) { confirmUnlink() }, lp(WRAP, dp(72)))
             content.addView(row, lp(MATCH, WRAP).apply { topMargin = dp(16) })
+        }
+    }
+
+    private fun noPinWarning() {
+        text(
+            "Профілі без PIN: будь-хто біля консолі може надіслати тренування від імені цього профілю " +
+                "(лише надіслати, не читати ваші дані в Garmin), а також перепід'єднати профіль до " +
+                "іншого акаунта. Тренування, що ще не надіслані, в інший акаунт не перекидаються.",
+            Palette.WARN, 22,
+        )
+    }
+
+    private fun retryFailed() {
+        rt.garmin.retryFailed(profileId) { n ->
+            if (isFinishing) return@retryFailed
+            Toast.makeText(this, if (n == 0) "Невдалих тренувань немає" else "Знову в черзі: $n", Toast.LENGTH_LONG).show()
+            render()
         }
     }
 
@@ -192,8 +209,8 @@ class GarminActivity : Activity() {
             }
 
             override fun onPageFinished(view: WebView, url: String) {
-                if (catchTicket(url) || !allowed(url)) return
-                // Запасний шлях: стара сторінка SSO кладе адресу з квитком у HTML/JS, а не перенаправляє.
+                if (catchTicket(url) || !allowed(url) || Uri.parse(url).host != config.ssoHost) return
+                // Лише на sso.garmin.com. Запасний шлях: стара сторінка SSO кладе адресу з квитком у HTML/JS, а не перенаправляє.
                 view.evaluateJavascript(TICKET_JS) { v ->
                     val t = v?.trim('"').orEmpty()
                     if (t.isNotEmpty()) catchTicket("${config.service}?ticket=$t")
@@ -214,11 +231,8 @@ class GarminActivity : Activity() {
         w.loadUrl(config.signInUrl())
     }
 
-    private fun allowed(url: String): Boolean {
-        val u = Uri.parse(url)
-        val host = u.host ?: return false
-        return u.scheme == "https" && (host == "garmin.com" || host.endsWith(".garmin.com"))
-    }
+    /** Лише SSO і Connect через HTTPS ([GarminConfig.loginHostAllowed]); Cloudflare — у підресурсах, не переходах. */
+    private fun allowed(url: String): Boolean = config.loginHostAllowed(url)
 
     private fun catchTicket(url: String): Boolean {
         val ticket = config.ticketFrom(url) ?: return false

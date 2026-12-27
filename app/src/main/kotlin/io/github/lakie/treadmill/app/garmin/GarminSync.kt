@@ -24,7 +24,7 @@ import io.github.lakie.treadmill.garmin.GarminText
 import io.github.lakie.treadmill.garmin.GarminTokens
 import io.github.lakie.treadmill.garmin.GarminUploader
 import io.github.lakie.treadmill.garmin.OutboxItem
-import io.github.lakie.treadmill.garmin.OutboxPolicy
+import io.github.lakie.treadmill.garmin.OutboxRunner
 import io.github.lakie.treadmill.garmin.OutboxProblem
 import io.github.lakie.treadmill.garmin.UploadResult
 import io.github.lakie.treadmill.updater.BundledTrust
@@ -71,7 +71,7 @@ internal class GarminSync(
             .build()
     }
     private val api: GarminApi by lazy { GarminApi(http) }
-    private val uploader: GarminUploader by lazy { GarminUploader(api, { api.consumer(vault) }) }
+    private val uploader: GarminUploader by lazy { GarminUploader(api, { refresh -> api.consumer(vault, refresh) }) }
 
     /** Відкриті постійні проблеми: профіль → причини (для банера; оновлюється у фоні). */
     @Volatile
@@ -146,15 +146,19 @@ internal class GarminSync(
     fun link(profileId: Long, ticket: String, done: (String?) -> Unit) {
         bg.post {
             val error: String? = try {
-                val consumer = api.consumer(vault)
-                val raw = api.exchangeTicket(ticket, consumer)
+                val raw = exchange(ticket)
                 val label = GarminText.maskAccount(api.profileName(raw))
                 val tokens = GarminTokens(raw.oauth1Token, raw.oauth1Secret, raw.mfaToken, raw.accessToken, raw.accessExpiresAt, raw.linkedAt, label)
+                val previous = vault.load(profileId)?.accountLabel
                 if (!vault.save(profileId, tokens)) {
                     "Не вдалося зберегти ключі: сховище ключів Android недоступне"
                 } else {
                     linked = vault.linkedProfiles()
-                    guarded("черга") { store().relinked(profileId, System.currentTimeMillis()) }
+                    guarded("черга") {
+                        // Інший акаунт: старі недоставлені тренування в нього не перекидаємо.
+                        if (previous != null && previous != label) store().unlinked(profileId)
+                        else store().relinked(profileId, System.currentTimeMillis())
+                    }
                     null
                 }
             } catch (e: GarminException) {
@@ -172,6 +176,36 @@ internal class GarminSync(
             refreshProblems()
             main.post { done(error) }
             if (error == null) tick()
+        }
+    }
+
+    /** Квиток → токени; Garmin відхилив consumer (401/403) — ще раз зі свіжим файлом consumer. */
+    private fun exchange(ticket: String): GarminTokens {
+        val c = api.consumer(vault)
+        return try {
+            api.exchangeTicket(ticket, c)
+        } catch (e: GarminException.Http) {
+            if (e.code != 401 && e.code != 403) throw e
+            val fresh = try {
+                api.consumer(vault, refresh = true)
+            } catch (_: GarminException) {
+                throw e
+            }
+            if (fresh.key == c.key && fresh.secret == c.secret) throw e
+            api.exchangeTicket(ticket, fresh)
+        }
+    }
+
+    /** «Надіслати всі невдалі» (дотик людини). @return скільки тренувань повернуто в роботу. */
+    fun retryFailed(profileId: Long, done: (Int) -> Unit) {
+        if (!isLinked(profileId)) return done(0)
+        bg.post {
+            var n = 0
+            guarded("повтор") { n = store().retryFailed(profileId, System.currentTimeMillis()) }
+            changed()
+            refreshProblems()
+            main.post { done(n) }
+            tick()
         }
     }
 
@@ -212,22 +246,11 @@ internal class GarminSync(
     }
 
     private fun process(store: GarminOutboxStore) {
-        val needsRelink = HashSet<Long>()
-        for (item in store.due(System.currentTimeMillis())) {
-            if (!beltIdle()) return
-            val now = System.currentTimeMillis()
-            val result: UploadResult = if (item.profileId in needsRelink) {
-                UploadResult.NeedsRelink
-            } else {
-                upload(item)
-            }
-            if (result is UploadResult.NeedsRelink) needsRelink += item.profileId
-            store.update(OutboxPolicy.apply(item, result, now))
+        // Прохід зупиняється на тимчасовому збої й на неочікуваній відповіді (OutboxRunner).
+        OutboxRunner(store, ::upload, canContinue = beltIdle) { item, result ->
             Log.i(TAG, "тренування ${item.workoutId}: ${result.javaClass.simpleName}")
             changed()
-            // Мережа впала — решту не смикаємо, повторимо за паузою.
-            if (result is UploadResult.Transient) return
-        }
+        }.run()
     }
 
     private fun upload(item: OutboxItem): UploadResult {

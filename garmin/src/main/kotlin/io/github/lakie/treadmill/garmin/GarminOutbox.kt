@@ -142,15 +142,32 @@ public class GarminOutboxStore(private val db: SqlDb) {
         }
     }
 
-    /** Після нового входу: тренування, що чекали входу, — знову в чергу. */
+    /**
+     * Після нового входу в **той самий** акаунт: тренування, що чекали входу, і ті, що чекають
+     * повтору, — у роботу зараз. Відхилені Garmin ([OutboxState.REJECTED]) не чіпаємо: той самий файл
+     * він відхилить знову; для них — [retryFailed] з дотику людини.
+     */
     public fun relinked(profileId: Long, now: Long) {
         db.exec(
-            "UPDATE garmin_outbox SET state = ?, failures = 0, next_attempt_at = ?, queued_at = ?, error = NULL, problem = NULL WHERE profile_id = ? AND state = ?",
-            listOf(OutboxState.PENDING.name, now, now, profileId, OutboxState.NEEDS_RELINK.name),
+            "UPDATE garmin_outbox SET state = ?, failures = 0, next_attempt_at = ?, queued_at = ?, error = NULL, problem = NULL WHERE profile_id = ? AND state IN (?, ?)",
+            listOf(OutboxState.PENDING.name, now, now, profileId, OutboxState.NEEDS_RELINK.name, OutboxState.PENDING.name),
         )
     }
 
-    /** «Від'єднати»: недоставлене прибираємо, позначки «надіслано» лишаються. */
+    /** «Надіслати всі невдалі» (дотик людини): усе недоставлене профілю — у роботу зараз. */
+    public fun retryFailed(profileId: Long, now: Long): Int {
+        val n = select("WHERE profile_id = ? AND state <> ?", listOf(profileId.toString(), OutboxState.SENT.name)).size
+        db.exec(
+            "UPDATE garmin_outbox SET state = ?, failures = 0, next_attempt_at = ?, queued_at = ?, error = NULL, problem = NULL WHERE profile_id = ? AND state <> ?",
+            listOf(OutboxState.PENDING.name, now, now, profileId, OutboxState.SENT.name),
+        )
+        return n
+    }
+
+    /**
+     * «Від'єднати» або вхід в **інший** акаунт: недоставлене прибираємо (старі тренування не
+     * перекидаються в чужий акаунт), позначки «надіслано» лишаються.
+     */
     public fun unlinked(profileId: Long) {
         db.exec("DELETE FROM garmin_outbox WHERE profile_id = ? AND state <> ?", listOf(profileId, OutboxState.SENT.name))
     }
@@ -185,5 +202,36 @@ public class GarminOutboxStore(private val db: SqlDb) {
             error TEXT,
             problem TEXT
         )"""
+    }
+}
+
+/**
+ * Один прохід черги: тренування по черзі, доки [canContinue]. Профіль, що потребує входу, далі
+ * в цьому проході не смикаємо. Прохід зупиняється на тимчасовому збої і на неочікуваній відповіді:
+ * якщо Garmin щось змінив чи блокує, решта тренувань не отримує ту саму відповідь одне за одним.
+ */
+public class OutboxRunner(
+    private val store: GarminOutboxStore,
+    private val upload: (OutboxItem) -> UploadResult,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val canContinue: () -> Boolean = { true },
+    private val onItem: (OutboxItem, UploadResult) -> Unit = { _, _ -> },
+) {
+    public fun run(limit: Int = 20) {
+        val needsRelink = HashSet<Long>()
+        for (item in store.due(clock(), limit)) {
+            if (!canContinue()) return
+            val result = if (item.profileId in needsRelink) UploadResult.NeedsRelink else guard { upload(item) }
+            if (result is UploadResult.NeedsRelink) needsRelink += item.profileId
+            store.update(OutboxPolicy.apply(item, result, clock()))
+            onItem(item, result)
+            if (result is UploadResult.Transient || result is UploadResult.Unexpected) return
+        }
+    }
+
+    private fun guard(block: () -> UploadResult): UploadResult = try {
+        block()
+    } catch (e: RuntimeException) {
+        UploadResult.Unexpected(e.javaClass.simpleName)
     }
 }
