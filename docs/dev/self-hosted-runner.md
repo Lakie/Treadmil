@@ -31,7 +31,7 @@ GitHub не рекомендує self-hosted раннери для публіч�
 
 - Linux x64/arm64, `bash`, `git`, `curl`, `python3`, `unzip`.
 - **JDK 17** ставить сам workflow (`actions/setup-java`); потрібен доступ до інтернету.
-- **Android SDK:** якщо задано `ANDROID_HOME` (або `ANDROID_SDK_ROOT`) — використовується наявний; інакше workflow ставить SDK сам (`android-actions/setup-android`), що щоразу додає кілька хвилин (в ефемерному режимі — завжди). Для швидкості вбудуйте SDK в образ VM/контейнера (`platforms;android-36`, `build-tools;35.0.0`, `platform-tools`), прийміть ліцензії (`sdkmanager --licenses`) і пропишіть `ANDROID_HOME` у файлі `.env` теки раннера.
+- **Android SDK:** якщо задано `ANDROID_HOME` (або `ANDROID_SDK_ROOT`) — використовується наявний; інакше workflow ставить SDK сам (`android-actions/setup-android`), що щоразу додає кілька хвилин (в ефемерному режимі — завжди). Для швидкості вбудуйте SDK в образ VM/контейнера (`platforms;android-36`, `build-tools;35.0.0`, `platform-tools`, `ndk;27.0.12077973`, `cmake;3.22.1` — NDK і CMake потрібні модулю `:serial`), прийміть ліцензії (`sdkmanager --licenses`) і пропишіть `ANDROID_HOME` у файлі `.env` теки раннера.
 - Вільне місце: ~10 ГБ.
 
 ## У майбутньому (не реалізовано)
