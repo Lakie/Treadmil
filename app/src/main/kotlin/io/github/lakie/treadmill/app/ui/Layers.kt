@@ -1,5 +1,7 @@
 package io.github.lakie.treadmill.app.ui
 
+import android.widget.TextView
+import io.github.lakie.treadmill.api.TreadmillApi
 import io.github.lakie.treadmill.app.ui.HumanTap.Companion.onHumanTap
 import android.view.Gravity
 import android.view.View
@@ -49,6 +51,9 @@ class Layers(private val shell: Shell) {
     private val keyOutSaved = a.label("", 28, Palette.TEXT_2).apply { gravity = Gravity.CENTER }
 
     private val noLink = layer(Palette.BG)
+    private val emulatorKeyIn = a.button("Емулятор: ключ вставити", 24, Palette.SURFACE) {
+        Results.toast(a, rt.emulatorKey(TreadmillApi.KEY_INSERT))
+    }
     private var noLinkDismissed = false
 
     init {
@@ -138,11 +143,11 @@ class Layers(private val shell: Shell) {
 
     private fun buildKeyOut() {
         keyOut.foreground = rounded(0, 0, Palette.DANGER, a.dp(24))
-        val col = a.vertical(Gravity.CENTER)
-        col.addView(a.label("⚿", 160, Palette.DANGER))
-        col.addView(a.label("Ключ безпеки вийнято", 64, Palette.TEXT, bold = true))
+        val col = a.vertical(Gravity.CENTER).apply { setPadding(a.dp(72), a.dp(48), a.dp(72), a.dp(48)) } // текст не під рамкою
+        col.addView(centered(a.label("⚿", 160, Palette.DANGER)))
+        col.addView(centered(a.label("Ключ безпеки вийнято", 64, Palette.TEXT, bold = true)))
         col.space(a.dp(24))
-        col.addView(a.label("Доріжку зупинено. Вставте ключ на місце, щоб почати знову.", 32, Palette.TEXT_2))
+        col.addView(centered(a.label("Доріжку зупинено. Вставте ключ на місце, щоб почати знову.", 32, Palette.TEXT_2)))
         col.space(a.dp(16))
         col.addView(keyOutSaved)
         col.space(a.dp(48))
@@ -150,16 +155,19 @@ class Layers(private val shell: Shell) {
             rt.machine.keyInPlace()
             shell.render()
         }, lp(a.dp(400), a.dp(96)))
+        // Лише в режимі емулятора: «Діагностику» перекриває цей шар, а перевірці потрібно вставити ключ.
+        col.space(a.dp(24))
+        col.addView(emulatorKeyIn, lp(a.dp(400), a.dp(80)))
         keyOut.addView(col, flp(MATCH, MATCH, Gravity.CENTER))
     }
 
     private fun buildNoLink() {
-        val col = a.vertical(Gravity.CENTER)
-        col.addView(a.label("Немає зв'язку з доріжкою", 56, Palette.TEXT, bold = true))
+        val col = a.vertical(Gravity.CENTER).apply { setPadding(a.dp(72), a.dp(48), a.dp(72), a.dp(48)) }
+        col.addView(centered(a.label("Немає зв'язку з доріжкою", 56, Palette.TEXT, bold = true)))
         col.space(a.dp(24))
-        col.addView(a.label("Кнопки на панелі доріжки працюють як завжди — можна йти чи бігти.", 30, Palette.TEXT_2))
+        col.addView(centered(a.label("Кнопки на панелі доріжки працюють як завжди — можна йти чи бігти.", 30, Palette.TEXT_2)))
         col.space(a.dp(16))
-        col.addView(a.label("Пробуємо з'єднатися знову…", 26, Palette.TEXT_3))
+        col.addView(centered(a.label("Пробуємо з'єднатися знову…", 26, Palette.TEXT_3)))
         col.space(a.dp(48))
         val row = a.horizontal(Gravity.CENTER)
         row.addView(a.button("Застосунки", 28) {
@@ -180,6 +188,7 @@ class Layers(private val shell: Shell) {
         show(braking, screen.layer == Layer.BRAKING)
         show(summary, screen.layer == Layer.SUMMARY)
         show(keyOut, screen.layer == Layer.KEY_OUT)
+        emulatorKeyIn.visibility = if (rt.state?.transportMode == TreadmillApi.MODE_EMULATOR) View.VISIBLE else View.GONE
         show(noLink, screen.layer == Layer.NO_LINK && !noLinkDismissed)
         when (screen.layer) {
             Layer.COUNTDOWN -> renderCountdown(screen, t)
@@ -195,6 +204,8 @@ class Layers(private val shell: Shell) {
             else -> Unit
         }
     }
+
+    private fun centered(v: TextView): TextView = v.apply { gravity = Gravity.CENTER }
 
     fun anyVisible(): Boolean = listOf(countdown, braking, summary, keyOut, noLink).any { it.visibility == View.VISIBLE }
 

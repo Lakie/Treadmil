@@ -35,6 +35,7 @@ public class ScreenMachine {
     private var keyOutSummary: WorkoutSummary? = null
     private var lastBelt = Belt.UNKNOWN
     private var lastEvent = 0
+    private var keyConfirmed = false
     private var lastKeyRemoved = false
     private var brakingFrom = 0
     private var lastMovingSpeed = 0
@@ -77,7 +78,10 @@ public class ScreenMachine {
         // Ключ вийнято — на весь екран поверх усього, з будь-якого стану.
         val keyEdge = (t.eventCode == Telemetry.EVENT_KEY_REMOVED && lastEvent != Telemetry.EVENT_KEY_REMOVED) ||
             (t.keyRemovedSinceIdle && !lastKeyRemoved)
-        if (keyEdge) keyOut = true
+        if (keyEdge) {
+            keyOut = true
+            keyConfirmed = false
+        }
         if (keyOut && (belt == Belt.COUNTDOWN || belt == Belt.MOVING) && !t.keyRemovedSinceIdle) keyOut = false
 
         if (belt == Belt.MOVING) {
@@ -127,8 +131,15 @@ public class ScreenMachine {
         page = Page.HOME
     }
 
+    /**
+     * Підказка «Вставте ключ безпеки»: ключ виймали після останнього спокою, і людина ще не
+     * підтвердила «Ключ на місці» (клавіатура не повідомляє про вставлений ключ до наступного старту).
+     */
+    public fun keyHint(): Boolean = telemetry.keyRemovedSinceIdle && !keyConfirmed
+
     /** «Ключ на місці». */
     public fun keyInPlace() {
+        keyConfirmed = true
         keyOut = false
         keyOutSummary = null
         page = Page.HOME

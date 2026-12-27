@@ -90,7 +90,7 @@ class HomePage(shell: Shell) : PageView(shell) {
         quick.forEach { it.setActive(canStart) }
         startNote.text = when {
             t.link != LinkStatus.CONNECTED -> "Немає зв'язку з доріжкою — стартуйте кнопкою ▶ на панелі"
-            t.keyRemovedSinceIdle -> "Вставте ключ безпеки"
+            rt.machine.keyHint() -> "Вставте ключ безпеки"
             else -> ""
         }
     }

@@ -36,6 +36,7 @@ class SettingsPage(shell: Shell) : PageView(shell) {
     private val subButtons = LinkedHashMap<Section, TextView>()
     private var diag: TextView? = null
     private var emulatorSwitch: Switch? = null
+    private var emulatorKeys: View? = null
 
     private enum class Section(val title: String) {
         PROFILES("Профілі"),
@@ -67,11 +68,17 @@ class SettingsPage(shell: Shell) : PageView(shell) {
 
     override fun render() {
         val moving = rt.telemetry.belt != Belt.IDLE && rt.telemetry.belt != Belt.UNKNOWN
-        lock.visibility = if (moving) View.VISIBLE else View.GONE
-        content.setActive(!moving)
-        setChildrenEnabled(content, !moving)
-        diag?.text = diagnostics()
         val s = rt.state
+        // Під час бігу все заблоковано. Виняток — кнопки панелі емулятора в режимі EMULATOR:
+        // там немає людини на полотні, а перевіркам (наприклад, «Ключ вийняти» під час бігу) вони
+        // потрібні. Перемикач транспорту лишається заблокованим.
+        val emulatorKeysLive = moving && s?.transportMode == TreadmillApi.MODE_EMULATOR && emulatorKeys != null
+        lock.text = if (emulatorKeysLive) "Під час бігу — лише кнопки емулятора" else "Налаштування — після тренування. Зараз полотно рухається."
+        lock.visibility = if (moving) View.VISIBLE else View.GONE
+        content.setActive(!moving || emulatorKeysLive)
+        setChildrenEnabled(content, !moving)
+        if (emulatorKeysLive) emulatorKeys?.let { setChildrenEnabled(it, true) }
+        diag?.text = diagnostics()
         emulatorSwitch?.let { sw ->
             sw.setOnCheckedChangeListener(null)
             sw.isChecked = s?.transportMode == TreadmillApi.MODE_EMULATOR
@@ -93,6 +100,7 @@ class SettingsPage(shell: Shell) : PageView(shell) {
         content.removeAllViews()
         diag = null
         emulatorSwitch = null
+        emulatorKeys = null
         content.addView(a.label(s.title, 36, Palette.TEXT, bold = true), lp(WRAP, WRAP).apply { bottomMargin = a.dp(24) })
         when (s) {
             Section.PROFILES -> profiles()
@@ -238,8 +246,9 @@ class SettingsPage(shell: Shell) : PageView(shell) {
             "Ключ вийняти" to TreadmillApi.KEY_PULL,
             "Ключ вставити" to TreadmillApi.KEY_INSERT,
         ).forEach { (t, k) -> keys.addView(a.button(t, 22) { Results.toast(a, rt.emulatorKey(k)) }, lp(WRAP, a.dp(72)).apply { rightMargin = a.dp(12) }) }
-        text("Кнопки панелі емулятора (лише в режимі емулятора):", Palette.TEXT_3, 22)
+        text("Кнопки панелі емулятора (лише в режимі емулятора; доступні й під час бігу):", Palette.TEXT_3, 22)
         content.addView(keys, lp(WRAP, WRAP).apply { bottomMargin = a.dp(24) })
+        emulatorKeys = keys
         diag = a.label("", 22, Palette.TEXT_2).also { content.addView(it) }
     }
 

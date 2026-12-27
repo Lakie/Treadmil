@@ -163,7 +163,10 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
             Page.HISTORY to "☰\nІсторія",
             Page.SETTINGS to "⚙\nНалаштування",
         ).forEach { (page, text) ->
-            val b = a.button(text, 20, Palette.SURFACE, Palette.TEXT_2) { navigate(page) }.apply {
+            // Довгий підпис («Налаштування») не вміщався у вузьку смугу й переносився посеред слова.
+            val longest = text.lines().maxOf { it.length }
+            val b = a.button(text, if (longest > 10) 16 else 20, Palette.SURFACE, Palette.TEXT_2) { navigate(page) }.apply {
+                maxLines = 2
                 setLineSpacing(0f, 1.1f)
                 setPadding(0, a.dp(8), 0, a.dp(8))
             }
