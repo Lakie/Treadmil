@@ -315,4 +315,42 @@ class QaConsoleTest {
             .filter { (_, l) -> Regex("""\.\s*`?stop`?\s*\(""").containsMatchIn(l) }.toList()
         assertEquals(emptyList(), core)
     }
+
+    // ------------------------------------------------------------------ Події broadcast (етап 5)
+
+    @Test
+    fun `event detector - random frames give each event once per transition, link loss only after the link was seen, workouts alternate`() {
+        repeat(40) { seed ->
+            val r = Random(seed)
+            val d = ConsoleEventDetector()
+            var seen = false
+            var lostSent = false
+            var keyArmed = true
+            var lastWorkout: ConsoleEvent? = null
+            var active = false
+            repeat(2_000) {
+                val link = listOf(LinkStatus.CONNECTED, LinkStatus.CONNECTED, LinkStatus.STALE, LinkStatus.LOST).random(r)
+                val flag = r.nextInt(6) == 0
+                val ev = listOf(0, 0, 0, 1, 2, 5, 0x63).random(r)
+                if (r.nextInt(30) == 0) active = !active
+                val t = t(Belt.entries.random(r), event = ev, key = flag, link = link)
+                val out = d.onFrame(t, active)
+                assertEquals(out.size, out.toSet().size)
+                if (ConsoleEvent.LINK_LOST in out) {
+                    assertTrue(seen && !lostSent && link == LinkStatus.LOST, "сценарій $seed")
+                }
+                if (link == LinkStatus.LOST) lostSent = lostSent || seen else { seen = true; lostSent = false }
+                if (link != LinkStatus.LOST) {
+                    val key = flag || ev == Telemetry.EVENT_KEY_REMOVED
+                    assertEquals(key && keyArmed, ConsoleEvent.KEY_REMOVED in out, "сценарій $seed")
+                    keyArmed = !key
+                } else assertTrue(ConsoleEvent.KEY_REMOVED !in out)
+                out.filter { it == ConsoleEvent.WORKOUT_STARTED || it == ConsoleEvent.WORKOUT_ENDED }.forEach {
+                    assertTrue(it != lastWorkout, "сценарій $seed: $it двічі поспіль")
+                    if (lastWorkout == null) assertEquals(ConsoleEvent.WORKOUT_STARTED, it)
+                    lastWorkout = it
+                }
+            }
+        }
+    }
 }
