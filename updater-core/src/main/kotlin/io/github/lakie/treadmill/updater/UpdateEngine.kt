@@ -20,6 +20,20 @@ public interface Packages {
     public fun apkPath(packageName: String): String?
 }
 
+/**
+ * Вільне місце для OTA. `File.usableSpace` неіснуючого каталогу — 0 (так OTA назавжди
+ * відкладалась з «мало місця: 0 байтів» на свіжому встановленні, R804, 27.12.2026), тож спершу
+ * створюємо каталог, а якщо не вийшло — міряємо найближчий наявний батьківський.
+ */
+public object FreeSpace {
+    public fun of(dir: File): Long {
+        dir.mkdirs()
+        var d: File? = dir.absoluteFile
+        while (d != null && !d.isDirectory) d = d.parentFile
+        return d?.usableSpace ?: 0L
+    }
+}
+
 public data class InstallResult(val success: Boolean, val output: String)
 
 /**
@@ -106,7 +120,7 @@ public class UpdateEngine(
     private val store: UpdateStore,
     private val gate: () -> TreadmillGate,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val freeBytes: () -> Long = { config.workDir.usableSpace },
+    private val freeBytes: () -> Long = { FreeSpace.of(config.workDir) },
     /**
      * Перед встановленням :app (Р7.6): `ITreadmill.prepareForUpdate()` — сервіс перевіряє спокій
      * сам і закриває порт без STOP. `false` — сервіс відмовив (доріжка не в спокої): відкладаємо.

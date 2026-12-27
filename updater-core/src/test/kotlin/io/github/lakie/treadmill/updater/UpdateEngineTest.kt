@@ -121,6 +121,20 @@ class UpdateEngineTest {
     }
 
     @Test
+    fun `fresh install - the work dir does not exist yet, free space is still measured and the update goes`() {
+        http.publish(manifestJson(1042))
+        installer.installAs = { appPkg to 1042 }
+        val work = File(dir, "fresh/files/ota")
+        assertTrue(!work.exists())
+        val e = UpdateEngine(
+            EngineConfig("Lakie/Treadmil", verifier, appPkg, updPkg, 1041, workDir = work),
+            http, packages, installer, store, gate = { gate }, clock = { now }, log = { logs += it },
+        )
+        assertEquals(CheckOutcome.INSTALLED, e.check(), logs.joinToString("\n"))
+        assertTrue(logs.none { it.contains("мало місця") })
+    }
+
+    @Test
     fun `OTA disabled without a key, nothing is fetched`() {
         assertEquals(CheckOutcome.DISABLED, engine(verifierOverride = null).check())
         assertTrue(http.requested.isEmpty())
