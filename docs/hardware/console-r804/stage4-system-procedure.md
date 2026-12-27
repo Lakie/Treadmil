@@ -1,17 +1,40 @@
 # Етап 4: зміни `/system` на R804 — письмова процедура з відкатом
 
-- Статус: **чернетка процедури, нічого не виконано.** На пристрої за цим документом нічого не робилось.
-- **Виконання — лише окремим рішенням замовника**, після П4 (розділ 3) і рев'ю цього документа. ADR 0001 вимагає цю процедуру до виконання (Р11 етап 4, «Вето»).
-- Дата: 2026-12-27. Джерела: ADR 0001 (Р7.5, Р7.8, Р11, Р12.2), `docs/dev/known-debt.md`, `android.md`, `android-upgrade.md` §3.1, `tablet-run-2026-12-27/`.
+- Статус: **процедура, нічого не виконано.** П4 зібрано 2026-12-27 (`stage4-p4-output.md`), крім повтору md5 після перезавантаження і П4-16.
+- **Виконання — лише окремим рішенням замовника**, після рев'ю цього документа. ADR 0001 вимагає цю процедуру до виконання (Р11 етап 4, «Вето»).
+- **Рішення замовника (2026-12-27): порт `ttyS3` поки не закриваємо, root не закриваємо.** Етап 4 — **лише З1** (агент як priv-app, спосіб b). З2 (варіанти A і B) і З3 описано на майбутнє і в цей етап не входять.
+- Дата: 2026-12-27. Джерела: ADR 0001 (Р7.5, Р7.8, Р11, Р12.2), `docs/dev/known-debt.md`, `android.md`, `android-upgrade.md` §3.1, `tablet-run-2026-12-27/`, `stage4-p4-output.md`.
 - Позначка **[?]** — не перевірено на R804. Біля кожної такої позначки є команда для перевірки.
+
+## 0. Результати П4 (2026-12-27) і що з них випливає
+
+| Що | Результат | Наслідок |
+|---|---|---|
+| dm-verity | `ro.boot.veritymode` порожній, `/dev/block/dm-*` немає, `/verity_key` немає, у fstab для `/system` — `wait,resize,check`, без `verify` | remount `/system` у rw можливий без `disable-verity` |
+| `/system` | ext4, `ro`, з `…/by-name/system`; вільно 455 МБ | місця вдосталь |
+| Розділи | `BN=/dev/block/platform/ff0f0000.rksdmmc/by-name`; `boot` = p6, початок 106496, 65536 секторів (32 МБ); `system` = p11, початок 737280, 3563520 секторів; `kernel` = p5; `recovery` = p7 | конкретні значення підставлено в кроки 1 і 7 |
+| `0777` на `ttyS3` | задає **лише** `/ueventd.rk30board.rc:57` (`/dev/ttyS3 0777 system system`); у `init*.rc` і `/system/**/*.sh` про `ttyS3` нічого немає | варіант A (хук) був би дієвим; не виконується за рішенням замовника |
+| Хук | `service flash_recovery /system/bin/install-recovery.sh` (`class main`, `oneshot`) є в `/init.rc:691`; самого `install-recovery.sh` немає | місце для хука вільне (на майбутнє) |
+| Формат `boot` | **`KRNL`** (Rockchip): `4b52 4e4c` + довжина LE `0x001bbc6c` + gzip. `kernel` теж `KRNL` | для варіанта B — шлях `KRNL` (розділ 6.2) |
+| Інструменти | `restorecon` (toybox), `log` (toolbox), `md5sum`, `sha1sum`, `stat`, `cpio`; **`sha256sum` немає** | на пристрої — `md5sum`/`sha1sum`; SHA-256 рахуємо на Mac |
+| Пакети | консоль `userId=10071`, агент `userId=10064`, обидва `versionCode=1084` у `/data/app`; `OTA_SIGNAL` і `TREADMILL_ADMIN` видано | крок 3 видаляє агента з `/data` |
+| Бібліотека агента | `lib/armeabi-v7a/libtreadmill_serial.so` — `Stored` (без стиснення) | Android 6 може взяти її прямо з APK; копію в `lib/arm/` все одно кладемо |
+| priv-app | теки `root root 0755`, мітка `u:object_r:system_file:s0` | очікувана мітка нашої теки після `restorecon` |
+| su | `-rwsr-sr-x root root`, рядки AOSP su: `not allowed`, `usage: su [UID[,GID[,GID2]...]] [COMMAND [ARG...]]`; з uid застосунку — `not allowed` (П7) | **su — AOSP-шний, пускає лише root і shell.** Ризик Р12.2 зменшено (ADR оновлено) |
+| Platform-сертифікат (П4-15) | `Owner` як у AOSP test-key, але SHA-256 `2D:37:0C:21:…:7D:35:22` ≠ AOSP `platform.x509.pem` (`android-6.0.1_r81`) `C8:A2:E9:BC:…:19:2A:B8` | **не test-key**: підписатися platform-ключем не можна. Критерій П4-15 — лише за відбитком |
+| md5 до перезавантаження | `boot` `557a00561722cad25f0750e9db13b8f1`, `system` `48bf489fcde54e78887fdf1342ca66ab` | **відкрито:** повтор після перезавантаження (П4-9). fstab має `resize,check` для `/system` — e2fsck/resize2fs під час завантаження теоретично можуть змінити байти |
+
+Критерії Go: 1, 2, 3, 5 — виконано; **4 — відкрито** (md5 після перезавантаження).
 
 ## 1. Що змінюємо і навіщо
 
 | # | Зміна | Де | Навіщо | Відкат |
 |---|---|---|---|---|
 | З1 | Агент `:updater` як priv-app (спосіб b, Р7.5) | `/system/priv-app/TreadmillUpdater/` | тихе встановлення OTA без діалогу і без su. П7 = FAIL: `su 0` з uid застосунку заборонено, тож спосіб a неможливий | видалити теку, перезавантажити |
-| З2 | Звуження прав `/dev/ttyS3` з `0777` до `0660 <uid консолі>:<uid агента>` | варіант A: `/system/bin/install-recovery.sh` (лише `/system`); варіант B: ramdisk розділу `boot` | застосунок без root не відкриває порт доріжки (Р7.5, Р12.2 п.3) | варіант A — прибрати скрипт; B — записати назад бекап `boot` |
-| З3 | Вимкнути «Невідомі джерела» | `settings secure install_non_market_apps = 0` | менше сторонніх APK (Р12.2 п.2) | `settings put … 1` |
+| З2 *(на майбутнє, не в етапі 4)* | Звуження прав `/dev/ttyS3` з `0777` до `0660 <uid консолі>:<uid агента>` | варіант A: `/system/bin/install-recovery.sh` (лише `/system`); варіант B: ramdisk розділу `boot` | застосунок без root не відкриває порт доріжки (Р7.5, Р12.2 п.3) | варіант A — прибрати скрипт; B — записати назад бекап `boot` |
+| З3 *(окремим рішенням)* | Вимкнути «Невідомі джерела» | `settings secure install_non_market_apps = 0` | менше сторонніх APK (Р12.2 п.2) | `settings put … 1` |
+
+Етап 4 за рішенням замовника = **лише З1**. З2 і З3 лишаються в документі, щоб їх не довелося писати заново.
 
 Чого не робимо: не чіпаємо `uboot`, `trust`, `parameter`, `misc`, `kernel`, `resource`, `recovery`. su не закриваємо (рішення 11). Підпис platform-ключем не використовуємо.
 
@@ -32,7 +55,7 @@
 | `init.rc`: `service flash_recovery /system/bin/install-recovery.sh` — `class main`, `oneshot`, від root. `fs_config`: `install-recovery.sh` має права `0750 root:root` | `system/core/rootdir/init.rc`, `libcutils/fs_config.c` | хук для прав `ttyS3` можна поставити, не чіпаючи `boot` (варіант A) |
 | Сервіс без власного SELinux-домену в Android 6 init лише попереджає («needs a SELinux domain defined») і все одно запускає | `system/core/init/init.cpp` | неправильна мітка файлу не зупинить хук. Мітку все одно відновлюємо (`restorecon`) |
 | ueventd читає `/ueventd.rc` і `/ueventd.<ro.hardware>.rc` з ramdisk | `system/core/init/ueventd.cpp` | варіант B — правка ramdisk розділу `boot` |
-| AOSP su: `system/xbin/su` у `fs_config` — `04750 root:shell`. На R804 права `-rwsr-sr-x root root`, але з uid застосунку `su: not allowed` (П7) | `fs_config.c`; звіт `tablet-run-2026-12-27/report.md` | su на цій збірці, найімовірніше, AOSP-шний: дозволяє лише root і shell **[?]**. Отже, теза Р12.2 «будь-який застосунок може отримати root» на R804 **не підтверджується**. Перевірка: П4-14 |
+| AOSP su: `system/xbin/su` у `fs_config` — `04750 root:shell`. На R804 права `-rwsr-sr-x root root`, рядки бінарника — AOSP su (`not allowed`, `usage: su [UID[,GID…]] [COMMAND…]`), з uid застосунку `su: not allowed` (П7) | `fs_config.c`; `tablet-run-2026-12-27/report.md`; `stage4-p4-output.md` П4-14 | su пускає лише root і shell (adb). Теза Р12.2 «будь-який застосунок може отримати root» на R804 **не підтверджується**; ризик зменшено в ADR |
 
 ### Що дає і чого не дає підпис priv-app нашим ключем (не platform)
 
@@ -46,7 +69,7 @@
 - **Обмеження:**
   - Оновлення агента в `/data` мусить мати той самий сертифікат, що й копія в `/system`. Перехід на інший ключ (форк) потребує повторного remount.
   - Відкотити агента нижче за versionCode копії в `/system` не вийде: при завантаженні PMS віддає перевагу новішій системній копії.
-- **Platform test-key (П3).** Якщо platform-сертифікат збірки — відкритий AOSP test-key, будь-хто може підписати APK як «платформа». Це наявна діра прошивки, вона не пов'язана з цим етапом. Перевірка — П4-15.
+- **Platform-сертифікат (П3) — не AOSP test-key** (П4-15, 2026-12-27): `Owner` той самий, але SHA-256 інший. Тож підписатися platform-ключем не можемо ні ми, ні сторонні; шлях «системний застосунок з platform-підписом» закритий, лишається priv-app з нашим ключем.
 
 ## 3. П4 — перевірки лише для читання (замовник виконує і надсилає вивід)
 
@@ -93,7 +116,7 @@ adb shell "su 0 dd if=$BN/kernel bs=16 count=1 2>/dev/null" | od -A x -t x1z
 # П4-7. Розташування розділів (для вирізання з повного образу і для rkdeveloptool)
 for n in 5 6 7 11; do echo "p$n: $(adb shell cat /sys/block/mmcblk0/mmcblk0p$n/start /sys/block/mmcblk0/mmcblk0p$n/size | tr -d '\r' | tr '\n' ' ')"; done
 
-# П4-8. Інструменти на пристрої: md5sum/sha256sum, restorecon, log, stat
+# П4-8. Інструменти на пристрої: md5sum/sha1sum (sha256sum на R804 немає), restorecon, log, stat
 adb shell "toybox 2>/dev/null | tr ' ' '\n' | grep -xE 'md5sum|sha1sum|sha256sum|stat|chown|cp'"
 adb shell ls -l /system/bin/restorecon /system/bin/log /system/bin/toybox /system/bin/toolbox 2>&1
 
@@ -125,21 +148,23 @@ adb shell "su 0 strings /system/xbin/su" | grep -iE 'not allowed|usage|uid' | he
 # П4-15. П3: чи platform-сертифікат = AOSP test-key (на Mac; відбиток не секрет)
 adb pull /system/framework/framework-res.apk /tmp/fw-res.apk
 keytool -printcert -jarfile /tmp/fw-res.apk | grep -E 'Owner|SHA256'
-#   AOSP test-key platform: Owner містить "O=Android, … CN=Android, EMAILADDRESS=android@android.com"
+#   Порівнювати ЛИШЕ SHA-256 з build/target/product/security/platform.x509.pem AOSP android-6.0.1_r81:
+#   openssl x509 -in platform.x509.pem -noout -fingerprint -sha256      # C8:A2:E9:BC:…:19:2A:B8
+#   Owner не критерій: на R804 він збігається з AOSP, а відбиток — ні (2D:37:0C:21:…:7D:35:22)
 
 # П4-16. Loader-режим, навчально, лише читання (android-upgrade.md §3.1), потрібне лише для варіанта B:
 #   кнопка UPD при подачі живлення → на Mac:
 #   rkdeveloptool ld        # має бути "Loader" (не "Maskrom")
 #   rkdeveloptool rfi       # інформація про flash
-#   rkdeveloptool rl <start p6> 64 boot-head.img   # порівняти з тими ж секторами образу (П4-7)
+#   rkdeveloptool rl 106496 64 boot-head.img       # = dd if=r804-mmcblk0.img bs=512 skip=106496 count=64 (початок boot, KRNL)
 #   rkdeveloptool rd        # перезавантаження
 ```
 
-**Критерії Go для етапу 4:**
+**Критерії Go для етапу 4** (стан на 2026-12-27 — розділ 0):
 1. veritymode порожній, `/system` змонтовано з `/dev/block/...by-name/system` (не `dm-*`), у fstab немає `verify`.
 2. `/system` — ext4, вільно ≥ 10 МБ.
-3. Відомо, звідки береться `0777`. Якщо `chmod 0777 /dev/ttyS3` стоїть у `on property:sys.boot_completed=1` чи іншій пізній секції, він перекриє хук варіанта A — тоді лише варіант B.
-4. md5 `boot` і `system` однакові до й після перезавантаження.
+3. *(лише для З2)* Відомо, звідки береться `0777`. Якщо `chmod 0777 /dev/ttyS3` стоїть у `on property:sys.boot_completed=1` чи іншій пізній секції, він перекриє хук варіанта A — тоді лише варіант B.
+4. md5 `boot` і `system` однакові до й після перезавантаження. **Відкрито.** Якщо різняться (fstab `resize,check`) — відкат перевіряємо не md5 розділу, а рівнем 1 і вмістом файлів.
 5. Є `restorecon` і `md5sum`.
 
 Якщо будь-що не так — процедуру доповнюємо, а не імпровізуємо на пристрої.
@@ -156,14 +181,14 @@ keytool -printcert -jarfile /tmp/fw-res.apk | grep -E 'Owner|SHA256'
    - downgrade для відкату.
    
    APK взято з релізу, sha256 збігається з `manifest.json`.
-4. Код консолі й агента вміє працювати з портом `0660 <консоль>:<агент>`. Агент читає порт лише зондом, коли сервіс недоступний (Р7.5): власник — uid консолі, група — uid агента, бо процес застосунку має gid, що дорівнює його uid.
+4. *(лише для З2, не в етапі 4)* Код консолі й агента вміє працювати з портом `0660 <консоль>:<агент>`. Агент читає порт лише зондом, коли сервіс недоступний (Р7.5): власник — uid консолі, група — uid агента, бо процес застосунку має gid, що дорівнює його uid.
 5. **Безпека доріжки:** полотно стоїть, на полотні нікого, **ключ безпеки вийнято** (клавіатура не запустить полотно). Краще від'єднати планшет від доріжки.
 6. Стабільне живлення планшета: обрив під час запису `boot` (варіант B) — це вже Loader-режим.
 7. На Mac: `adb`, `md5`/`shasum`, `unzip`. Для варіанта B — `rkdeveloptool`, зібраний і перевірений навчальним читанням (П4-16).
 
 Позначення в командах (Mac):
 ```sh
-BN=$(adb shell 'ls -d /dev/block/platform/*/by-name' | tr -d '\r')
+BN=/dev/block/platform/ff0f0000.rksdmmc/by-name   # з П4-0
 APP=io.github.lakie.treadmill
 UPD=io.github.lakie.treadmill.updater
 D=/system/priv-app/TreadmillUpdater
@@ -179,16 +204,17 @@ B=~/r804-backup-stage4          # тека бекапу цього етапу
 ```sh
 bash tools/r804-backup/backup.sh "$B"                 # повний mmcblk0 + sha256 (скрипт робить adb root)
 adb shell "su 0 md5sum $BN/boot $BN/system $BN/recovery $BN/kernel" | tee "$B/partitions.md5"
-# вирізати розділи з повного образу; start/size — з П4-7 (у секторах по 512)
-dd if="$B/r804-mmcblk0.img" of="$B/boot.img"   bs=512 skip=<start p6>  count=<size p6>
-dd if="$B/r804-mmcblk0.img" of="$B/system.img" bs=512 skip=<start p11> count=<size p11>
-md5 -q "$B/boot.img" "$B/system.img"                  # Linux: md5sum
+# вирізати розділи з повного образу; start/size з П4-7 (сектори по 512): p6 106496/65536, p11 737280/3563520
+dd if="$B/r804-mmcblk0.img" of="$B/boot.img"   bs=512 skip=106496 count=65536
+dd if="$B/r804-mmcblk0.img" of="$B/system.img" bs=512 skip=737280 count=3563520
+md5 -q "$B/boot.img" "$B/system.img"                  # Linux: md5sum; на планшеті sha256sum немає, тому звіряємо md5
+shasum -a 256 "$B/boot.img" "$B/system.img" > "$B/partitions.sha256"   # SHA-256 — лише на Mac
 # файли, які змінимо (якщо існують)
 adb shell "su 0 cat /system/bin/install-recovery.sh" > "$B/install-recovery.sh.orig" 2>&1
 adb shell "su 0 sh -c 'cat /ueventd.rc'" > "$B/ueventd.rc"
 adb shell settings get secure install_non_market_apps > "$B/unknown-sources.txt"
 ```
-- **Перевірка:** md5 `boot.img` і `system.img` збігаються з `partitions.md5`. Sha256 повного образу записано. Дві офлайн-копії теки `$B`.
+- **Перевірка:** md5 `boot.img` і `system.img` збігаються з `partitions.md5` (еталон П4 до змін: `boot` `557a0056…b8f1`, `system` `48bf489f…66ab`; якщо `system` інший — див. відкритий критерій Go 4). Sha256 повного образу записано. Дві офлайн-копії теки `$B`.
 - **Відкат:** не потрібен, нічого не змінено.
 
 ### Крок 2. Go / No-go
@@ -228,8 +254,8 @@ adb shell rm /data/local/tmp/treadmill-updater.apk /data/local/tmp/libtreadmill_
   - `adb shell "su 0 md5sum $D/TreadmillUpdater.apk"` дорівнює `md5 -q treadmill-updater.apk`.
 - **Відкат:** `adb shell "su 0 rm -r $D"` (при rw).
 
-### Крок 6. Звуження прав `ttyS3` (З2)
-Варіант A — розділ 6.1, варіант B — розділ 6.2.
+### Крок 6. Звуження прав `ttyS3` (З2) — **пропускається**
+За рішенням замовника (2026-12-27) порт поки не закриваємо. Варіанти A і B — розділ 6, на майбутнє.
 
 ### Крок 7. `/system` → ro
 ```sh
@@ -247,11 +273,11 @@ adb shell dumpsys package $UPD | grep -E 'codePath|flags=|privateFlags|nativeLib
 #   очікуємо: flags=[ SYSTEM ... ], privateFlags=[ PRIVILEGED ], primaryCpuAbi=armeabi-v7a,
 #             android.permission.INSTALL_PACKAGES: granted=true
 adb shell dumpsys package $APP | grep OTA_SIGNAL            # granted=true; інакше: adb install -r treadmill-app.apk
-adb shell ls -l /dev/ttyS3                                 # crw-rw---- u0_a<консоль> u0_a<агент>
+adb shell ls -l /dev/ttyS3                                 # без З2 лишається crwxrwxrwx system system
 adb logcat -d | grep -E 'treadmill-tty|needs a SELinux domain'
 adb shell ps -Z | grep treadmill
 ```
-- **Перевірка «чужий без root не відкриє»:** відкрити порт лише на читання від uid будь-якого стороннього застосунку (наприклад, Chrome; uid — з `dumpsys package com.android.chrome | grep userId`):
+- *(лише з З2, на майбутнє)* **Перевірка «чужий без root не відкриє»:** відкрити порт лише на читання від uid будь-якого стороннього застосунку (наприклад, Chrome; uid — з `dumpsys package com.android.chrome | grep userId`):
   ```sh
   adb shell "su <uid chrome> sh -c 'exec 3</dev/ttyS3 && echo OPENED || echo DENIED'"   # очікуємо DENIED
   ```
@@ -264,7 +290,7 @@ adb shell ps -Z | grep treadmill
 3. Самооновлення агента → `pm path $UPD` вказує на `/data/app/...`, `INSTALL_PACKAGES: granted=true` лишається.
 - **Відкат:** розділ 7, рівень 1.
 
-### Крок 10. «Невідомі джерела» вимкнути (З3) — лише після кроку 9
+### Крок 10. «Невідомі джерела» вимкнути (З3) — **окремим рішенням**, не раніше за крок 9
 ```sh
 adb shell settings put secure install_non_market_apps 0
 ```
@@ -274,11 +300,13 @@ adb shell settings put secure install_non_market_apps 0
 ### Крок 11. Друге перезавантаження і підсумок
 Повторити перевірки кроку 8. Записати md5 `system` і `boot` після змін — це нові еталони.
 
-## 6. Звуження прав `/dev/ttyS3`
+## 6. Звуження прав `/dev/ttyS3` — на майбутнє, не в етапі 4
+
+За П4 права `0777` задає лише `/ueventd.rk30board.rc:57`, `install-recovery.sh` немає, `flash_recovery` є — варіант A технічно можливий. Виконувати лише окремим рішенням замовника.
 
 Власник — консоль (`:app`, процес `:link`), група — агент. uid застосунків видає Android при встановленні, тож вони різні на кожному пристрої й змінюються після видалення та повторного встановлення. Тому uid **не вписуємо** в образ, а читаємо при кожному завантаженні з `/data/system/packages.list`.
 
-### 6.1. Варіант A (рекомендовано): хук у `/system`, `boot` не чіпаємо
+### 6.1. Варіант A (рекомендовано, коли З2 вирішать робити): хук у `/system`, `boot` не чіпаємо
 
 Механізм: `flash_recovery` з `init.rc` запускає `/system/bin/install-recovery.sh` від root один раз за завантаження, у `class main`. На цей момент `/data` уже змонтовано, а `ueventd` уже створив `ttyS3`, тож потім права більше не скидає: пристрій статичний. Сторонні застосунки стартують пізніше, ніж `system_server` у тому ж класі.
 
@@ -330,10 +358,8 @@ adb shell "su 0 sh -c '
 
 Передумова: П4-16 (навчальне читання в Loader-режимі) пройдено, бо зламаний ramdisk може не дати піднятися навіть `adbd`.
 
-1. **Формат** (П4-6): `ANDROID!` — стандартний boot image AOSP; `KRNL` — ramdisk у контейнері Rockchip (окремий розділ `kernel` p5 на це натякає) **[?]**.
+1. **Формат** (П4-6, 2026-12-27): **`KRNL`** — ramdisk у контейнері Rockchip: `4b52 4e4c` («KRNL»), довжина `6c bc 1b 00` = 0x001bbc6c = 1 817 708 байтів (LE), далі gzip (`1f 8b`), за ним 4 байти CRC Rockchip. Ядро — окремо в `kernel` (p5, теж `KRNL`), його не чіпаємо. Інструменти AOSP (`unpackbootimg`, `abootimg`, `mkbootimg`) **не підходять**.
 2. **Розпакувати копію `$B/boot.img`** (на Linux):
-   - `ANDROID!`: `unpackbootimg -i boot.img` (або `abootimg -x`). Зберегти base, pagesize, cmdline, offsets;
-   - `KRNL`: 4 байти магії, 4 байти довжини (LE), gzip-cpio, 4 байти CRC:
      ```sh
      len=$(od -A n -t u4 -j 4 -N 4 boot.img | tr -d ' ')
      tail -c +9 boot.img | head -c "$len" > ramdisk.cpio.gz
@@ -341,9 +367,9 @@ adb shell "su 0 sh -c '
      ```
 3. **Правка:** лише рядок `ttyS3` в `r/ueventd.<hw>.rc` (або `chmod` в `r/init.<hw>.rc`). `diff -r` проти розпакованого оригіналу — одна зміна.
 4. **Запакувати:** `(cd r && find . | sort | cpio -o -H newc -R 0:0 | gzip -9) > new.cpio.gz`. Права файлів зберігаються з розпакування; власник — root.
-   - `KRNL`: `rkcrc -k new.cpio.gz boot-new.img` (`rkflashtool`);
-   - `ANDROID!`: `mkbootimg` з тими самими параметрами.
-   - Розмір `boot-new.img` ≤ розміру розділу (П4-7).
+   - `rkcrc -k new.cpio.gz boot-new.img` (з `rkflashtool`, open source) — додає заголовок `KRNL`, довжину і CRC;
+   - контроль інструмента до будь-якого запису: `rkcrc -k ramdisk.cpio.gz same.img` з **незміненого** ramdisk має дати файл, байт-у-байт рівний першим `len+12` байтам `boot.img` (`cmp`). Не збігається — інструмент не той, стоп;
+   - розмір `boot-new.img` ≤ 32 МБ (розділ p6, 65536 секторів).
 5. **Контроль без запису:** розпакувати `boot-new.img` тим самим способом → `diff -r` з `r/` порожній.
 6. **Запис** (полотно стоїть, живлення стабільне):
    ```sh
@@ -360,9 +386,9 @@ adb shell "su 0 sh -c '
 
 | Рівень | Коли | Як |
 |---|---|---|
-| **1. Файли через adb** | Android завантажується | `remount,rw` → `rm -r /system/priv-app/TreadmillUpdater` → повернути `install-recovery.sh` з `$B` (або видалити наш) → `sync`, `remount,ro` → `settings put secure install_non_market_apps <значення з $B>` → перезавантаження → `adb install -r treadmill-updater.apk` (збірка зі способом c). Якщо агент встигнув оновитися через OTA, його копія в `/data` лишиться звичайним застосунком без привілеїв (AOSP PMS). Тоді `adb uninstall $UPD` і встановити заново |
+| **1. Файли через adb** | Android завантажується | `remount,rw` → `rm -r /system/priv-app/TreadmillUpdater` → (лише якщо робили З2) видалити наш `install-recovery.sh` (штатного на R804 немає) → `sync`, `remount,ro` → (лише якщо робили З3) `settings put secure install_non_market_apps <значення з $B>` → перезавантаження → `adb install -r treadmill-updater.apk` (збірка зі способом c). Якщо агент встигнув оновитися через OTA, його копія в `/data` лишиться звичайним застосунком без привілеїв (AOSP PMS). Тоді `adb uninstall $UPD` і встановити заново |
 | **2. Розділи з образу через adb** | Android завантажується, але стан `/system` чи `boot` невідомий | `boot`: `adb push "$B/boot.img" /data/local/tmp/` → `su 0 dd of=$BN/boot` → `sync`. `system` (1,7 ГБ): потрібне місце в `/data` (П4-3). `/system` змонтований ro: `su 0 dd if=/data/local/tmp/system.img of=$BN/system bs=1048576 && sync && reboot`. Після завантаження md5 розділу = md5 з кроку 1. Якщо місця немає — рівень 3 |
-| **3. Loader / MaskROM** | не завантажується або не піднімається adb | Кнопка `UPD` при подачі живлення → `rkdeveloptool ld` (`Loader`) → по розділу: `rkdeveloptool wl <start p6> "$B/boot.img"`, `rkdeveloptool wl <start p11> "$B/system.img"` → `rkdeveloptool rd`. Адресацію секторів у Loader-режимі перед записом перевірити читанням: `rkdeveloptool rl <start> 64 x.img` має збігтися з тими ж секторами образу **[?]**. Повний образ: `rkdeveloptool wl 0 "$B/r804-mmcblk0.img"` (усе разом з `/data`). Без лоадера на eMMC плата сама падає в MaskROM: `rkdeveloptool db rk3368_loader.bin` (з `rkbin`, `boot_merger RKBOOT/RK3368MINIALL.ini`), далі так само. Аналоги: `upgrade_tool ld / wl <сектор> <файл> / rd` (Linux, Rockchip), RKDevTool (Windows, «Write by address»). Подробиці — `android-upgrade.md` §3.1 |
+| **3. Loader / MaskROM** | не завантажується або не піднімається adb | Кнопка `UPD` при подачі живлення → `rkdeveloptool ld` (`Loader`) → по розділу: `rkdeveloptool wl 106496 "$B/boot.img"`, `rkdeveloptool wl 737280 "$B/system.img"` → `rkdeveloptool rd`. Адресацію секторів у Loader-режимі перед записом перевірити читанням: `rkdeveloptool rl <start> 64 x.img` має збігтися з тими ж секторами образу **[?]**. Повний образ: `rkdeveloptool wl 0 "$B/r804-mmcblk0.img"` (усе разом з `/data`). Без лоадера на eMMC плата сама падає в MaskROM: `rkdeveloptool db rk3368_loader.bin` (з `rkbin`, `boot_merger RKBOOT/RK3368MINIALL.ini`), далі так само. Аналоги: `upgrade_tool ld / wl <сектор> <файл> / rd` (Linux, Rockchip), RKDevTool (Windows, «Write by address»). Подробиці — `android-upgrade.md` §3.1 |
 
 Рівень 3 — єдиний, що працює без Android. Тому для варіанта B він має бути відрепетирований читанням (П4-16) до запису.
 
@@ -371,32 +397,32 @@ adb shell "su 0 sh -c '
 1. Після **двох** перезавантажень: агент — `SYSTEM` + `PRIVILEGED`, `INSTALL_PACKAGES: granted=true`, бібліотека знаходиться (зонд порту працює).
 2. OTA консолі ставиться тихо, без діалогу і без su, лише при `IDLE`. Під час руху відкладається (гейт Р7.4 не змінився).
 3. Відкат агентом (downgrade) працює без діалогу. Самооновлення агента зберігає привілеї.
-4. `ls -l /dev/ttyS3` → `0660 <консоль>:<агент>`. Сторонній uid без root: `DENIED`. Консоль відкриває порт, агент — зонд на читання.
-5. `install_non_market_apps = 0`. Запасний спосіб c від агента працює (діалог без «невідомих джерел»).
-6. Відкат перевірено: рівень 1 виконано і повторно застосовано на пристрої, або md5 розділів після відкату = md5 кроку 1 **на образі**. Для варіанта B — також навчальне читання рівня 3.
+4. Права `ttyS3` не змінились (`crwxrwxrwx system system`), консоль відкриває порт як раніше.
+5. Відкат перевірено: рівень 1 виконано і повторно застосовано на пристрої, або md5 розділів після відкату = md5 кроку 1 **на образі** (якщо критерій Go 4 підтвердить, що md5 `system` стабільний між завантаженнями).
+6. *(на майбутнє, З2/З3)* `ttyS3` → `0660 <консоль>:<агент>`, сторонній uid — `DENIED`; `install_non_market_apps = 0` і запасний спосіб c працює; для варіанта B — навчальне читання рівня 3.
 7. Звіт `stage4-run-<дата>.md` з виводом усіх перевірок, без серійних номерів.
 
 ## 9. Ризики
 
 | Ризик | Ймовірність / вплив | Пом'якшення |
 |---|---|---|
-| Bootloop після правки ramdisk (варіант B) | середня / високий | Варіант A за замовчуванням. B — лише після П4-16, з бекапом `boot` і перевіркою `diff -r` перепакованого образу |
+| Bootloop після правки ramdisk (варіант B, на майбутнє) | середня / високий | Варіант A за замовчуванням. B — лише після П4-16, з бекапом `boot` і перевіркою `diff -r` перепакованого образу |
 | Bootloop після змін `/system` (варіант A) | низька / середній: adb піднімається раніше за `system_server` | рівень 1 через adb. Хук закінчується `exit 0`, помилка в ньому завантаження не зупиняє |
-| dm-verity увімкнено, а `/system` змінено | низька на цій збірці **[?]** / високий | П4-2. Якщо verity є — стоп, окреме рішення (`adb disable-verity` змінює метадані) |
+| dm-verity увімкнено, а `/system` змінено | за П4 verity немає / — | повторити П4-2 перед виконанням |
 | Агент не отримав `INSTALL_PACKAGES` (не та тека, `/data`-копія затінила, немає `uses-permission`) | середня / низький | крок 3, перевірка кроку 8. Спосіб c лишається |
 | Бібліотека агента не знайдена (`UnsatisfiedLinkError`) | середня / низький | `lib/arm/` поруч з APK (розділ 2). Перевірка `nativeLibraryDir` |
 | Новий uid після перевстановлення → порт закритий до перезавантаження | висока при перевстановленні / низький | у провізіонуванні — перезавантаження після встановлення. Діагностика порту на екрані «Оновлення» (`known-debt.md`) |
-| Пізній `chmod 0777` перекриває хук | невідомо **[?]** / середній | П4-4 → варіант B |
+| Пізній `chmod 0777` перекриває хук (З2) | за П4 — немає (лише `ueventd.rk30board.rc:57`) / — | — |
 | Зміна ключа підпису (форк) | — / середній | системну копію агента замінити повторним remount, інакше `INSTALL_FAILED_UPDATE_INCOMPATIBLE` |
-| Platform test-key (П3) | невідомо / високий, не залежить від етапу | П4-15. Окреме обговорення, поза цим етапом |
+| Platform-ключ (П3) | за П4 — не AOSP test-key / — | системного підпису немає ні в нас, ні в сторонніх; працюємо як priv-app з нашим ключем |
 | Обрив живлення під час `dd` у `boot` | низька / високий | стабільне живлення; рівень 3 |
-| Root-застосунок обходить звуження прав | низька, бо su, найімовірніше, лише для shell (П4-14) / високий | Р12.2: детектор чужого власника порту (`/proc/*/fd`) |
+| Сторонній застосунок пише в `ttyS3` (порт лишається `0777` за рішенням замовника) | низька / високий | su пускає лише root і shell (П4-14, П7), тож root застосунки не отримують; лишається доступ без root через `0777`. Р12.2: детектор чужого власника порту, З2 — коли замовник вирішить |
 
-## 10. Відкриті питання (перевіряються П4, не блокують написання)
+## 10. Відкриті питання
 
-- Формат `boot` (`ANDROID!` чи `KRNL`) — П4-6.
-- Мітки SELinux після `restorecon` (`install_recovery_exec`, `system_file`) — кроки 5–6.
-- Чи змінює монтування ro байти `system` (для перевірки відкату за md5) — П4-9.
+- ~~Формат `boot`~~ — `KRNL` (П4-6, закрито).
+- Мітки SELinux після `restorecon` (`system_file` для priv-app; `install_recovery_exec` — лише для З2) — крок 5.
+- **Чи змінює завантаження байти `system`** (fstab `resize,check`) — повтор md5 після перезавантаження (П4-9, критерій Go 4). Відкрито.
 - Адресація секторів `rkdeveloptool` у Loader-режимі (фізичні чи зі зсувом) — П4-16.
 - Downgrade через `PackageInstaller` з прихованим `installFlags` — крок 9.
 - Домен SELinux priv-app з нашим ключем — крок 8 (`ps -Z`).
