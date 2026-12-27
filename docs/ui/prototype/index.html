@@ -238,7 +238,8 @@ canvas.chart{width:100%;height:100%;display:block}
 .fa-bar .track{flex:1;height:8px;background:#555;border-radius:4px}
 .fa-bar .track i{display:block;width:38%;height:100%;background:#e33;border-radius:4px}
 .appcd{position:absolute;left:50%;top:50%;width:420px;height:420px;margin:-210px 0 0 -210px;border-radius:50%;background:rgba(11,15,20,.55);border:10px solid rgba(56,211,242,.6);display:none;flex-direction:column;align-items:center;justify-content:center;gap:8px;pointer-events:none}
-.appcd .num{font-size:260px;color:rgba(56,211,242,.92)}
+.appcd .num{font-size:260px;color:var(--speed)}
+.appcd{opacity:.8}
 .appcd small{font-size:22px;color:#E6EDF3;text-align:center;max-width:300px}
 .counting .appcd{display:flex}
 .vpaused{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.6);padding:16px 28px;border-radius:16px;font-size:26px;color:#eee;display:none}
@@ -246,6 +247,47 @@ canvas.chart{width:100%;height:100%;display:block}
 .appbrake{position:absolute;left:50%;top:96px;transform:translateX(-50%);background:rgba(11,15,20,.88);border-radius:999px;padding:16px 32px;font-size:28px;display:none;white-space:nowrap}
 .appbrake .num{color:var(--speed);font-size:36px}
 .braking .appbrake{display:block}
+
+/* Позначки, нативний застосунок + тонка панель, компаньйон */
+.warnbadge{display:block;font-size:20px;color:var(--warn);font-weight:500;line-height:1.2}
+.ovbar2{position:absolute;left:0;right:0;bottom:0;height:104px;background:rgba(11,15,20,.94);border-top:2px solid var(--line);display:flex;align-items:center;gap:20px;padding:0 16px}
+.ovbar2 .ovm{display:flex;flex-direction:column;gap:2px;min-width:110px}
+.ovbar2 .ovm .label{font-size:20px}
+.ovbar2 .ovm .num{font-size:48px}
+.ovctl{display:flex;align-items:center;gap:8px}
+.ovctl .cstep{width:72px;height:72px}
+.ovctl .cstep svg{width:40px;height:40px}
+.ovctl .v{width:96px;text-align:center;display:flex;flex-direction:column}
+.ovctl .v .num{font-size:44px}
+.ovctl .v > span:last-child{font-size:20px;color:var(--text-2)}
+.ovbar2 .ovb{margin:0;height:72px}
+.ovbar2 .ovb.go{background:var(--primary);color:var(--primary-text);width:200px;justify-content:center}
+.ovbar2 .ovb.stop{width:200px;justify-content:center}
+.ovbar2 .hide{width:72px;padding:0;justify-content:center}
+.ovtab{position:absolute;right:16px;bottom:16px;height:72px;border-radius:36px;background:rgba(11,15,20,.92);border:2px solid var(--line);display:none;align-items:center;gap:18px;padding:0 10px 0 26px;font-size:30px}
+.ovtab .num{font-size:36px}
+.ovtab button{width:56px;height:56px;border-radius:28px;background:var(--surface-2);display:flex;align-items:center;justify-content:center}
+.ovtab svg{width:30px;height:30px}
+#overlay.hid .ovbar2{display:none}
+#overlay.hid .ovtab{display:flex}
+.ovcd{position:absolute;left:50%;top:46%;width:520px;height:520px;margin:-260px 0 0 -260px;border-radius:50%;background:rgba(11,15,20,.5);border:12px solid rgba(56,211,242,.55);display:none;flex-direction:column;align-items:center;justify-content:center;gap:8px;opacity:.8;pointer-events:none}
+.ovcd .num{font-size:320px;color:var(--speed)}
+.ovcd small{font-size:24px;color:#E6EDF3;text-align:center;max-width:380px}
+#overlay.counting .ovcd{display:flex}
+.ovbrake{position:absolute;left:50%;top:150px;transform:translateX(-50%);background:rgba(11,15,20,.88);border-radius:999px;padding:16px 32px;font-size:28px;display:none;white-space:nowrap}
+.ovbrake .num{color:var(--speed);font-size:36px}
+#overlay.braking .ovbrake{display:block}
+.fa-chrome{position:absolute;left:0;right:0;top:0;height:64px;background:#dee1e6;color:#333;display:flex;align-items:center;gap:16px;padding:0 20px;font-size:24px}
+.fa-chrome .url{flex:1;height:44px;border-radius:22px;background:#fff;display:flex;align-items:center;padding:0 20px;color:#202124}
+.compstate{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:24px;text-align:center;background:var(--bg);padding:48px}
+.compstate svg.big{width:140px;height:140px}
+.compstate h2{font-size:56px}
+.compstate p{font-size:28px;color:var(--text-2);max-width:1000px;line-height:1.4}
+.compstate ol{font-size:26px;color:var(--text-2);text-align:left;line-height:1.6;max-width:900px;padding-left:36px}
+.spinner{width:96px;height:96px;border-radius:50%;border:10px solid var(--surface-3);border-top-color:var(--speed);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.spinner{animation:none}}
+.audchip{display:inline-flex;align-items:center;gap:10px;height:56px;padding:0 20px;border-radius:28px;background:var(--surface-2);font-size:var(--t-min)}
 
 /* ===== Профілі ===== */
 #profiles .body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-5)}
@@ -443,7 +485,7 @@ canvas.chart{width:100%;height:100%;display:block}
       <div class="card" style="flex:1">
         <div class="label">Застосунки</div>
         <div class="apps">
-          <button class="app" data-act="openapp" data-app="YouTube"><i style="background:#C4302B">▶</i>YouTube</button>
+          <button class="app" data-act="openapp" data-app="YouTube"><i style="background:#C4302B">▶</i>YouTube<small class="warnbadge">у Chrome · може не працювати</small></button>
           <button class="app" data-act="openapp" data-app="Netflix"><i style="background:#8E1015">N</i>Netflix</button>
           <button class="app" data-act="openapp" data-app="Kinomap"><i style="background:#1E6FD9">K</i>Kinomap</button>
           <button class="app" data-act="openapp" data-app="Chrome"><i style="background:#3B6EC2">C</i>Chrome</button>
@@ -456,7 +498,7 @@ canvas.chart{width:100%;height:100%;display:block}
   <div id="drawer" role="dialog" aria-label="Усі застосунки">
     <div style="display:flex;align-items:center;gap:24px;margin-bottom:32px"><button class="sbtn" data-act="drawer"><svg><use href="#i-back"/></svg>Назад</button><span style="font-size:44px;font-weight:600">Усі застосунки</span></div>
     <div class="apps">
-      <button class="app" data-act="openapp" data-app="YouTube"><i style="background:#C4302B">▶</i>YouTube</button><button class="app" data-act="openapp" data-app="Netflix"><i style="background:#8E1015">N</i>Netflix</button><button class="app" data-act="openapp" data-app="Kinomap"><i style="background:#1E6FD9">K</i>Kinomap</button><button class="app" data-act="openapp" data-app="Chrome"><i style="background:#3B6EC2">C</i>Chrome</button><button class="app" data-act="openapp" data-app="Play Маркет"><i style="background:#0F7B5F">▷</i>Play Маркет</button><button class="app"><i style="background:#3B5998">f</i>Facebook</button>
+      <button class="app" data-act="openapp" data-app="YouTube"><i style="background:#C4302B">▶</i>YouTube<small class="warnbadge">у Chrome · може не працювати</small></button><button class="app" data-act="openapp" data-app="Netflix"><i style="background:#8E1015">N</i>Netflix</button><button class="app" data-act="openapp" data-app="Kinomap"><i style="background:#1E6FD9">K</i>Kinomap</button><button class="app" data-act="openapp" data-app="Chrome"><i style="background:#3B6EC2">C</i>Chrome</button><button class="app" data-act="openapp" data-app="Play Маркет"><i style="background:#0F7B5F">▷</i>Play Маркет</button><button class="app"><i style="background:#3B5998">f</i>Facebook</button>
       <button class="app"><i style="background:#555">⚙</i>Налаштування Android</button><button class="app"><i style="background:#6B4">F</i>Файли</button><button class="app"><i style="background:#B23">G</i>Gmail</button><button class="app"><i style="background:#444">L</i>Стандартний лаунчер</button>
     </div>
   </div>
@@ -495,10 +537,11 @@ canvas.chart{width:100%;height:100%;display:block}
         </div>
         <canvas class="chart" data-chart width="1060" height="420" data-tabpane="chart"></canvas>
         <div class="mediagrid" data-tabpane="media" style="display:none">
-          <button class="app" data-act="openapp" data-app="YouTube"><i style="background:#C4302B">▶</i>YouTube</button>
+          <button class="app" data-act="openapp" data-app="YouTube"><i style="background:#C4302B">▶</i>YouTube<small class="warnbadge">у Chrome · може не працювати</small></button>
           <button class="app" data-act="openapp" data-app="Netflix"><i style="background:#8E1015">N</i>Netflix</button>
           <button class="app" data-act="openapp" data-app="Kinomap"><i style="background:#1E6FD9">K</i>Kinomap</button>
           <button class="app" data-act="openapp" data-app="Chrome"><i style="background:#3B6EC2">C</i>Chrome</button>
+          <button class="app" data-act="opencomp" style="grid-column:1/-1;height:150px;flex-direction:row;gap:20px"><i style="background:#2A3A55"><svg style="width:36px;height:36px"><use href="#i-media"/></svg></i><span style="text-align:left">YouTube з компаньйона<small class="warnbadge" style="display:block;margin-top:6px">режим компаньйона · після v1 · у центральному вікні</small></span></button>
         </div>
         <div data-tabpane="prog" style="display:none;flex:1;flex-direction:column;justify-content:center;gap:24px;padding:0 8px">
           <div style="font-size:40px;font-weight:600">Ручний режим — програми немає</div>
@@ -515,10 +558,29 @@ canvas.chart{width:100%;height:100%;display:block}
       </div>
       <div class="appwin" aria-label="Застосунок у вікні консолі">
         <div class="fakeapp">
-          <div class="fa-top"><b data-v="appname">YouTube</b><span>Чужий застосунок у центральному вікні консолі</span></div>
+          <div class="fa-top"><b>YouTube</b><span>Стрім із компаньйона Raspberry Pi · 720p · дотики пересилаються · режим компаньйона (після v1)</span></div>
           <div class="fa-video"></div>
           <div class="fa-bar"><span>12:04</span><div class="track"><i></i></div><span>31:40</span><span data-v="vstate">⏸</span><span>⚙</span></div>
           <div class="vpaused">Відео на паузі — торкніться ▶ у застосунку</div>
+        </div>
+        <div class="compstate" data-comp="off">
+          <svg class="big" style="color:var(--text-3)"><use href="#i-unlink"/></svg>
+          <h2>Компаньйон не під'єднано</h2>
+          <p>YouTube Premium тут працює через окремий мінікомп'ютер-компаньйон.</p>
+          <ol><li>Під'єднайте компаньйон кабелем до консолі (USB-Ethernet).</li><li>Увімкніть його живлення — запуск триває до хвилини.</li><li>Консоль знайде його сама.</li></ol>
+          <div style="display:flex;gap:16px"><button class="btn" data-act="compretry">Шукати знову</button><button class="btn ghost" data-act="compsettings">Налаштування компаньйона</button></div>
+        </div>
+        <div class="compstate" data-comp="connecting">
+          <div class="spinner" aria-hidden="true"></div>
+          <h2>З'єднуємося з компаньйоном…</h2>
+          <p>Адреса 192.168.77.2 · запускаємо браузер і стрім. Зазвичай 10–30 секунд.</p>
+          <button class="btn ghost" data-act="tab" data-tab="chart">Скасувати</button>
+        </div>
+        <div class="compstate" data-comp="nosignal">
+          <svg class="big" style="color:var(--warn)"><use href="#i-warn"/></svg>
+          <h2>Немає сигналу від компаньйона</h2>
+          <p>Зв'язок є, але відео не надходить. Пробуємо перезапустити стрім… Тренування й керування працюють як завжди.</p>
+          <div style="display:flex;gap:16px"><button class="btn" data-act="compretry">Перезапустити стрім</button><button class="btn ghost" data-act="tab" data-tab="chart">До графіка</button></div>
         </div>
         <div class="appcd" aria-live="assertive"><span class="num" data-v="cd">3</span><small>Полотно рушить повільно — 0,3 км/год</small></div>
         <div class="appbrake"><b>Зупиняємось…</b> <span class="num" data-v="speed">4,1</span> км/год · тримайтеся за поручні</div>
@@ -730,23 +792,32 @@ canvas.chart{width:100%;height:100%;display:block}
 </section>
 
 <!-- 8. ОВЕРЛЕЙ -->
-<section class="screen" id="overlay" aria-label="Оверлей поверх іншого застосунку">
+<section class="screen" id="overlay" aria-label="Нативний застосунок на весь екран">
   <div class="foreign">
     <div class="video"></div>
-    <div class="tag">Чужий застосунок (відео, Kinomap тощо) — на весь екран</div>
+    <div class="fa-chrome" data-chromebar><span>‹ ›</span><div class="url">m.youtube.com</div><span>⋮</span></div>
+    <div class="tag" style="top:96px" data-v="apptag">Netflix — на весь екран (нативний застосунок)</div>
     <div class="vbar"><span>12:04</span><div class="track"><i></i></div><span>31:40</span></div>
   </div>
-  <div class="ovbar" role="region" aria-label="Тренування триває">
-    <div class="ovm c-speed"><span class="label">Швидкість, км/год</span><span class="num" data-v="speed">6,0</span></div>
+  <div class="ovbrake"><b>Зупиняємось…</b> <span class="num" data-v="speed">4,1</span> км/год · тримайтеся за поручні</div>
+  <div class="ovcd" aria-live="assertive"><span class="num" data-v="cd">3</span><small>Полотно рушить повільно — 0,3 км/год</small></div>
+  <div class="ovbar2" role="region" aria-label="Панель тренування">
+    <div class="ovctl c-incline"><button class="cstep" data-act="in-" aria-label="Нахил мінус"><svg><use href="#i-down"/></svg></button><div class="v"><span class="num"><span data-v="incl">3</span>%</span><span>нахил</span></div><button class="cstep" data-act="in+" aria-label="Нахил плюс"><svg><use href="#i-up"/></svg></button></div>
     <div class="ovm"><span class="label">Час</span><span class="num" data-v="time">18:42</span></div>
-    <div class="ovm"><span class="label">Дистанція, км</span><span class="num" data-v="dist">1,87</span></div>
-    <div class="ovm" data-hr><span class="label">Пульс</span><span style="display:flex;align-items:center;gap:10px"><svg class="heart" data-heart style="width:40px;height:40px"><use href="#i-heart"/></svg><span class="num" data-v="hr">128</span></span></div>
+    <div class="ovm"><span class="label">Км</span><span class="num" data-v="dist">1,87</span></div>
+    <div class="ovm" data-hr><span class="label">Пульс</span><span style="display:flex;align-items:center;gap:8px"><svg class="heart" data-heart style="width:36px;height:36px"><use href="#i-heart"/></svg><span class="num" data-v="hr">128</span></span></div>
+    <div class="ovctl c-speed"><button class="cstep" data-act="sp-" aria-label="Швидкість мінус"><svg><use href="#i-minus"/></svg></button><div class="v"><span class="num" data-v="speed">6,0</span><span>км/год</span></div><button class="cstep" data-act="sp+" aria-label="Швидкість плюс"><svg><use href="#i-plus"/></svg></button></div>
     <span style="flex:1"></span>
     <button class="ovb" data-act="back"><svg><use href="#i-open"/></svg>Повернутися</button>
-    <button class="ovb stop" data-act="stop"><svg><use href="#i-stop"/></svg>Стоп</button>
+    <button class="ovb stop" data-act="ovmain" id="ovMain"><svg><use id="ovMainIco" href="#i-stop"/></svg><span data-v="ovmainlbl">Стоп</span></button>
+    <button class="ovb hide" data-act="ovhide" aria-label="Сховати панель"><svg><use href="#i-down"/></svg></button>
   </div>
-  <div class="ovnote"><b>Запасний варіант</b> — якщо вбудувати чужий застосунок у центральне вікно консолі технічно не вдасться (залежить від спайку). Тонка панель унизу на всю ширину: чотири числа, «Повернутися» і «Стоп» одним дотиком. Мінус: перекриває смугу перемотування відеозастосунку.</div>
+  <div class="ovtab" role="region" aria-label="Панель тренування схована">
+    <span class="num c-speed" data-v="speed">6,0</span><span class="num" data-v="time">18:42</span>
+    <button data-act="ovhide" aria-label="Показати панель"><svg><use href="#i-up"/></svg></button>
+  </div>
 </section>
+
 
 <!-- 9. ІСТОРІЯ -->
 <section class="screen" id="history" aria-label="Історія">
@@ -779,7 +850,7 @@ canvas.chart{width:100%;height:100%;display:block}
   <div class="sbar" data-sbar="sub" data-title="Налаштування"></div>
   <div class="body">
     <div class="nav" id="setnav">
-      <button data-act="panel" data-panel="prof" aria-current="true">Профіль</button><button data-act="panel" data-panel="screen">Екран тренування</button><button data-act="panel" data-panel="upd">Оновлення</button><button data-act="panel" data-panel="sync">Історія і синхронізація</button><button data-act="panel" data-panel="android">Android і застосунки</button><button data-act="panel" data-panel="about">Про доріжку</button>
+      <button data-act="panel" data-panel="prof" aria-current="true">Профіль</button><button data-act="panel" data-panel="screen">Екран тренування</button><button data-act="panel" data-panel="upd">Оновлення</button><button data-act="panel" data-panel="sync">Історія і синхронізація</button><button data-act="panel" data-panel="comp">Компаньйон і звук</button><button data-act="panel" data-panel="android">Android і застосунки</button><button data-act="panel" data-panel="about">Про доріжку</button>
     </div>
     <div>
     <div class="set setpanel on" data-setpanel="prof">
@@ -801,6 +872,15 @@ canvas.chart{width:100%;height:100%;display:block}
       <div class="notice info" id="updNoteIdle"><svg><use href="#i-download"/></svg><div>Оновлення встановлюється лише тоді, коли доріжка стоїть. Під час установлення (≈ 1 хв) доріжку не запускайте — консоль перезапуститься сама.</div></div>
       <div class="notice warn" id="updNoteRun" style="display:none"><svg><use href="#i-warn"/></svg><div><b>Зараз іде тренування.</b> Оновлення завантажиться у фоні, а встановити його можна буде після стопу.</div></div>
       <div class="srow"><div class="t">Встановлювати автоматично<span>Уночі, коли доріжка стоїть понад 30 хв</span></div><div class="seg"><button aria-pressed="true">Так</button><button>Ні</button></div></div>
+    </div>
+    <div class="set setpanel" data-setpanel="comp">
+      <div class="label" style="margin-left:8px">Компаньйон — YouTube Premium у центральному вікні <span style="text-transform:none;letter-spacing:0;color:var(--warn)">· після v1</span></div>
+      <div class="srow"><div class="t">Компаньйон<span>Raspberry Pi 4, кабелем до консолі</span></div><div class="seg" id="compSeg"><button data-act="compon" data-on="1" aria-pressed="true">Увімкнено</button><button data-act="compon" data-on="0" aria-pressed="false">Вимкнено</button></div></div>
+      <div class="srow"><div class="t">Стан<span data-v="compdetail">720p · 30 к/с · затримка 120 мс</span></div><span class="chip" style="font-size:var(--t-min);padding:8px 16px;border-radius:999px;background:var(--surface-2)" data-v="compstate">● Під'єднано</span></div>
+      <div class="srow"><div class="t">Адреса<span>Автоматично через USB-Ethernet · 192.168.77.2</span></div><button class="btn" style="height:80px">Змінити</button></div>
+      <div class="label" style="margin:16px 0 0 8px">Звук стріму — один вихід за раз</div>
+      <div class="srow"><div class="t">Куди йде звук<span>«Динаміки консолі» — також BT-навушники, спарені з консоллю</span></div><div class="seg" id="audSeg"><button data-act="aud" data-a="console" aria-pressed="true">Динаміки консолі</button><button data-act="aud" data-a="bt" aria-pressed="false">Bluetooth компаньйона</button></div></div>
+      <div class="notice info"><svg><use href="#i-warn"/></svg><div>Звук ніколи не грає з двох виходів одночасно. Якщо зв'язок з компаньйоном зникне, він сам повернеться до «Динаміки консолі».</div></div>
     </div>
     <div class="set setpanel" data-setpanel="sync">
       <div class="label" style="margin-left:8px">Історія і синхронізація</div>
@@ -850,13 +930,13 @@ canvas.chart{width:100%;height:100%;display:block}
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
 const VIEWS=[
   ['home','1 Лаунчер'],['profiles','Профілі'],['countdown','2 Відлік'],['wA2','3 Тренування A2 · Пульт знизу (реком.)'],['wA','4 A · По краях'],['wB','5 B · Табло'],['wC','6 C · Фокус'],
-  ['braking','Гальмування'],['summary','7 Підсумок'],['key','8 Ключ вийнято'],['nolink','9 Немає зв\'язку'],['wA2app','0 Медіа у вікні (ціль)'],['overlay','Запасний: панель знизу'],
+  ['braking','Гальмування'],['summary','7 Підсумок'],['key','8 Ключ вийнято'],['nolink','9 Немає зв\'язку'],['overlay','0 Нативний застосунок + панель'],['wA2app','Компаньйон у вікні (після v1)'],
   ['history','Історія'],['settings','Налаштування'],['programs','Програми'],['updating','Оновлення']];
-const KEYMAP={'1':'home','2':'countdown','3':'wA2','4':'wA','5':'wB','6':'wC','7':'summary','8':'key','9':'nolink','0':'wA2app'};
+const KEYMAP={'1':'home','2':'countdown','3':'wA2','4':'wA','5':'wB','6':'wC','7':'summary','8':'key','9':'nolink','0':'overlay'};
 const PROFILES=[{n:'Олег',c:'#38D3F2',l:'учора, 4,12 км'},{n:'Марина',c:'#FFB547',l:'24 грудня, 3,50 км'},{n:'Гість',c:'#B4BFCC',l:'без історії'}];
 
 // ---------- Стан ----------
-const S={mode:'idle',view:'home',concept:'A2',app:'YouTube',prof:0,upd:true,updPct:0,tab:'chart',resume:0,speed:0,target:0,incl:0,inclAct:0,t:0,dist:0,kcal:0,elev:0,
+const S={mode:'idle',view:'home',concept:'A2',app:'YouTube',comp:'ok',compOn:true,aud:'console',ret:'comp',prof:0,upd:true,updPct:0,tab:'chart',resume:0,speed:0,target:0,incl:0,inclAct:0,t:0,dist:0,kcal:0,elev:0,
   hands:true,handT:6,relT:0,hr:0,beatAcc:0,beat:false,cd:3,cdT:0,quick:null,brakeFrom:0,link:true,retry:3,
   hist:[],hrSum:0,hrN:0,focus:0,summary:null};
 
@@ -897,15 +977,23 @@ function act(a,el){
     case 'drawer': $('#drawer').classList.toggle('on'); break;
     case 'drawer-home': go('home'); $('#drawer').classList.add('on'); break;
     case 'mini': $('#overlay').classList.toggle('mini'); break;
-    case 'back': go(runView()); break;
+    case 'back': if(S.mode==='idle'){go('home')}else{S.tab='chart';go(runView());syncTab()} break;
     case 'apps': if(S.mode==='run'||S.mode==='paused'){S.tab='media';go(runView());syncTab()}else{go('home');$('#drawer').classList.add('on')} break;
     case 'cycle': S.focus=(S.focus+1)%4; break;
     case 'sheet': { const sh=$('#cSheet'); sh.classList.add('on'); clearTimeout(act._t); act._t=setTimeout(()=>sh.classList.remove('on'),5000); } break;
     case 'settings': go('settings'); break;
     case 'updopen': go('settings'); setPanel('upd'); break;
     case 'home': go((S.mode==='run'||S.mode==='paused')&&S.view!=='home'?runView():'home'); break;
-    case 'openapp': S.vp=false; S.app=el.dataset.app; S.tab='app'; S.concept='A2'; syncConcept(); go('wA2'); syncTab(); break;
-    case 'backapp': S.mode='idle';S.speed=0;S.target=0;S.incl=0;S.inclAct=0;S.t=0;S.dist=0;S.kcal=0;S.elev=0;S.hr=0; S.tab='app'; go('wA2'); syncTab(); break;
+    case 'openapp': S.vp=false; S.app=el.dataset.app; S.ret='overlay'; $('#overlay').classList.remove('hid'); go('overlay'); break;
+    case 'opencomp': S.vp=false; S.app='YouTube'; S.ret='comp'; S.tab='app'; S.concept='A2'; syncConcept(); if(!S.compOn)S.comp='off'; else if(S.comp==='off'){S.comp='connecting';setTimeout(()=>{if(S.comp==='connecting'){S.comp='ok';render()}},2500)} go('wA2'); syncTab(); break;
+    case 'compretry': S.comp='connecting'; setTimeout(()=>{if(S.comp==='connecting'){S.comp='ok';render()}},2500); break;
+    case 'compsettings': go('settings'); setPanel('comp'); break;
+    case 'compon': S.compOn=el.dataset.on==='1'; S.comp=S.compOn?'ok':'off'; break;
+    case 'aud': S.aud=el.dataset.a; break;
+    case 'audtoggle': S.aud=S.aud==='console'?'bt':'console'; break;
+    case 'ovhide': $('#overlay').classList.toggle('hid'); break;
+    case 'ovmain': if(S.mode==='idle'||S.mode==='summary'){act('start');return} pressStop(); break;
+    case 'backapp': S.mode='idle';S.speed=0;S.target=0;S.incl=0;S.inclAct=0;S.t=0;S.dist=0;S.kcal=0;S.elev=0;S.hr=0; if(S.ret==='overlay'){go('overlay')}else{S.tab='app'; go('wA2'); syncTab()} break;
     case 'pause': if(S.mode==='idle'){act('start');return} if(S.mode==='run'){S.resume=S.target;S.mode='paused';S.speed=0}else if(S.mode==='paused'){S.mode='run';S.target=S.resume||0.3} break;
     case 'tab': S.tab=el.dataset.tab; if(S.view!=='wA2')go('wA2'); syncTab(); break;
     case 'prof': S.prof=+el.dataset.i; if(S.view==='profiles')go(S.mode==='run'||S.mode==='paused'?runView():'home'); break;
@@ -915,7 +1003,7 @@ function act(a,el){
   render();
 }
 function runView(){return 'w'+S.concept}
-function inApp(){return S.view==='wA2'&&S.tab==='app'}
+function inApp(){return (S.view==='wA2'&&S.tab==='app')||S.view==='overlay'}
 function syncTab(){$('#a2body').classList.toggle('appmode',S.tab==='app');$$('#wA2 [data-nav]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.nav===(S.tab==='app'?'media':S.tab==='prog'?'chart':S.tab))));$$('#a2seg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===S.tab)));$$('#wA2 [data-tabpane]').forEach(p=>p.style.display=p.dataset.tabpane===S.tab?(p.tagName==='CANVAS'?'block':p.classList.contains('mediagrid')?'grid':'flex'):'none');drawCharts()}
 function setPanel(k){$$('#setnav button').forEach(b=>b.setAttribute('aria-current',String(b.dataset.panel===k)));$$('[data-setpanel]').forEach(p=>p.classList.toggle('on',p.dataset.setpanel===k))}
 function buildProfiles(){
@@ -933,7 +1021,7 @@ function pressStop(){
 }
 function finishRun(){S.mode='summary';
   S.summary={t:S.t,dist:S.dist,kcal:S.kcal,avg:S.t?S.dist/S.t*3.6:0,hr:S.hrN?Math.round(S.hrSum/S.hrN):0,elev:S.elev};
-  $('#backAppBtn').style.display=S.tab==='app'?'flex':'none'; S.vp=S.tab==='app'; $('#vpHint').style.display=S.vp?'block':'none';
+  const fromApp=S.view==='overlay'||(S.view==='wA2'&&S.tab==='app'); $('#backAppBtn').style.display=fromApp?'flex':'none'; S.vp=fromApp; $('#vpHint').style.display=S.vp?'block':'none';
   go('summary')}
 function resetAll(){if(S.mode!=='key')S.mode='idle';S.speed=0;S.target=0;S.incl=0;S.inclAct=0;S.t=0;S.dist=0;S.kcal=0;S.mode='idle';go('home')}
 
@@ -964,7 +1052,8 @@ function tabGo(v){
   // Перехід з вкладки прототипу: підставляємо правдоподібні дані
   if(v==='wA'||v==='wB'||v==='wC'||v==='wA2'){S.concept=v.slice(1);syncConcept(); if(S.mode!=='run'&&S.mode!=='paused')seedRun();}
   if(v==='updating'){S.mode='idle';S.updPct=0}
-  if(v==='wA2app'){S.tab='app';S.concept='A2';syncConcept();if(S.mode!=='run'&&S.mode!=='paused')seedRun();go('wA2');syncTab();return}
+  if(v==='overlay'){if(S.app==='Play Маркет')S.app='Netflix';S.ret='overlay'}
+  if(v==='wA2app'){S.ret='comp';S.tab='app';S.concept='A2';syncConcept();if(S.mode!=='run'&&S.mode!=='paused')seedRun();go('wA2');syncTab();return}
   if(v==='wA2'&&S.tab==='app'){S.tab='chart';syncTab()}
   if(v==='overlay'&&S.mode!=='run')seedRun();
   if(v==='countdown'){startCountdown({sp:6,inc:0});return}
@@ -986,14 +1075,15 @@ function sbarHTML(kind,title){
   if(kind==='sub') return `<button class="sbtn" data-act="home"><svg><use href="#i-back"/></svg>Назад</button><span class="title" style="font-size:36px">${title}</span><span class="grow"></span>${link}${clock}`;
   if(kind==='upd') return `<span class="title">Q.Vadis 10.0</span><span class="grow"></span>${clock}`;
   if(kind==='run'){const t=S.mode==='paused'?'Пауза':S.mode==='idle'?'Готово до старту':S.mode==='countdown'?'Старт…':S.mode==='braking'?'Зупиняємось…':'Тренування';
-    const right=S.tab==='app'?`<button class="sbtn" data-act="tab" data-tab="chart"><svg><use href="#i-back"/></svg>Закрити ${S.app}</button>`:`<button class="sbtn" data-act="apps"><svg><use href="#i-grid"/></svg>Застосунки</button>`;
-    return `<span class="title">${t}</span>${profChip()}<span class="chip">${S.tab==='app'?S.app+' у вікні':'Ручний режим'}</span><span class="grow"></span>${link}${clock}${right}`;}
+    const right=S.tab==='app'?`<button class="sbtn" data-act="tab" data-tab="chart"><svg><use href="#i-back"/></svg>До графіка</button>`:`<button class="sbtn" data-act="apps"><svg><use href="#i-grid"/></svg>Застосунки</button>`;
+    const aud=S.tab==='app'?`<button class="audchip" data-act="audtoggle" aria-label="Перемкнути вихід звуку"><span data-v="audlbl">${S.aud==='console'?'Звук: консоль':'Звук: BT компаньйона'}</span></button>`:'';
+    return `<span class="title">${t}</span>${profChip()}<span class="chip">${S.tab==='app'?'Компаньйон · YouTube':'Ручний режим'}</span><span class="grow"></span>${aud}${link}${clock}${right}`;}
   if(kind==='countdown'||kind==='braking') return `<span class="title">${kind==='countdown'?'Старт':'Зупинка'}</span><span class="grow"></span>${link}${clock}`;
   if(kind==='summary') return `<span class="title">Підсумок</span><span class="grow"></span>${link}${clock}<button class="sbtn" data-act="apps"><svg><use href="#i-grid"/></svg>Застосунки</button>`;
   const upd=S.upd&&S.mode==='idle'?`<button class="updchip" data-act="updopen"><svg><use href="#i-download"/></svg>Оновлення 1.3.0</button>`:'';
   return `<span class="title">Q.Vadis 10.0</span>${profChip()}<span class="grow"></span>${upd}${link}${clock}<button class="sbtn" data-act="settings" aria-label="Налаштування"><svg><use href="#i-gear"/></svg></button>`;
 }
-function renderSbars(){ $$('[data-sbar]').forEach(el=>{const k=el.dataset.sbar;const key=k+S.link+S.prof+S.mode+S.upd+S.tab+S.app;if(el._k!==key){el.innerHTML=sbarHTML(k,el.dataset.title);el._k=key}}) }
+function renderSbars(){ $$('[data-sbar]').forEach(el=>{const k=el.dataset.sbar;const key=k+S.link+S.prof+S.mode+S.upd+S.tab+S.app+S.aud;if(el._k!==key){el.innerHTML=sbarHTML(k,el.dataset.title);el._k=key}}) }
 
 // ---------- Пресети ----------
 function buildPresets(){
@@ -1040,7 +1130,18 @@ function render(){
   setV('pauselbl',S.mode==='paused'?'Далі':S.mode==='idle'?'Старт':'Пауза'); $('#pauseBtn').classList.toggle('resume',S.mode==='paused'||S.mode==='idle');
   $('#pauseIco').setAttribute('href',S.mode==='idle'||S.mode==='paused'?'#i-play':'#i-pause');
   $('#a2body').classList.toggle('counting',S.mode==='countdown'); $('#a2body').classList.toggle('braking',S.mode==='braking');
-  setV('appname',S.app); setV('vstate',S.vp?'▶':'⏸'); $('.fakeapp').classList.toggle('vp',!!S.vp);
+  setV('appname',S.app);
+  {const ov=$('#overlay');ov.classList.toggle('counting',S.mode==='countdown');ov.classList.toggle('braking',S.mode==='braking');
+   const idle=S.mode==='idle'||S.mode==='summary'; setV('ovmainlbl',idle?'Старт':'Стоп'); $('#ovMainIco').setAttribute('href',idle?'#i-play':'#i-stop'); $('#ovMain').classList.toggle('go',idle); $('#ovMain').classList.toggle('stop',!idle);
+   $('[data-chromebar]').style.display=S.app==='YouTube'||S.app==='Chrome'?'flex':'none';
+   setV('apptag',S.app==='YouTube'?'YouTube у Chrome (m.youtube.com) — на весь екран · v1, може не працювати':S.app+' — на весь екран (нативний застосунок)');}
+  $$('[data-comp]').forEach(e=>e.style.display=e.dataset.comp===S.comp?'flex':'none');
+  setV('compstate',!S.compOn?'Вимкнено':S.comp==='ok'?'● Під\'єднано':S.comp==='connecting'?'З\'єднуємося…':S.comp==='nosignal'?'Немає сигналу':'Не знайдено');
+  setV('compdetail',S.comp==='ok'&&S.compOn?'720p · 30 к/с · затримка 120 мс':'—');
+  $$('#compSeg button').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.on==='1')===S.compOn)));
+  $$('#audSeg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.a===S.aud)));
+  setV('audlbl',S.aud==='console'?'Звук: консоль':'Звук: BT компаньйона');
+ setV('vstate',S.vp?'▶':'⏸'); $('.fakeapp').classList.toggle('vp',!!S.vp);
   $('#a2body').classList.toggle('paused',S.mode==='paused');
   setV('pname',PROFILES[S.prof].n);
   const running=S.mode!=='idle'&&S.mode!=='summary'&&S.mode!=='key';
@@ -1135,6 +1236,10 @@ if(parts.includes('sheet'))act('sheet');
 if(parts.includes('paused'))act('pause');
 if(parts.includes('appidle')){S.mode='idle';S.speed=0;S.target=0;S.t=0;S.dist=0;S.kcal=0;S.hr=0;S.incl=0;render()}
 if(parts.includes('appcd')){S.mode='idle';act('start')}
+const ap=parts.find(x=>x.startsWith('app='));if(ap){S.app=decodeURIComponent(ap.slice(4));render()}
+const cp=parts.find(x=>x.startsWith('comp='));if(cp){S.comp=cp.slice(5);render()}
+if(parts.includes('ovcd')){S.mode='idle';act('start')}
+if(parts.includes('ovhid'))$('#overlay').classList.add('hid');
 if(parts.includes('appstop')){S.tab='app';finishRun()}
 if(parts.includes('appbrake')){S.speed=5.2;S.target=5.2;S.mode='braking';S.brakeFrom=8}
 if(parts.includes('media')){S.tab='media';syncTab()}
