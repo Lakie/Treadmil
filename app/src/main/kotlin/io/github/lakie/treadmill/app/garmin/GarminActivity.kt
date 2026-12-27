@@ -177,7 +177,8 @@ class GarminActivity : Activity() {
             cacheMode = WebSettings.LOAD_NO_CACHE
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
-        w.webViewClient = object : WebViewClient() {
+        // Сеттер, а не властивість: getWebViewClient() — лише з API 26.
+        w.setWebViewClient(object : WebViewClient() {
             // На API 23 викликається лише цей (рядковий) варіант.
             @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
             override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
@@ -198,7 +199,7 @@ class GarminActivity : Activity() {
                     if (t.isNotEmpty()) catchTicket("${config.service}?ticket=$t")
                 }
             }
-        }
+        })
         web = w
         val frame = vertical()
         val bar = horizontal().apply { setPadding(dp(16), dp(8), dp(16), dp(8)) }
@@ -245,7 +246,8 @@ class GarminActivity : Activity() {
         val w = web ?: return
         web = null
         w.stopLoading()
-        root.findViewWithTag<View>(LOGIN_TAG)?.let(root::removeView)
+        val frame: View? = root.findViewWithTag(LOGIN_TAG)
+        frame?.let(root::removeView)
         w.destroy()
         clearWebData()
     }
