@@ -43,8 +43,10 @@ class PluginHostService : Service() {
                 return try {
                     val dex = File(dexPath)
                     if (!dex.canRead()) return "несумісний: ізольований процес не може прочитати код плагіна"
-                    // optimizedDirectory = null: ізольований процес нікуди не пише; ART тоді виконує dex напряму.
-                    val loader = DexClassLoader(dexPath, null, nativeLibDir, PluginHostService::class.java.classLoader)
+                    // API 23: optimizedDirectory = null означає /data/dalvik-cache, куди писати не можна.
+                    // Пробуємо власний codeCacheDir; ізольованому uid він зазвичай недоступний — тоді
+                    // null і ART виконує dex без оптимізації (повільніше). Ризик описано в media-plugins.md.
+                    val loader = DexClassLoader(dexPath, optimizedDir(), nativeLibDir, PluginHostService::class.java.classLoader)
                     val cls = loader.loadClass(entryClass)
                     val engine = cls.getDeclaredConstructor().newInstance() as? PlaybackEngine
                         ?: return "несумісний: $entryClass не реалізує PlaybackEngine"
@@ -73,8 +75,10 @@ class PluginHostService : Service() {
             val listener = object : PlaybackListener {
                 override fun onState(state: Int) = safe { callback.onState(session, state) }
                 override fun onProgress(positionMs: Long, durationMs: Long) = safe { callback.onProgress(session, positionMs, durationMs) }
-                override fun onError(code: Int, message: String?) = safe { callback.onError(session, code, message) }
-                override fun onMetadata(metadata: Bundle?) = safe { callback.onMetadata(session, metadata ?: Bundle()) }
+                override fun onError(code: Int, message: String?) = safe { callback.onError(session, code, message?.take(PluginContract.MAX_TEXT)) }
+                override fun onMetadata(title: String?, artist: String?, videoWidth: Int, videoHeight: Int) = safe {
+                    callback.onMetadata(session, title?.take(PluginContract.MAX_TEXT), artist?.take(PluginContract.MAX_TEXT), videoWidth, videoHeight)
+                }
             }
             try {
                 val s = engine.open(media, mimeType, surface, options ?: Bundle(), listener)
@@ -96,6 +100,12 @@ class PluginHostService : Service() {
             val s = synchronized(sessions) { sessions.remove(session) } ?: return
             runCatching { s.release() }
         }
+    }
+
+    private fun optimizedDir(): String? = try {
+        codeCacheDir?.takeIf { it.isDirectory && it.canWrite() }?.path
+    } catch (_: RuntimeException) {
+        null
     }
 
     /** Лише наш застосунок (його uid). Ізольований сервіс і так не експортовано. */
@@ -127,6 +137,9 @@ class PluginHostService : Service() {
             sessions.clear()
         }
         super.onDestroy()
+        // Завантажені класи живуть, доки живе процес. Після від'єднання (оновлення плагіна,
+        // консоль закрила всі сеанси) процес завершується, щоб наступний load() узяв нові файли.
+        if (Process.myUid() != applicationInfo.uid) Process.killProcess(Process.myPid())
     }
 
     private companion object {

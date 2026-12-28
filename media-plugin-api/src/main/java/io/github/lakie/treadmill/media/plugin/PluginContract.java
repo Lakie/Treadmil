@@ -35,12 +35,8 @@ public final class PluginContract {
     public static final int ERROR_MALFORMED = 3;
     public static final int ERROR_INTERNAL = 4;
 
-    // --- onMetadata keys ---
-    public static final String META_TITLE = "title";
-    public static final String META_ARTIST = "artist";
-    public static final String META_DURATION_MS = "durationMs";
-    public static final String META_VIDEO_WIDTH = "videoWidth";
-    public static final String META_VIDEO_HEIGHT = "videoHeight";
+    /** Longest string the console keeps from onError / onMetadata; the rest is cut. */
+    public static final int MAX_TEXT = 200;
 
     // --- open() options ---
     public static final String OPTION_TITLE = "title";

@@ -140,6 +140,7 @@ class PluginSettings(private val a: Activity, private val content: LinearLayout,
             )
         }
         val m = p.manifest
+        var installing = false
         AlertDialog.Builder(a)
             .setTitle(title)
             .setMessage(
@@ -149,12 +150,15 @@ class PluginSettings(private val a: Activity, private val content: LinearLayout,
                     "SHA-256 файлу:\n${p.archiveSha256}\n\nВідбиток ключа підпису:\n${p.fingerprint}\n\n$note",
             )
             .setPositiveButton("Встановити") { _, _ ->
+                installing = true
                 MediaPlugins.install(p) { r ->
                     r.onSuccess { toast("Встановлено: ${it.manifest.name} ${it.manifest.version}"); reopen() }
                         .onFailure { toast("Не вдалося: ${it.message}") }
                 }
             }
             .setNegativeButton("Скасувати", null)
+            // Скасовано (кнопкою, «назад», поза діалогом) — прибрати розпаковані для перевірки файли.
+            .setOnDismissListener { if (!installing) MediaPlugins.discard(p) }
             .show()
     }
 

@@ -21,6 +21,7 @@ import io.github.lakie.treadmill.diag.Diag
 import io.github.lakie.treadmill.media.plugin.IPluginCallback
 import io.github.lakie.treadmill.media.plugin.IPluginHost
 import io.github.lakie.treadmill.media.plugin.PluginContract
+import io.github.lakie.treadmill.mediaplugins.CallbackRate
 import io.github.lakie.treadmill.mediaplugins.InstalledPlugin
 import io.github.lakie.treadmill.mediaplugins.PluginArchive
 import io.github.lakie.treadmill.mediaplugins.PluginException
@@ -66,9 +67,32 @@ object MediaPlugins {
             }
             override fun keys(): Set<String> = prefs.all.keys
         })
+        // Недовстановлені перевірки з минулого запуску.
+        io.execute { verifyRoot(c).deleteRecursively() }
     }
 
     private fun root(c: Context) = File(c.filesDir, "plugins")
+
+    /** Тимчасові каталоги перевірки архівів (розпакування з межами, docs/dev/media-plugins.md). */
+    private fun verifyRoot(c: Context) = File(c.cacheDir, "plugin-verify")
+
+    /** Перевірити архів; відхилений одразу прибирається з кешу. Лише фоновий потік. */
+    private fun verifyAndCheck(c: Context, file: File): PluginStore.InstallCheck {
+        val v = PluginArchive.verify(file, verifyRoot(c))
+        val check = try {
+            store.check(v, deviceAbis)
+        } catch (t: Throwable) {
+            v.discard()
+            throw t
+        }
+        if (check is PluginStore.InstallCheck.Rejected) v.discard()
+        return check
+    }
+
+    /** Людина скасувала встановлення — прибрати перевірені файли. */
+    fun discard(p: VerifiedPlugin) {
+        io.execute { p.discard() }
+    }
 
     fun list(): List<InstalledPlugin> = if (app == null) emptyList() else store.list()
 
@@ -91,8 +115,9 @@ object MediaPlugins {
 
     /** Перевірити архів у фоні. [done] — у головному потоці: перевірка + що буде, або помилка. */
     fun inspect(file: File, done: (Result<PluginStore.InstallCheck>) -> Unit) {
+        val c = app ?: return
         io.execute {
-            val r = runCatching { file.inputStream().buffered().use { PluginArchive.verify(it) } }.map { store.check(it, deviceAbis) }
+            val r = runCatching { verifyAndCheck(c, file) }
             main.post { done(r) }
         }
     }
@@ -125,8 +150,11 @@ object MediaPlugins {
                         }
                     }
                 }
-                val v = target.inputStream().buffered().use { PluginArchive.verify(it) }
-                target to store.check(v, deviceAbis)
+                try {
+                    target to verifyAndCheck(c, target)
+                } finally {
+                    target.delete()
+                }
             }
             main.post { done(r) }
         }
@@ -140,8 +168,11 @@ object MediaPlugins {
                 store.install(p, deviceAbis).also {
                     fixPermissions(c, it)
                     Diag.log("plugin", "встановлено ${it.id} ${it.manifest.version}")
+                    // Старі класи цього плагіна вже в ізольованому процесі — перезапустити його.
+                    PluginHost.restartIfLoaded(c, it.id)
                 }
             }
+            if (r.isFailure) p.discard()
             main.post { done(r) }
         }
     }
@@ -237,7 +268,7 @@ internal object PluginHost {
     private var host: IPluginHost? = null
     private var connection: ServiceConnection? = null
     private val loaded = HashSet<String>()
-    private val deathListeners = HashSet<() -> Unit>()
+    private val deathListeners = HashSet<(Boolean) -> Unit>()
 
     /** Блокує (не головний потік!) до під'єднання або таймауту. */
     fun connect(c: Context): IPluginHost? {
@@ -247,7 +278,7 @@ internal object PluginHost {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
                 val h = IPluginHost.Stub.asInterface(binder)
                 try {
-                    binder?.linkToDeath({ died() }, 0)
+                    binder?.linkToDeath({ died(binder, expected = false) }, 0)
                 } catch (_: RemoteException) {
                     // уже мертвий — onServiceDisconnected / наступна спроба
                 }
@@ -255,7 +286,7 @@ internal object PluginHost {
                 latch.countDown()
             }
 
-            override fun onServiceDisconnected(name: ComponentName?) = died()
+            override fun onServiceDisconnected(name: ComponentName?) = died(null, expected = false)
         }
         synchronized(this) {
             connection?.let { runCatching { c.unbindService(it) } }
@@ -280,17 +311,39 @@ internal object PluginHost {
         }
     }
 
-    fun addDeathListener(l: () -> Unit) = synchronized(this) { deathListeners += l }
-    fun removeDeathListener(l: () -> Unit) = synchronized(this) { deathListeners -= l }
+    fun addDeathListener(l: (Boolean) -> Unit) = synchronized(this) { deathListeners += l }
+    fun removeDeathListener(l: (Boolean) -> Unit) = synchronized(this) { deathListeners -= l }
 
-    private fun died() {
+    /**
+     * Після оновлення плагіна, вже завантаженого в ізольований процес: від'єднатися — сервіс
+     * завершує свій процес в onDestroy, наступний сеанс підніме новий і завантажить нові файли.
+     * Відкриті сеанси отримують «expected»-смерть: це не збій плагіна, лічильник не росте.
+     */
+    fun restartIfLoaded(c: Context, pluginId: String) {
+        val conn = synchronized(this) {
+            if (pluginId !in loaded) return
+            retired = host?.asBinder()
+            connection.also { connection = null }
+        }
+        died(null, expected = true)
+        conn?.let { main.post { runCatching { c.unbindService(it) } } }
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private var retired: IBinder? = null
+
+    private fun died(binder: IBinder?, expected: Boolean) {
         val ls = synchronized(this) {
+            // Запізніла смерть старого процесу після перезапуску не чіпає нове з'єднання.
+            val h = host
+            if (binder != null && h != null && h.asBinder() !== binder) return
+            if (binder != null && binder === retired) return
             host = null
             loaded.clear()
             deathListeners.toList()
         }
-        Diag.log("plugin", "ізольований процес плагінів завершився")
-        ls.forEach { it() }
+        Diag.log("plugin", if (expected) "процес плагінів перезапускається після оновлення" else "ізольований процес плагінів завершився")
+        ls.forEach { it(expected) }
     }
 }
 
@@ -312,7 +365,22 @@ private class PluginSessionImpl(
     private var pendingSeek = -1L
     private var volume = 1f
     private var counted = false
-    private val onDeath: () -> Unit = { main.post { if (!released) fault { watch.died() } } }
+    private val onDeath: (Boolean) -> Unit = { expected ->
+        main.post {
+            if (released) return@post
+            host = null
+            if (expected) {
+                // Оновлення плагіна — не збій.
+                watch.onError("плагін оновлено, відкрийте файл ще раз")
+                report()
+            } else {
+                fault { watch.died() }
+            }
+        }
+    }
+
+    /** Захист від зливи колбеків: onProgress не частіше ніж раз на 200 мс, усього ≤ 50/с. */
+    private val rate = CallbackRate()
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -322,8 +390,10 @@ private class PluginSessionImpl(
         }
     }
 
+    // Колбеки приходять на binder-потоці від чужого коду: лише прості типи (без Bundle), рядки
+    // обрізаються, частота обмежена, усе під try/catch(Throwable) ще до main.post.
     private val callback = object : IPluginCallback.Stub() {
-        override fun onState(s: Int, state: Int) = post(s) {
+        override fun onState(s: Int, state: Int) = guarded(s, progress = false) {
             watch.onState(state)
             if (state == PluginContract.STATE_READY) {
                 if (pendingSeek >= 0) call { it.seekTo(session, pendingSeek) }
@@ -332,19 +402,42 @@ private class PluginSessionImpl(
             report()
         }
 
-        override fun onProgress(s: Int, positionMs: Long, durationMs: Long) = post(s) {
+        override fun onProgress(s: Int, positionMs: Long, durationMs: Long) = guarded(s, progress = true) {
             watch.onProgress(positionMs, durationMs)
             report()
         }
 
-        override fun onError(s: Int, code: Int, message: String?) = post(s) {
-            watch.onError(message)
-            report()
+        override fun onError(s: Int, code: Int, message: String?) {
+            val text = clip(message)
+            guarded(s, progress = false) {
+                watch.onError(text)
+                report()
+            }
         }
 
-        override fun onMetadata(s: Int, metadata: Bundle?) = post(s) {
-            watch.onMetadata(metadata?.getString(PluginContract.META_TITLE))
-            report()
+        override fun onMetadata(s: Int, title: String?, artist: String?, videoWidth: Int, videoHeight: Int) {
+            val t = clip(title)
+            guarded(s, progress = false) {
+                watch.onMetadata(t)
+                report()
+            }
+        }
+    }
+
+    private fun clip(text: String?): String? = text?.take(PluginContract.MAX_TEXT)?.filter { it >= ' ' || it == '\n' }
+
+    private fun guarded(s: Int, progress: Boolean, block: () -> Unit) {
+        try {
+            if (s != session || !rate.allow(android.os.SystemClock.uptimeMillis(), progress)) return
+            post(s) {
+                try {
+                    block()
+                } catch (t: Throwable) {
+                    Diag.log("plugin", "колбек плагіна: ${t.javaClass.simpleName}")
+                }
+            }
+        } catch (_: Throwable) {
+            // нічого з колбека плагіна не може покласти консоль
         }
     }
 

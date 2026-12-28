@@ -91,6 +91,8 @@ object UsbVolumes {
             }
             if (found != volumes) Diag.log("usb", "носії: ${Volumes.describe(found)}")
             volumes = found
+            // MediaCodecList — повільний системний виклик: лише тут, у фоні, один раз.
+            if (decoderInfo == null) decoderInfo = decoders()
             main.post { listeners.forEach { it() } }
         }
     }
@@ -128,10 +130,16 @@ object UsbVolumes {
         emptyList()
     }
 
-    /** Рядок «Носії: …» для діагностики, з апаратним декодуванням відео. */
+    @Volatile
+    private var decoderInfo: String? = null
+
+    /**
+     * Рядок «Носії: …» для діагностики, з апаратним декодуванням відео. Без звертань до диска
+     * чи системних служб — можна з головного потоку; дані оновлює [refresh] у фоні.
+     */
     fun diagnostics(): String {
         val v = Volumes.describe(volumes)
-        return "Носії: $v\nДекодери відео: ${decoders()}"
+        return "Носії: $v\nДекодери відео: ${decoderInfo ?: "перевіряємо…"}"
     }
 
     private fun decoders(): String = try {
