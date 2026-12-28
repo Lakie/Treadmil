@@ -54,7 +54,12 @@ public class DiagServerSettings(private val store: KeyValueStore, private val ra
  * Обмеження спроб PIN **для кожної адреси окремо**: чужий у мережі не блокує власника.
  * [maxFailures] невдалих поспіль — адреса заблокована на [baseLockMs], кожна наступна серія
  * подвоює блокування (до [maxLockMs]). Вдалий PIN скидає лічильник адреси. Порівняння — за сталий час.
- * Адрес пам'ятаємо не більше [maxTracked] (найстаріші витісняються).
+ *
+ * - Лічильники ще не заблокованих адрес — не більше [maxTracked] (найстаріші витісняються).
+ *   **Блокування не витісняються**: вони в окремому переліку й зникають лише через [maxLockMs]
+ *   після закінчення (тоді й серія скидається).
+ * - Загальна межа сервера: понад [globalMaxFailures] невдалих спроб з усіх адрес за ковзну
+ *   хвилину — загальне блокування з тим самим наростанням (проти перебору з багатьох адрес IPv6).
  */
 public class PinGate(
     private val clock: () -> Long,
@@ -62,37 +67,63 @@ public class PinGate(
     private val baseLockMs: Long = 60_000,
     private val maxLockMs: Long = 3_600_000,
     private val maxTracked: Int = 256,
+    private val globalMaxFailures: Int = 20,
 ) {
     private class Entry(var failures: Int = 0, var series: Int = 0, var lockedUntil: Long = 0)
 
-    private val entries = object : LinkedHashMap<String, Entry>(16, 0.75f, true) {
+    private val counting = object : LinkedHashMap<String, Entry>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>?): Boolean = size > maxTracked
     }
+    private val locked = HashMap<String, Entry>()
+    private val recentFailures = ArrayDeque<Long>()
+    private var globalSeries = 0
+    private var globalUntil = 0L
 
     public enum class Verdict { OK, WRONG, LOCKED }
 
     @Synchronized
     public fun check(address: String, given: String?, expected: String): Verdict {
         val now = clock()
-        val e = entries.getOrPut(address) { Entry() }
+        locked.values.removeAll { now - it.lockedUntil > maxLockMs }
+        if (globalSeries > 0 && now - globalUntil > maxLockMs) globalSeries = 0
+        if (now < globalUntil) return Verdict.LOCKED
+        val e = locked[address] ?: counting.getOrPut(address) { Entry() }
         if (now < e.lockedUntil) return Verdict.LOCKED
         val ok = given != null && MessageDigest.isEqual(given.toByteArray(), expected.toByteArray())
         if (ok) {
-            entries.remove(address)
+            locked.remove(address)
+            counting.remove(address)
             return Verdict.OK
         }
+        failedGlobally(now)
         if (++e.failures >= maxFailures) {
             e.failures = 0
             e.series++
-            val lock = (baseLockMs shl (e.series - 1).coerceAtMost(20)).coerceAtMost(maxLockMs)
-            e.lockedUntil = now + lock
+            e.lockedUntil = now + lockFor(e.series)
+            counting.remove(address)
+            locked[address] = e
         }
         return Verdict.WRONG
     }
 
-    /** Скільки ще заблоковано адресу, мс (0 — не заблоковано). */
+    /** Скільки ще заблоковано адресу (з урахуванням загального блокування), мс; 0 — ні. */
     @Synchronized
-    public fun lockedForMs(address: String): Long = ((entries[address]?.lockedUntil ?: 0) - clock()).coerceAtLeast(0)
+    public fun lockedForMs(address: String): Long {
+        val until = maxOf(locked[address]?.lockedUntil ?: counting[address]?.lockedUntil ?: 0, globalUntil)
+        return (until - clock()).coerceAtLeast(0)
+    }
+
+    private fun failedGlobally(now: Long) {
+        while (recentFailures.isNotEmpty() && now - recentFailures.first() >= 60_000) recentFailures.removeFirst()
+        recentFailures.addLast(now)
+        if (recentFailures.size >= globalMaxFailures) {
+            recentFailures.clear()
+            globalSeries++
+            globalUntil = now + lockFor(globalSeries)
+        }
+    }
+
+    private fun lockFor(series: Int): Long = (baseLockMs shl (series - 1).coerceAtMost(20)).coerceAtMost(maxLockMs)
 }
 
 /**
@@ -173,7 +204,44 @@ public class DiagServer(
 
     private fun handle(c: Socket) {
         c.soTimeout = READ_TIMEOUT_MS
-        val out = c.getOutputStream()
+        // soTimeout діє лише на читання: клієнт, що не читає, міг би вічно тримати запис (і слот).
+        val out = StallGuard(c.getOutputStream(), c)
+        val watch = watchdog.scheduleWithFixedDelay({ out.checkStall() }, 1, 1, java.util.concurrent.TimeUnit.SECONDS)
+        try {
+            serve(c, out)
+        } finally {
+            watch.cancel(false)
+        }
+    }
+
+    /** Запис, що висить довше за [WRITE_STALL_MS], закриває з'єднання. */
+    private inner class StallGuard(private val out: OutputStream, private val socket: Socket) : OutputStream() {
+        @Volatile
+        private var since = 0L
+
+        fun checkStall() {
+            val t = since
+            if (t != 0L && clock() - t > WRITE_STALL_MS) {
+                log("запис клієнту завис — з'єднання закрито")
+                runCatching { socket.close() }
+            }
+        }
+
+        private inline fun timed(block: () -> Unit) {
+            since = clock()
+            try {
+                block()
+            } finally {
+                since = 0L
+            }
+        }
+
+        override fun write(b: Int) = timed { out.write(b) }
+        override fun write(b: ByteArray, off: Int, len: Int) = timed { out.write(b, off, len) }
+        override fun flush() = timed { out.flush() }
+    }
+
+    private fun serve(c: Socket, out: OutputStream) {
         if (!isLocal(c.inetAddress)) {
             respond(out, 403, "лише локальна мережа\n")
             return
@@ -357,6 +425,10 @@ public class DiagServer(
         private const val MAX_CHUNK = 64 * 1024L
         private const val TAIL_POLL_MS = 500L
         private const val KEEPALIVE_MS = 30_000L
+        private const val WRITE_STALL_MS = 30_000L
+        private val watchdog = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "diag-http-watchdog").apply { isDaemon = true }
+        }
 
         private val HELP = """
             Treadmil: журнал консолі (лише читання, лише локальна мережа).

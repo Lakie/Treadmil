@@ -140,6 +140,24 @@ class DiagTest {
     }
 
     @Test
+    fun pinGateHasAGlobalLimitAndKeepsLocks() {
+        var now = 0L
+        val g = PinGate({ now })
+        repeat(5) { g.check("10.0.0.66", "0", "123456") }
+        // Перебір з багатьох адрес по одній спробі: на 20-й невдалій — загальне блокування.
+        val wrong = (1..14).count { g.check("fd00::$it", "1", "123456") == PinGate.Verdict.WRONG }
+        assertEquals(14, wrong)
+        assertEquals(PinGate.Verdict.WRONG, g.check("fd00::99", "1", "123456"))
+        assertEquals(PinGate.Verdict.LOCKED, g.check("10.0.0.2", "123456", "123456"), "загальне блокування — для всіх")
+        assertEquals(60_000, g.lockedForMs("10.0.0.2"))
+        now += 60_000
+        assertEquals(PinGate.Verdict.OK, g.check("10.0.0.2", "123456", "123456"))
+        // Наступна серія з різних адрес — загальне блокування вдвічі довше.
+        repeat(20) { g.check("fd01::$it", "1", "123456") }
+        assertEquals(120_000, g.lockedForMs("10.0.0.2"))
+    }
+
+    @Test
     fun pinGateLockIsCapped() {
         var now = 0L
         val g = PinGate({ now }, maxLockMs = 3_600_000)

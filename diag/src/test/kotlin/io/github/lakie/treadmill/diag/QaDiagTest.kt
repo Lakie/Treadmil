@@ -45,7 +45,6 @@ class QaDiagTest {
     private fun get(port: Int, target: String) = raw(port, "GET $target HTTP/1.1\r\nHost: x\r\n\r\n")
 
     @Test
-    @Disabled("BUG-32: витіснення найстаріших адрес із PinGate знімає активне блокування")
     fun `BUG-32 a locked address stays locked when 256 other addresses are tried`() {
         var now = 0L
         val g = PinGate({ now })
