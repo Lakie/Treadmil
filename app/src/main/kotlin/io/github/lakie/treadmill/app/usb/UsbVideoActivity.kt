@@ -16,6 +16,7 @@ import io.github.lakie.treadmill.app.ui.button
 import io.github.lakie.treadmill.app.ui.dp
 import io.github.lakie.treadmill.app.ui.flp
 import io.github.lakie.treadmill.app.ui.label
+import io.github.lakie.treadmill.app.voice.AudioDuck
 import io.github.lakie.treadmill.usbmedia.PlayerState
 import io.github.lakie.treadmill.usbmedia.PlayerStatus
 import io.github.lakie.treadmill.usbmedia.Removal
@@ -33,9 +34,13 @@ class UsbVideoActivity : Activity() {
     private var source = ""
     private val removal: (String?) -> Unit = { path -> if (Removal.affects(source, path)) gone() }
 
+    /** Фраза голосового тренера — звук відео приглушуємо (docs/dev/voice-coach.md). */
+    private val duck: (Boolean) -> Unit = { session?.setVolume(AudioDuck.volume) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        AudioDuck.addListener(duck)
         source = intent.getStringExtra(EXTRA_SOURCE).orEmpty()
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
         val start = savedInstanceState?.getLong(EXTRA_START_MS) ?: intent.getLongExtra(EXTRA_START_MS, 0)
@@ -91,6 +96,7 @@ class UsbVideoActivity : Activity() {
             render()
         }
         session = self
+        if (AudioDuck.ducked) self.setVolume(AudioDuck.volume)
         if (start > 0) self.seekTo(start)
         self.play()
     }
@@ -115,6 +121,7 @@ class UsbVideoActivity : Activity() {
     override fun onDestroy() {
         returnPosition = state.positionMs
         UsbVolumes.removeRemovalListener(removal)
+        AudioDuck.removeListener(duck)
         session?.release()
         session = null
         PanelService.externalClosed(this)

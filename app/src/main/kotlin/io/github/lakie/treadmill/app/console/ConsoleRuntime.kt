@@ -49,6 +49,7 @@ import io.github.lakie.treadmill.console.Telemetry
 import io.github.lakie.treadmill.console.TreadmillPort
 import io.github.lakie.treadmill.console.WorkoutSummary
 import io.github.lakie.treadmill.console.library.LibraryRun
+import io.github.lakie.treadmill.app.voice.VoiceRuntime
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
@@ -160,6 +161,9 @@ class ConsoleRuntime private constructor(private val context: Context) {
 
     /** Ghost Runner — лише відображення (docs/dev/ghost-runner.md); голос підписується на ghost.ghostEvents. */
     val ghost = GhostRuntime(db, history)
+
+    /** Голосовий тренер (docs/dev/voice-coach.md): лише озвучує, доріжці нічого не надсилає. */
+    val voice = VoiceRuntime(context, db, main).also { ghost.ghostEvents += it.ghostListener }
 
     val interrupted = InterruptedProgramNotice(ProgramTrace.decode(prefs.getString(KEY_PROGRAM_TRACE, null)))
     private var savedTrace: String? = null
@@ -502,6 +506,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
         ghost.onFrame(recorder, programs.status.program?.id)
         val ghostRun = finished?.let(ghost::onFinished)
         val libraryRun = if (finished != null) workouts.runs.complete() else null
+        voice.onFrame(t, programs.status, recorder.isActive, profile.id)
         machine.onTelemetry(t, finished)
         // Кінець тренування — нижче, після збереження (з ідентифікатором в історії).
         events.onFrame(t, recorder.isActive).forEach { if (it != ConsoleEvent.WORKOUT_ENDED) broadcast(it, null) }

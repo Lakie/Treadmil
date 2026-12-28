@@ -45,12 +45,14 @@ class SettingsPage(shell: Shell) : PageView(shell) {
     private var diag: TextView? = null
     private var emulatorSwitch: Switch? = null
     private var emulatorKeys: View? = null
+    private var voiceSettings: VoiceSettingsView? = null
 
     private enum class Section(val title: String) {
         PROFILES("Профілі"),
         EXPORT("Експорт"),
         UPDATES("Оновлення"),
         COMPANION("Компаньйон і звук"),
+        VOICE("Голосовий тренер"),
         PERMISSIONS("Дозволи застосунків"),
         ANDROID("Android і застосунки"),
         PLUGINS("Плагіни"),
@@ -83,11 +85,19 @@ class SettingsPage(shell: Shell) : PageView(shell) {
         // там немає людини на полотні, а перевіркам (наприклад, «Ключ вийняти» під час бігу) вони
         // потрібні. Перемикач транспорту лишається заблокованим.
         val emulatorKeysLive = moving && s?.transportMode == TreadmillApi.MODE_EMULATOR && emulatorKeys != null
-        lock.text = if (emulatorKeysLive) "Під час бігу — лише кнопки емулятора" else "Налаштування — після тренування. Зараз полотно рухається."
+        // Голосовий тренер нічого не надсилає доріжці — його можна налаштувати й під час бігу.
+        val voiceLive = moving && voiceSettings != null
+        lock.text = when {
+            emulatorKeysLive -> "Під час бігу — лише кнопки емулятора"
+            voiceLive -> "Під час бігу — лише голосовий тренер"
+            else -> "Налаштування — після тренування. Зараз полотно рухається."
+        }
         lock.visibility = if (moving) View.VISIBLE else View.GONE
-        content.setActive(!moving || emulatorKeysLive)
+        content.setActive(!moving || emulatorKeysLive || voiceLive)
         setChildrenEnabled(content, !moving)
         if (emulatorKeysLive) emulatorKeys?.let { setChildrenEnabled(it, true) }
+        if (voiceLive) voiceSettings?.let { setChildrenEnabled(it.root, true) }
+        voiceSettings?.refresh()
         diag?.text = diagnostics()
         emulatorSwitch?.let { sw ->
             sw.setOnCheckedChangeListener(null)
@@ -111,12 +121,14 @@ class SettingsPage(shell: Shell) : PageView(shell) {
         diag = null
         emulatorSwitch = null
         emulatorKeys = null
+        voiceSettings = null
         content.addView(a.label(s.title, 36, Palette.TEXT, bold = true), lp(WRAP, WRAP).apply { bottomMargin = a.dp(24) })
         when (s) {
             Section.PROFILES -> profiles()
             Section.EXPORT -> exportSection()
             Section.UPDATES -> updates()
             Section.COMPANION -> companion()
+            Section.VOICE -> voiceSettings = VoiceSettingsView(a, rt, content) { open(Section.VOICE) }.also { it.build() }
             Section.PERMISSIONS -> permissions()
             Section.ANDROID -> android()
             Section.PLUGINS -> io.github.lakie.treadmill.app.plugin.PluginSettings(a, content) { open(Section.PLUGINS) }.build()

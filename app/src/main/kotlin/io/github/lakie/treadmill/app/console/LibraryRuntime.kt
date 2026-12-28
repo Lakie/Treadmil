@@ -75,7 +75,7 @@ class LibraryRuntime internal constructor(db: ConsoleDb, private val main: Handl
 }
 
 /** [SqlDb] поверх [ConsoleDb]: база відкривається на першому зверненні (і після закриття — знову). */
-private class HelperSqlDb(private val helper: ConsoleDb) : SqlDb {
+internal class HelperSqlDb(private val helper: ConsoleDb) : SqlDb {
     private fun db() = AndroidSqlDb(helper.writableDatabase)
 
     override fun exec(sql: String, args: List<Any?>) = db().exec(sql, args)

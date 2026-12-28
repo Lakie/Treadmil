@@ -2,6 +2,7 @@ package io.github.lakie.treadmill.app.usb
 
 import android.content.Context
 import android.media.AudioManager
+import io.github.lakie.treadmill.app.voice.AudioDuck
 import io.github.lakie.treadmill.diag.Diag
 import io.github.lakie.treadmill.usbmedia.MediaNode
 import io.github.lakie.treadmill.usbmedia.PlayQueue
@@ -39,6 +40,8 @@ object MusicPlayer {
         if (app != null) return
         app = context.applicationContext
         UsbVolumes.addRemovalListener { path -> onVolumeGone(path) }
+        // Фраза голосового тренера — музику приглушуємо (docs/dev/voice-coach.md).
+        AudioDuck.addListener { session?.setVolume(AudioDuck.volume) }
     }
 
     fun addListener(l: () -> Unit) {
@@ -146,6 +149,7 @@ object MusicPlayer {
         }
         session = self
         state = self.state
+        if (AudioDuck.ducked) self.setVolume(AudioDuck.volume)
         self.play()
         changed()
     }
