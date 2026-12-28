@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Treadmil</string>
+    <string name="app_name">Treadmill</string>
 
     <string name="service_notification_title">Доріжка</string>
     <string name="service_notification_text">Сервіс доріжки працює</string>

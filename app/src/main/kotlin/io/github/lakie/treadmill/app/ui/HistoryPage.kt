@@ -188,7 +188,7 @@ class HistoryPage(shell: Shell) : PageView(shell) {
         val id = selected?.id ?: return
         StoragePermission.request(a) { granted ->
             if (!granted) {
-                toast("Без дозволу на сховище файл не зберегти. Дозвіл: Налаштування Android › Застосунки › Treadmil › Дозволи.")
+                toast("Без дозволу на сховище файл не зберегти. Дозвіл: Налаштування Android › Застосунки › Treadmill › Дозволи.")
                 return@request
             }
             export.isEnabled = false
