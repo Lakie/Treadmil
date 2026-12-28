@@ -164,6 +164,20 @@ class ConsoleRuntime private constructor(private val context: Context) {
      * Програма йшла, коли процес востаннє її бачив (prefs), — після рестарту процесу банер
      * «Програму перервано…». Саму програму не відновлюємо.
      */
+    /**
+     * Програма, яку людина вибрала на «Програми», але ще не запустила. Поки вона є, «Старт»
+     * лаунчера й тонкої панелі не шле START, а питає: «Почати «…»» чи «Вільний старт»
+     * (`ProgramChoiceDialog`). Знімається стартом програми або вибором «Вільний старт».
+     */
+    var programChoice: ProgramChoice? = null
+        set(value) {
+            field = value
+            changed()
+        }
+
+    /** Показати вибір «програма чи вільний старт» в активності консолі (реєструє сторінка лаунчера). */
+    var askProgramChoice: (() -> Unit)? = null
+
     /** Бібліотека тренувань: особисті швидкості, плани, запис результату, опитування. */
     val workouts = LibraryRuntime(db, main)
 
@@ -327,6 +341,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
     @Suppress("UNUSED_PARAMETER")
     fun startProgram(tap: HumanTap, program: Program): Int = (if (routes.status.active) ProgramEngine.RESULT_BUSY else programs.begin(program)).also {
         diag.log("ui", "програма «${program.id}» → $it")
+        if (it == TreadmillApi.RESULT_OK) programChoice = null
         persistProgram()
         changed()
     }

@@ -56,6 +56,17 @@ class WorkoutPage(shell: Shell) : PageView(shell) {
         onHumanTap(filterObscured = true) { tap -> Results.toast(a, rt.cooldownProgram(tap)) }
     }
     private val programNone = a.vertical(Gravity.CENTER)
+    // Без програми: «Програму не запущено», «Вибрано: … — натисніть «Почати»» або «Вільне тренування».
+    private val noneText = a.label("", 26, Palette.TEXT_3).apply { gravity = Gravity.CENTER }
+    private val noneHint = a.label("", 22, Palette.WARN).apply { gravity = Gravity.CENTER }
+    private val noneStart = a.button("▶  Почати", 30, Palette.PRIMARY, Palette.ON_PRIMARY, radiusDp = 24) {}.apply {
+        onHumanTap(filterObscured = true) { tap ->
+            rt.programChoice?.let { ProgramChoiceDialog.startChosen(a, rt, shell, tap, it) }
+        }
+    }
+    /** Режим поруч із вкладками: «Вільне тренування» після ручного старту, «Вибрано: …» до старту. */
+    private val modeLabel = a.label("", 24, Palette.TEXT, bold = true)
+    private var autoChoiceShown: Any? = null
     private var autoTabShown = false
     private var showGraph = true
     private val graphTab = a.button("Графік", 24) { tab(true) }
@@ -81,6 +92,8 @@ class WorkoutPage(shell: Shell) : PageView(shell) {
         tabs.addView(graphTab, lp(a.dp(200), a.dp(64)))
         tabs.space(a.dp(8))
         tabs.addView(programTab, lp(a.dp(200), a.dp(64)))
+        tabs.space(a.dp(24))
+        tabs.addView(modeLabel)
         tabs.fill()
         tabs.addView(a.label("— швидкість", 22, Palette.SPEED))
         tabs.space(a.dp(16))
@@ -119,9 +132,9 @@ class WorkoutPage(shell: Shell) : PageView(shell) {
         program.addView(segmentNow)
         program.addView(segmentNext, lp(MATCH, WRAP).apply { topMargin = a.dp(4) })
 
-        programNone.addView(a.label("Програму не запущено. Керуйте швидкістю й нахилом знизу або виберіть програму.", 26, Palette.TEXT_3).apply {
-            gravity = Gravity.CENTER
-        })
+        programNone.addView(noneText, lp(MATCH, WRAP))
+        programNone.addView(noneHint, lp(MATCH, WRAP).apply { topMargin = a.dp(8) })
+        programNone.addView(noneStart, lp(a.dp(420), a.dp(88)).apply { topMargin = a.dp(16) })
         programNone.addView(a.button("Програми", 26, Palette.SURFACE_3, radiusDp = 20) { shell.navigate(Page.PROGRAMS) }, lp(a.dp(280), a.dp(80)).apply { topMargin = a.dp(24) })
     }
 
@@ -143,6 +156,13 @@ class WorkoutPage(shell: Shell) : PageView(shell) {
         } else if (!s.active && s.phase != ProgramPhase.FINISHED) {
             autoTabShown = false
         }
+        // Вибрали програму й прийшли сюди до старту — одразу вкладка «Програма» з «Почати».
+        val choice = rt.programChoice
+        if (choice != null && !s.active && !rt.recorder.isActive && autoChoiceShown != choice) {
+            autoChoiceShown = choice
+            tab(false)
+        }
+        renderMode(s)
         if (!showGraph) {
             programVisibility()
             renderProgram(s)
@@ -154,6 +174,31 @@ class WorkoutPage(shell: Shell) : PageView(shell) {
         elevation.set(rt.recorder.liveElevationMeters().toString(), fade)
         pace.set(Format.pace(t.speedTenthsKmh), fade)
         renderGhost()
+    }
+
+    /** Підпис режиму і вміст «без програми» — кожен кадр (дешево: лише тексти). */
+    private fun renderMode(s: ProgramStatus) {
+        val t = rt.telemetry
+        val choice = rt.programChoice
+        val moving = t.belt == io.github.lakie.treadmill.console.Belt.MOVING || t.belt == io.github.lakie.treadmill.console.Belt.COUNTDOWN
+        val free = s.program == null && !rt.routes.status.active && t.automaticSource == null && (rt.recorder.isActive || moving)
+        modeLabel.text = when {
+            free -> "Вільне тренування"
+            choice != null && s.program == null -> "Вибрано: ${choice.title}"
+            else -> ""
+        }
+        noneText.text = when {
+            choice != null -> "Вибрано: ${choice.title} — натисніть «Почати»"
+            free -> "Вільне тренування. Швидкість і нахил — знизу; програму можна почати після зупинки полотна."
+            else -> "Програму не запущено. Керуйте швидкістю й нахилом знизу або виберіть програму."
+        }
+        noneStart.visibility = if (choice != null) View.VISIBLE else View.GONE
+        if (choice != null) noneStart.text = "▶  Почати «${choice.title}»"
+        // Заздалегідь, текстом: чому зараз не почати (полотно їде — RESULT_NOT_IDLE рушія).
+        val blocked = choice?.let { ProgramChoiceDialog.blocker(rt) }
+        noneHint.text = blocked.orEmpty()
+        noneHint.visibility = if (blocked != null) View.VISIBLE else View.GONE
+        noneStart.alpha = if (blocked == null) 1f else 0.4f
     }
 
     private fun renderGhost() {

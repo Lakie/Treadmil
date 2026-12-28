@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import io.github.lakie.treadmill.app.console.PendingSurvey
+import io.github.lakie.treadmill.app.console.ProgramChoice
 import io.github.lakie.treadmill.console.Belt
 import io.github.lakie.treadmill.console.BuiltInPrograms
 import io.github.lakie.treadmill.console.Format
@@ -228,6 +229,26 @@ class ProgramsPage(shell: Shell) : PageView(shell) {
         planContext = context
         choice = w.workChoice.firstOrNull()
         confirming = false
+        rt.programChoice = ProgramChoice.Library(w, choice, context)
+        rebuild()
+        rightScroll.scrollTo(0, 0)
+    }
+
+    /**
+     * Відкрити підтвердження швидкостей вибраного тренування (плитка головного екрана, «Почати»
+     * з «Тренування» чи з вибору на «Старт», коли якоїсь швидкості не задано). Нічого не шле:
+     * старт — лише «▶ Підтвердити й почати» на цьому екрані.
+     */
+    fun openConfirm(c: ProgramChoice) {
+        tab = Tab.CATALOG
+        if (c is ProgramChoice.Classic) return selectClassic(c.program)
+        val lib = c as ProgramChoice.Library
+        selectWorkout(lib.workout, lib.plan)
+        lib.choice?.takeIf { it in lib.workout.workChoice }?.let { choice = it; rt.programChoice = lib }
+        val saved = rt.workouts.library.settings(rt.profile().id).speeds
+        draft.clear()
+        for (r in WorkoutResolver.refsFor(lib.workout, choice)) draft[r] = saved.orExample(r)
+        confirming = true
         rebuild()
         rightScroll.scrollTo(0, 0)
     }
@@ -236,6 +257,7 @@ class ProgramsPage(shell: Shell) : PageView(shell) {
         classic = p
         workout = null
         planContext = null
+        rt.programChoice = ProgramChoice.Classic(p)
         rebuild()
     }
 
@@ -273,6 +295,7 @@ class ProgramsPage(shell: Shell) : PageView(shell) {
                 row.addView(
                     a.button("${ref.name} — ${ref.uk}", 22, if (choice == ref) Palette.SURFACE_3 else Palette.SURFACE_2, radiusDp = 16) {
                         choice = ref
+                        rt.programChoice = ProgramChoice.Library(w, ref, planContext)
                         rebuild()
                     },
                     lp(WRAP, a.dp(64)).apply { leftMargin = a.dp(8) },

@@ -286,7 +286,19 @@ class PanelService : Service() {
 
     private fun primary(tap: HumanTap) {
         val m = shownModel ?: return
-        if (m.primary == PanelPrimary.STOP) rt.stop(tap) else Results.start(this, rt) { rt.controller.start() } // STOP-ALLOWED: «Стоп» тонкої панелі
+        if (m.primary == PanelPrimary.STOP) rt.stop(tap) else startOrAsk() // STOP-ALLOWED: «Стоп» тонкої панелі
+    }
+
+    /**
+     * «Старт» панелі: вибрано програму, але не запущено — START не шлемо, а виводимо консоль
+     * наперед і питаємо там «Почати «…»» чи «Вільний старт» (UX-баг 1157).
+     */
+    private fun startOrAsk() {
+        if (rt.programChoice == null) return Results.start(this, rt) { rt.controller.start() }
+        State.externalActive = false
+        bringConsole()
+        render()
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ rt.askProgramChoice?.invoke() }, ASK_DELAY_MS)
     }
 
     private fun back() {
@@ -342,6 +354,7 @@ class PanelService : Service() {
 
     companion object {
         private const val TAG = "PanelService"
+        private const val ASK_DELAY_MS = 400L
         const val PANEL_HEIGHT = 104
         const val TAB_HEIGHT = 72
 
