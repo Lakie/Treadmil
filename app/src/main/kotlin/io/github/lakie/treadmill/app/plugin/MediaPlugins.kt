@@ -391,9 +391,9 @@ private class PluginSessionImpl(
     }
 
     // Колбеки приходять на binder-потоці від чужого коду: лише прості типи (без Bundle), рядки
-    // обрізаються, частота обмежена, усе під try/catch(Throwable) ще до main.post.
+    // обрізаються, частота обмежена (стан і помилка — поза загальною межею), усе під try/catch(Throwable) ще до main.post.
     private val callback = object : IPluginCallback.Stub() {
-        override fun onState(s: Int, state: Int) = guarded(s, progress = false) {
+        override fun onState(s: Int, state: Int) = guarded(s, { rate.allowState(state) }) {
             watch.onState(state)
             if (state == PluginContract.STATE_READY) {
                 if (pendingSeek >= 0) call { it.seekTo(session, pendingSeek) }
@@ -402,14 +402,14 @@ private class PluginSessionImpl(
             report()
         }
 
-        override fun onProgress(s: Int, positionMs: Long, durationMs: Long) = guarded(s, progress = true) {
+        override fun onProgress(s: Int, positionMs: Long, durationMs: Long) = guarded(s, { rate.allow(android.os.SystemClock.uptimeMillis(), progress = true) }) {
             watch.onProgress(positionMs, durationMs)
             report()
         }
 
         override fun onError(s: Int, code: Int, message: String?) {
             val text = clip(message)
-            guarded(s, progress = false) {
+            guarded(s, { rate.allowError() }) {
                 watch.onError(text)
                 report()
             }
@@ -417,7 +417,7 @@ private class PluginSessionImpl(
 
         override fun onMetadata(s: Int, title: String?, artist: String?, videoWidth: Int, videoHeight: Int) {
             val t = clip(title)
-            guarded(s, progress = false) {
+            guarded(s, { rate.allow(android.os.SystemClock.uptimeMillis(), progress = false) }) {
                 watch.onMetadata(t)
                 report()
             }
@@ -426,9 +426,9 @@ private class PluginSessionImpl(
 
     private fun clip(text: String?): String? = text?.take(PluginContract.MAX_TEXT)?.filter { it >= ' ' || it == '\n' }
 
-    private fun guarded(s: Int, progress: Boolean, block: () -> Unit) {
+    private fun guarded(s: Int, allowed: () -> Boolean, block: () -> Unit) {
         try {
-            if (s != session || !rate.allow(android.os.SystemClock.uptimeMillis(), progress)) return
+            if (s != session || !allowed()) return
             post(s) {
                 try {
                     block()
@@ -509,6 +509,7 @@ private class PluginSessionImpl(
             return
         }
         watch.commandSent()
+        rate.commandSent()
         call { it.play(session) }
     }
 
@@ -516,6 +517,7 @@ private class PluginSessionImpl(
         playWhenReady = false
         if (host == null) return
         watch.commandSent()
+        rate.commandSent()
         call { it.pause(session) }
     }
 

@@ -338,13 +338,40 @@ public class PluginSessionState(
 
 /**
  * Межа частоти колбеків від плагіна (binder-потік → головний): `onProgress` не частіше ніж раз
- * на [minProgressMs], усього не більше [maxPerSecond] за секунду. Зайве відкидається — злива
- * колбеків не забиває головний потік; зависання все одно ловить [PluginSessionState].
+ * на [minProgressMs], `onProgress`/`onMetadata` разом не більше [maxPerSecond] за секунду.
+ * `onState` і `onError` поза загальною межею (інакше відкинутий COMPLETED/ERROR лишить сеанс
+ * завислим), але не частіше одного на зміну стану: повтор того самого стану чи друга помилка
+ * без нового стану відкидаються.
  */
 public class CallbackRate(private val minProgressMs: Long = 200, private val maxPerSecond: Int = 50) {
     private var lastProgress = Long.MIN_VALUE / 2
     private var windowStart = Long.MIN_VALUE / 2
     private var count = 0
+    private var lastState = Int.MIN_VALUE
+    private var errorSent = false
+
+    /** `onState`: лише якщо стан змінився. */
+    @Synchronized
+    public fun allowState(state: Int): Boolean {
+        if (state == lastState) return false
+        lastState = state
+        errorSent = false
+        return true
+    }
+
+    /** Консоль надіслала команду: відповідь тим самим станом (play під час PLAYING) має пройти. */
+    @Synchronized
+    public fun commandSent() {
+        lastState = Int.MIN_VALUE
+    }
+
+    /** `onError`: одна на зміну стану. */
+    @Synchronized
+    public fun allowError(): Boolean {
+        if (errorSent) return false
+        errorSent = true
+        return true
+    }
 
     @Synchronized
     public fun allow(nowMs: Long, progress: Boolean): Boolean {

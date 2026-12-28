@@ -160,6 +160,27 @@ class MediaPluginsTest {
     }
 
     @Test
+    fun stateAndErrorBypassTheRateLimit() {
+        val r = CallbackRate()
+        // Загальна межа вичерпана зливою прогресу/метаданих…
+        repeat(1_000) { r.allow(5_000, progress = false) }
+        assertFalse(r.allow(5_000, progress = false))
+        // …а зміни стану й помилка все одно проходять, тож сеанс не зависає.
+        assertTrue(r.allowState(PluginFormat.STATE_PLAYING))
+        assertTrue(r.allowState(PluginFormat.STATE_COMPLETED))
+        // Злива того самого стану — лише один.
+        assertEquals(0, (0 until 1_000).count { r.allowState(PluginFormat.STATE_COMPLETED) })
+        assertTrue(r.allowError())
+        assertFalse(r.allowError())
+        // Новий стан дозволяє нову помилку.
+        assertTrue(r.allowState(PluginFormat.STATE_ERROR))
+        assertTrue(r.allowError())
+        // Відповідь на команду тим самим станом не губиться (інакше хибний таймаут команди).
+        r.commandSent()
+        assertTrue(r.allowState(PluginFormat.STATE_ERROR))
+    }
+
+    @Test
     fun manifestRules() {
         assertTrue("контракту" in assertFailsWith<PluginException> { verify(pack(fields("contract" to 2L))) }.message!!)
         assertFailsWith<PluginException> { verify(pack(fields("source" to "http://x"))) }
