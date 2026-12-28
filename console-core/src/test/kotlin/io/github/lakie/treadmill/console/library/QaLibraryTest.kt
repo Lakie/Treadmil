@@ -526,6 +526,52 @@ class QaLibraryTest {
     }
 
     @Test
+    fun `L0 - Reduce at the warning is the confirmation - the reduced increase goes through at the boundary without a second hold`() {
+        val r = Rig(l0Stairs)
+        r.begin()
+        r.tick(22)
+        assertNotNull(r.engine.status.upcoming)
+        assertTrue(r.engine.reduceIncrease())
+        r.port.calls.clear()
+        r.tick(15)
+        assertEquals(null, r.engine.status.held, "зменшене підвищення не утримується вдруге")
+        assertEquals(37, r.engine.status.targetSpeedTenthsKmh, "половина підвищення 2,5 → 5,0")
+        assertEquals(37, r.speed)
+    }
+
+    @Test
+    fun `a declined target never outranks a profile limit lowered later`() {
+        val r = Rig(prog(seg(30, 60, 3, SegmentKind.WARMUP), seg(30, 80, 5), seg(30, 25, 0, SegmentKind.COOLDOWN)))
+        r.begin()
+        r.tick(22)
+        assertTrue(r.engine.declineIncrease())
+        r.limits = ProfileLimits(40, 1)
+        r.port.calls.clear()
+        r.tick(20)
+        // Лише вниз (кроками) до нового ліміту — ніколи вгору до відхиленої цілі чи вище за неї.
+        val sp = listOf(60) + r.speeds()
+        assertTrue(sp.zipWithNext().all { (x, y) -> y <= x }, "${r.port.calls}")
+        assertEquals(40, sp.last())
+        val inc = listOf(3) + r.port.calls.filter { it.startsWith("incline:") }.map { it.substringAfter(':').toInt() }
+        assertTrue(inc.zipWithNext().all { (x, y) -> y <= x }, "${r.port.calls}")
+        assertEquals(1, inc.last())
+        assertEquals(40, r.engine.status.targetSpeedTenthsKmh)
+    }
+
+    @Test
+    fun `an answered warning is not shown again for the same boundary`() {
+        val r = Rig(prog(seg(30, 25, 0, SegmentKind.WARMUP), seg(30, 50, 1), seg(30, 25, 0, SegmentKind.COOLDOWN)))
+        r.begin()
+        r.tick(22)
+        assertNotNull(r.engine.status.upcoming)
+        assertTrue(r.engine.reduceIncrease())
+        assertNull(r.engine.status.upcoming, "зменшене підвищення вже відповідь")
+        assertFalse(r.engine.reduceIncrease(), "вдруге зменшувати нема чого")
+        r.tick(3)
+        assertNull(r.engine.status.upcoming)
+    }
+
+    @Test
     fun `L0 - Increase after the hold ramps to the planned target in steps of at most 1 km per h and 1 percent`() {
         val r = Rig(l0Stairs)
         r.begin()
@@ -706,7 +752,7 @@ class QaLibraryTest {
 
     @Test
     fun `a manual slow-down with Continue eased stays the ceiling for every later automatic segment`() {
-        val r = Rig(prog(seg(10, 25, 0, SegmentKind.WARMUP), seg(30, 60, 2), seg(30, 40, 0), seg(30, 70, 4), seg(10, 25, 0, SegmentKind.COOLDOWN)))
+        val r = Rig(prog(seg(10, 25, 0, SegmentKind.WARMUP), seg(60, 60, 2), seg(60, 40, 0), seg(60, 70, 4), seg(10, 25, 0, SegmentKind.COOLDOWN)))
         r.begin()
         r.tick(25)
         r.speed = 45
@@ -718,6 +764,14 @@ class QaLibraryTest {
         r.tick(90)
         assertTrue(r.speeds().all { it <= 45 }, "${r.port.calls}")
         assertTrue(r.port.calls.filter { it.startsWith("incline:") }.all { it.substringAfter(':').toInt() <= 1 }, "${r.port.calls}")
+        // Друге «полегшено» нижче — стеля опускається, а не повертається до першої.
+        r.speed = 30
+        r.t++
+        r.engine.onTelemetry(r.frame(paused = true))
+        r.engine.resumeEased()
+        r.port.calls.clear()
+        r.tick(40)
+        assertTrue(r.speeds().all { it <= 30 }, "${r.port.calls}")
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -813,6 +867,8 @@ class QaLibraryTest {
         assertEquals(6, next.stageIndex)
         assertEquals(5, next.optionalStage)
         // Легке заняття «Занадто важко» між двома комфортними рівневими: повтор легкого, не перехід.
+        // «Занадто важко» на C3 — легший етап C2, а не опційний C2a.
+        assertEquals(4, PlanLogic.recommend(c, PlanCatalog.MAIN, listOf(entry(c, 6, 0, fb = Feedback.TOO_HARD))).easierStage)
         val log2 = mutableListOf(entry(c, 0, 0), entry(c, 0, 1, fb = Feedback.TOO_HARD))
         assertEquals(0 to 1, PlanLogic.recommend(c, PlanCatalog.MAIN, log2).let { it.stageIndex to it.sessionIndex })
     }
