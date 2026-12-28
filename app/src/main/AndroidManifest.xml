@@ -37,6 +37,12 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <!-- Garmin Connect (docs/dev/garmin.md): вивантаження тренувань прив'язаних профілів. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- BLE-пульсометр (docs/dev/heart-rate.md): з'єднання в :link; скан — лише дотиком «Шукати».
+         ACCESS_COARSE_LOCATION на Android 6 потрібен для BLE-скану, просимо runtime дією людини. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Дозвіл слати OTA-агенту «стартувала» / «здорова» (signature, оголошує :updater). -->

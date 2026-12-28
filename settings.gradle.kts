@@ -21,7 +21,7 @@ dependencyResolutionManagement {
 }
 
 // Чисті JVM-модулі збираються без Android SDK.
-include(":protocol", ":link", ":emulator", ":updater-core", ":control", ":companion-core", ":console-core", ":export", ":garmin", ":diag", ":usb-media", ":media-plugins")
+include(":protocol", ":link", ":emulator", ":updater-core", ":control", ":companion-core", ":console-core", ":export", ":garmin", ":diag", ":usb-media", ":media-plugins", ":hr")
 
 if (!jvmOnly) {
     include(":app", ":serial", ":updater", ":api", ":companion", ":companion-demo", ":media-plugin-api", ":media-plugin-sample")

@@ -130,6 +130,8 @@ dependencies {
     implementation(project(":diag"))
     // Музика й відео з флешки: фільтр, черга, томи (docs/dev/usb-media.md).
     implementation(project(":usb-media"))
+    // BLE-пульсометр: розбір 0x2A37, вибір джерела, автомат з'єднання (docs/dev/heart-rate.md).
+    implementation(project(":hr"))
     // Файлові плагіни програвання: контракт (Apache) і логіка; код плагіна — лише в ізольованому
     // процесі :plugin (docs/dev/media-plugins.md).
     implementation(project(":media-plugin-api"))
