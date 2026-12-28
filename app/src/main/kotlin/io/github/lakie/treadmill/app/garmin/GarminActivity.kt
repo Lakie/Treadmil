@@ -22,6 +22,7 @@ import android.webkit.WebViewDatabase
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.Toast
 import io.github.lakie.treadmill.app.console.ConsoleRuntime
 import io.github.lakie.treadmill.app.ui.MATCH
@@ -120,7 +121,23 @@ class GarminActivity : Activity() {
         } else {
             val df = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
             text("Під'єднано: ${tokens.accountLabel}")
-            text("Тренування профілю надсилаються автоматично. Повторити вручну — в історії, «Надіслати в Garmin».", Palette.TEXT_3, 22)
+            val auto = sync.isAutoSend(profileId)
+            content.addView(Switch(this).apply {
+                text = "Надсилати автоматично"
+                textSize = 26f
+                setTextColor(Palette.TEXT)
+                isChecked = auto
+                setOnCheckedChangeListener { _, on -> onAutoSendChanged(on) }
+            }, lp(MATCH, dp(72)).apply { bottomMargin = dp(8) })
+            text(
+                if (auto) {
+                    "Тренування профілю надсилаються автоматично. Повторити вручну — в історії, «Надіслати в Garmin»."
+                } else {
+                    "На паузі: нові тренування чекають у черзі й самі не надсилаються, сповіщень про збої немає. " +
+                        "Надіслати окреме тренування — в історії, «Надіслати в Garmin»."
+                },
+                Palette.TEXT_3, 22,
+            )
             text("Ключ доступу дійсний до ${df.format(Date(tokens.accessExpiresAt))} (оновлюється сам).", Palette.TEXT_2, 22)
             text(
                 "Довгий ключ — орієнтовно до ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(tokens.oauth1ExpiresAtEstimate))}; " +
@@ -139,6 +156,46 @@ class GarminActivity : Activity() {
             row.addView(button("Від'єднати", 24, Palette.DANGER_BG, Palette.DANGER) { confirmUnlink() }, lp(WRAP, dp(72)))
             content.addView(row, lp(MATCH, WRAP).apply { topMargin = dp(16) })
         }
+    }
+
+    /**
+     * Перемикач «Надсилати автоматично». Увімкнення з тренуваннями на паузі — питаємо, що з ними:
+     * «Так» — надіслати, «Лише нові» — прибрати з черги, «Скасувати» — лишити паузу.
+     */
+    private fun onAutoSendChanged(on: Boolean) {
+        val sync = rt.garmin
+        if (!on) {
+            sync.setAutoSend(profileId, false)
+            render()
+            return
+        }
+        sync.pausedCount(profileId) { n ->
+            if (isFinishing) return@pausedCount
+            if (n == 0) {
+                sync.setAutoSend(profileId, true)
+                render()
+                return@pausedCount
+            }
+            AlertDialog.Builder(this)
+                .setMessage("Надіслати $n ${workouts(n)} з черги?")
+                .setPositiveButton("Так") { _, _ ->
+                    sync.setAutoSend(profileId, true, sendQueued = true)
+                    render()
+                }
+                .setNeutralButton("Лише нові") { _, _ ->
+                    sync.setAutoSend(profileId, true, sendQueued = false)
+                    render()
+                }
+                .setNegativeButton("Скасувати") { _, _ -> render() }
+                .setOnCancelListener { render() }
+                .show()
+        }
+    }
+
+    private fun workouts(n: Int): String = when {
+        n % 100 in 11..14 -> "тренувань"
+        n % 10 in 1..4 -> "тренування"
+        else -> "тренувань"
     }
 
     private fun noPinWarning() {

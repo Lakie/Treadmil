@@ -163,6 +163,7 @@ class HistoryPage(shell: Shell) : PageView(shell) {
                 "Garmin: помилка — потрібно під'єднати Garmin знову"
             }
             OutboxState.REJECTED -> "Garmin: помилка — ${item.error ?: "Garmin відхилив файл"}"
+            OutboxState.PAUSED -> "Garmin: на паузі"
         }
         if (garminStatus.text.toString() != text) garminStatus.text = text
         garminStatus.setTextColor(

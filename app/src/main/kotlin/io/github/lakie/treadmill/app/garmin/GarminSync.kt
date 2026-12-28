@@ -57,6 +57,9 @@ internal class GarminSync(
     private val notes: (Long) -> String? = { null },
 ) {
     private val vault = TokenVault(context)
+
+    /** Перемикач «Надсилати автоматично» для кожного профілю (не секрет; за замовчуванням увімкнено). */
+    private val settings = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val thread = HandlerThread("garmin").apply { start() }
     private val bg = Handler(thread.looper)
     private val main = Handler(Looper.getMainLooper())
@@ -133,11 +136,48 @@ internal class GarminSync(
                 Log.i(TAG, "тренування $workoutId: час невідомий, Garmin чекає на час з мережі")
                 return@post
             }
-            guarded("черга") { store().enqueue(workoutId, profileId, System.currentTimeMillis()) }
+            // Автонадсилання на паузі — у чергу зі станом «на паузі»: OutboxRunner його не шле.
+            guarded("черга") { store().enqueue(workoutId, profileId, System.currentTimeMillis(), paused = !isAutoSend(profileId)) }
             changed()
             tick()
         }
     }
+
+    /** Перемикач «Надсилати автоматично» профілю. */
+    fun isAutoSend(profileId: Long): Boolean = settings.getBoolean(autoKey(profileId), true)
+
+    /** Скільки тренувань профілю чекає на паузі; [done] — у головному потоці. */
+    fun pausedCount(profileId: Long, done: (Int) -> Unit) {
+        bg.post {
+            var n = 0
+            guarded("черга") { n = store().pausedCount(profileId) }
+            main.post { done(n) }
+        }
+    }
+
+    /**
+     * Перемикач «Надсилати автоматично» (дотик людини). Вимкнено — нові тренування стають у чергу
+     * на паузі. Увімкнено: [sendQueued] true — тренування з паузи в роботу («Так»), false —
+     * прибрати їх із черги («Лише нові»; ручне «Надіслати в Garmin» лишається).
+     */
+    fun setAutoSend(profileId: Long, enabled: Boolean, sendQueued: Boolean = false) {
+        settings.edit().putBoolean(autoKey(profileId), enabled).apply()
+        bg.post {
+            guarded("черга") {
+                val s = store()
+                when {
+                    !enabled -> s.pauseProfile(profileId)
+                    sendQueued -> s.resumePaused(profileId, System.currentTimeMillis())
+                    else -> s.dropPaused(profileId)
+                }
+            }
+            changed()
+            refreshProblems()
+            tick()
+        }
+    }
+
+    private fun autoKey(profileId: Long) = "auto.$profileId"
 
     /** «Надіслати в Garmin» (дотик людини). @return false — профіль не під'єднано. */
     fun resend(workoutId: Long, profileId: Long): Boolean {
@@ -180,6 +220,8 @@ internal class GarminSync(
                             newId != null && prevId != null -> store().relinked(profileId, System.currentTimeMillis())
                             else -> store().hold(profileId)
                         }
+                        // Автонадсилання на паузі — повернуте в роботу теж чекає на паузі.
+                        if (!isAutoSend(profileId)) store().pauseProfile(profileId)
                     }
                     null
                 }
@@ -234,6 +276,8 @@ internal class GarminSync(
     /** «Від'єднати» або видалення профілю: токени стерто, недоставлене прибрано, сповіщення знято. */
     fun unlink(profileId: Long) {
         vault.delete(profileId)
+        // Нове під'єднання — знову з автонадсиланням (за замовчуванням).
+        settings.edit().remove(autoKey(profileId)).apply()
         linked = linked - profileId
         bg.post {
             guarded("від'єднання") { store().unlinked(profileId) }
@@ -289,7 +333,8 @@ internal class GarminSync(
 
     private fun refreshProblems() {
         val p = try {
-            store().problems().filterKeys { it in linked }
+            // Автонадсилання на паузі — без сповіщень і банера (стан видно в історії).
+            store().problems().filterKeys { it in linked && isAutoSend(it) }
         } catch (e: RuntimeException) {
             Log.w(TAG, "черга: ${e.javaClass.simpleName}")
             return
@@ -367,6 +412,7 @@ internal class GarminSync(
 
     companion object {
         private const val TAG = "Garmin"
+        private const val PREFS = "garmin_sync"
         private const val NOTIFICATION_BASE = 7100
         private const val START_DELAY_MS = 15_000L
         private const val MIN_DELAY_MS = 30_000L
