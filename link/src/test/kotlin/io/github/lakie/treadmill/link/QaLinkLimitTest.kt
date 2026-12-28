@@ -166,7 +166,6 @@ class QaLinkLimitTest {
      * відкривати «лише вниз до запитаного»: справжнє фізичне значення — A, нижче ліміту.
      */
     @Test
-    @Disabled("BUG-29: правило ліміту читає непідтверджений (підозрілий) кадр — одиночний хибний кадр пропускає команду вище ліміту")
     fun `BUG-29 a single anomalous frame above the limit does not let a request above the limit through`() {
         for (src in sources) {
             val raw = Raw(40, 0, limits(speed = 50))
@@ -179,7 +178,6 @@ class QaLinkLimitTest {
     }
 
     @Test
-    @Disabled("BUG-29: те саме для нахилу")
     fun `BUG-29 a single anomalous incline frame above the limit does not let a request above the limit through`() {
         val raw = Raw(40, 1, limits(incline = 3))
         raw.feed(40, 12)

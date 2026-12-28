@@ -185,7 +185,7 @@ public class TreadmillLink(
         if (motion() != Motion.MOVING) return@command CommandResult.REJECTED_NOT_MOVING
         val decision = arbiter.authorize(source, Arbiter.Action.CONTROL)
         if (decision != CommandResult.ACCEPTED) return@command decision
-        val speed = limitedTarget(speedTenthsKmh, limits.clampSpeed(speedTenthsKmh), lastStatus?.speedTenthsKmh)
+        val speed = limitedTarget(speedTenthsKmh, limits.clampSpeed(speedTenthsKmh), confirmedSpeed)
             ?: return@command CommandResult.REJECTED_PROFILE_LIMIT
         acceptControl(source)
         pendingSpeed = Pending(speed, source)
@@ -199,7 +199,7 @@ public class TreadmillLink(
         if (motion() != Motion.MOVING) return@command CommandResult.REJECTED_NOT_MOVING
         val decision = arbiter.authorize(source, Arbiter.Action.CONTROL)
         if (decision != CommandResult.ACCEPTED) return@command decision
-        val incline = limitedTarget(inclinePercent, limits.clampIncline(inclinePercent), lastStatus?.inclinePercent)
+        val incline = limitedTarget(inclinePercent, limits.clampIncline(inclinePercent), confirmedIncline)
             ?: return@command CommandResult.REJECTED_PROFILE_LIMIT
         acceptControl(source)
         pendingIncline = Pending(incline, source)
@@ -305,6 +305,9 @@ public class TreadmillLink(
      * Що слати з урахуванням ліміту профілю ([clamped] — запит, обрізаний лімітом); `null` — нічого
      * не шлемо, `REJECTED_PROFILE_LIMIT`. R804: ліміт нахилу 0, фізичні 6 %, пресет «3» опускав
      * доріжку в 0 — дотик давав не те значення і не в той бік.
+     * - [current] — лише **підтверджене** значення (після фільтра A, X, A), не останній кадр:
+     *   одиночний хибний кадр «20,0» інакше пропустив би запит вище ліміту як «вниз» (BUG-29).
+     *   Підтвердженого немає — запит вище ліміту відхиляється.
      * - Запит у межах ліміту — як є (зокрема підняте до мінімуму швидкості).
      * - Запит вище ліміту, нижчий за поточне фізичне ([current]), — **запитане значення**: людина
      *   сама знижує, і доріжка стає ближчою до ліміту; ні відмови, ні стрибка нижче запитаного
