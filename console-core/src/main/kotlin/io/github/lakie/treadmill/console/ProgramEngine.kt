@@ -150,9 +150,12 @@ public class ProgramEngine(
     private var resumedAt: Long? = null
     private var lastRunningAt: Long? = null
 
-    /** Ціль, що заміняє план для одного сегмента ([overrideIndex]): відмова, зменшення, утримання. */
-    private var override: Target? = null
-    private var overrideIndex = -1
+    /**
+     * Заміни плану за індексом сегмента (лише вниз): відмова, зменшення, утримання, заминка.
+     * Окремо для кожного сегмента — відповідь на попередження про наступний не знімає утримання
+     * поточного (BUG-28).
+     */
+    private val overrides = HashMap<Int, Target>()
 
     /** Стеля після «Продовжити полегшено» — до кінця програми. */
     private var cap: Target? = null
@@ -304,10 +307,7 @@ public class ProgramEngine(
     public fun confirmIncrease(): Int {
         if (held && phase == ProgramPhase.RUNNING) {
             held = false
-            if (overrideIndex == index) {
-                override = null
-                overrideIndex = -1
-            }
+            overrides.remove(index)
             return apply()
         }
         if (upcoming() != null) {
@@ -492,13 +492,12 @@ public class ProgramEngine(
     /** Фактична ціль сегмента: план або заміна людини (лише вниз). */
     private fun target(i: Int): Target {
         val p = planned(i)
-        val o = override
-        return if (o != null && overrideIndex == i) Target(minOf(p.speed, o.speed), minOf(p.incline, o.incline)) else p
+        val o = overrides[i]
+        return if (o != null) Target(minOf(p.speed, o.speed), minOf(p.incline, o.incline)) else p
     }
 
     private fun setOverride(i: Int, t: Target) {
-        override = t
-        overrideIndex = i
+        overrides[i] = t
         answeredIndex = i
         adapted = true
     }
@@ -551,7 +550,28 @@ public class ProgramEngine(
             sentIncline = tel.inclinePercent
         }
         rebaseNext = false
-        return send(stepToward(sentSpeed ?: t.speed, t.speed, ramp.speedStepTenths), stepToward(sentIncline ?: t.incline, t.incline, ramp.inclineStep))
+        val fromSpeed = sentSpeed ?: t.speed
+        val fromIncline = sentIncline ?: t.incline
+        val (speed, incline) = gated(fromSpeed, stepToward(fromSpeed, t.speed, ramp.speedStepTenths), fromIncline, stepToward(fromIncline, t.incline, ramp.inclineStep))
+        return send(speed ?: fromSpeed, incline ?: fromIncline)
+    }
+
+    /**
+     * Крок розгону з двома правилами безпеки:
+     * - сегмент з ціллю пульсу без свіжого пульсу — підвищення не продовжується (утримання), зниження йде;
+     * - швидкість і нахил у різні боки — спершу лише знижувальна зміна, підвищувальна — наступним кроком.
+     * null — цю величину зараз не змінювати.
+     */
+    private fun gated(fromSpeed: Int, toSpeed: Int, fromIncline: Int, toIncline: Int): Pair<Int?, Int?> {
+        val seg = program?.segments?.getOrNull(index)
+        val hrHold = seg?.targetHrBpm != null && heartRateLost()
+        var speed: Int? = if (toSpeed == fromSpeed || (hrHold && toSpeed > fromSpeed)) null else toSpeed
+        var incline: Int? = if (toIncline == fromIncline || (hrHold && toIncline > fromIncline)) null else toIncline
+        if (speed != null && incline != null) {
+            if (speed > fromSpeed && incline < fromIncline) speed = null
+            else if (incline > fromIncline && speed < fromSpeed) incline = null
+        }
+        return speed to incline
     }
 
     /** Наступний крок плавного переходу — лише ті цілі, що ще не досягнуті. */
@@ -559,10 +579,11 @@ public class ProgramEngine(
         val t = target(index)
         val s = sentSpeed
         val i = sentIncline
-        send(
-            if (s == null || s == t.speed) null else stepToward(s, t.speed, ramp.speedStepTenths),
-            if (i == null || i == t.incline) null else stepToward(i, t.incline, ramp.inclineStep),
+        val (speed, incline) = gated(
+            s ?: t.speed, if (s == null) t.speed else stepToward(s, t.speed, ramp.speedStepTenths),
+            i ?: t.incline, if (i == null) t.incline else stepToward(i, t.incline, ramp.inclineStep),
         )
+        if (speed != null || incline != null) send(speed, incline)
     }
 
     private fun send(speed: Int?, incline: Int?): Int {
@@ -626,8 +647,7 @@ public class ProgramEngine(
     }
 
     private fun resetLibraryState() {
-        override = null
-        overrideIndex = -1
+        overrides.clear()
         cap = null
         answeredIndex = -1
         confirmedIndex = -1

@@ -13,7 +13,6 @@ import io.github.lakie.treadmill.console.RampPolicy
 import io.github.lakie.treadmill.console.SegmentKind
 import io.github.lakie.treadmill.console.SegmentLength
 import io.github.lakie.treadmill.console.Telemetry
-import org.junit.jupiter.api.Disabled
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -495,7 +494,6 @@ class QaLibraryTest {
     }
 
     @Test
-    @Disabled("BUG-28: «Відмовитися» під час утриманого підвищення L0 знімає утримання поточного сегмента")
     fun `BUG-28 L0 - Decline on the next increase while the current one is held does not release the held increase`() {
         val r = Rig(l0Stairs)
         r.begin()
@@ -515,7 +513,6 @@ class QaLibraryTest {
     }
 
     @Test
-    @Disabled("BUG-28: «Зменшити» під час утриманого підвищення L0 знімає утримання поточного сегмента")
     fun `BUG-28 L0 - Reduce on the next increase while the current one is held does not release the held increase`() {
         val r = Rig(l0Stairs)
         r.begin()

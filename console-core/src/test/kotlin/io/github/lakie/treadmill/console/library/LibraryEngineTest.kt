@@ -252,6 +252,55 @@ class LibraryEngineTest {
     }
 
     @Test
+    fun `heart rate lost in the middle of a ramp holds the climb, it does not continue`() {
+        val p = Program(
+            "hr-ramp", "Пульс", "", listOf(
+                ProgramSegment(SegmentLength.Time(60), 40, 0, SegmentKind.WARMUP),
+                ProgramSegment(SegmentLength.Time(120), 100, 0, SegmentKind.WORK, targetHrBpm = 110..130),
+                ProgramSegment(SegmentLength.Time(60), 40, 0, SegmentKind.COOLDOWN),
+            ),
+            ramp = RampPolicy.LIBRARY, warnBeforeIncreaseSeconds = 10,
+        )
+        started(p)
+        hr = 120
+        runTo(64) // розгін 4,0 → 10,0 почався з пульсом
+        val reached = actualSpeed
+        assertTrue(reached in 41..99, "$reached")
+        hr = 0
+        runTo(90)
+        // Пульс вважається свіжим ще 5 с: за цей час — не більше трьох кроків по 1 км/год.
+        assertTrue(port.speeds().last() <= reached + 30, "${port.speeds()}")
+        assertTrue(port.speeds().last() < 100, "${port.speeds()}")
+        val held = actualSpeed
+        runTo(110)
+        assertEquals(held, actualSpeed, "без свіжого пульсу розгін не продовжується")
+        hr = 120
+        runTo(130)
+        assertEquals(100, actualSpeed, "пульс повернувся — розгін далі")
+    }
+
+    @Test
+    fun `speed and incline in opposite directions change one after another, the decrease first`() {
+        val p = Program(
+            "opp", "Протилежні", "", listOf(
+                ProgramSegment(SegmentLength.Time(60), 40, 3, SegmentKind.WARMUP),
+                ProgramSegment(SegmentLength.Time(60), 50, 1, SegmentKind.WORK),
+                ProgramSegment(SegmentLength.Time(60), 30, 0, SegmentKind.COOLDOWN),
+            ),
+            ramp = RampPolicy.LIBRARY,
+        )
+        actualSpeed = 40
+        actualIncline = 3
+        started(p)
+        runTo(70)
+        val i = port.calls.indexOfFirst { it == "speed:50" }
+        val firstIncline = port.calls.indexOfFirst { it.startsWith("incline:") && it != "incline:3" }
+        assertTrue(firstIncline in 0 until i, "спершу знижується нахил: ${port.calls}")
+        val upBeforeDown = port.calls.takeWhile { it != "incline:1" }.any { it.startsWith("speed:") && it.substringAfter(':').toInt() > 40 }
+        assertFalse(upBeforeDown, "швидкість росте лише після зниження нахилу: ${port.calls}")
+    }
+
+    @Test
     fun `L0 early cooldown below E never raises the speed back to E`() {
         started(program("start_15"))
         runTo(295)
