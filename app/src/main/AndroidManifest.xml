@@ -137,6 +137,13 @@
             android:grantUriPermissions="false"
             android:readPermission="${applicationId}.permission.READ_HISTORY" />
 
+        <!-- Стан консолі для автооновлення агента (docs/dev/auto-update.md): лише call() від
+             застосунку з нашим сертифікатом (перевірка в коді за uid). -->
+        <provider
+            android:name=".app.update.ConsoleStateProvider"
+            android:authorities="${applicationId}.consolestate"
+            android:exported="true" />
+
         <!-- Відповідь «чи дозволено історію» для HistoryProvider: у процесі дозволів (:link), не
              експортується — викликати може лише наш uid. -->
         <provider

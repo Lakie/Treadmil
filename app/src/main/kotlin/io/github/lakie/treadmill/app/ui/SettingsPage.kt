@@ -204,6 +204,8 @@ class SettingsPage(shell: Shell) : PageView(shell) {
     private fun updates() {
         text("Встановлено ${BuildConfig.VERSION_NAME} (код ${BuildConfig.VERSION_CODE}) · канал ${BuildConfig.OTA_CHANNEL}")
         text("Оновлення завантажує й ставить агент оновлень лише тоді, коли полотно стоїть. Під час бігу встановлення відкладається до зупинки.", Palette.TEXT_3, 24)
+        // Автооновлення без підтвердження (device owner, docs/dev/auto-update.md).
+        io.github.lakie.treadmill.app.update.AutoUpdateSettings(a, content).build()
         action("Відкрити агент оновлень") {
             val intent = a.packageManager.getLaunchIntentForPackage(BuildConfig.UPDATER_PACKAGE)
             if (intent == null) {

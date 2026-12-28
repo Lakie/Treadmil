@@ -42,6 +42,12 @@ class MainActivity : Activity() {
         UpdaterSignals.send(this, UpdaterSignals.ACTION_APP_STARTED)
     }
 
+    /** Дотик до консолі — для умови автооновлення «без дотиків ≥ 15 хв» (docs/dev/auto-update.md). */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        io.github.lakie.treadmill.app.update.ConsoleTouches.touched()
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onStart() {
         super.onStart()
         PanelService.consoleVisible(this, true)
