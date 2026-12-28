@@ -248,3 +248,52 @@ public class RateProbe(private val windowMs: Long = 6_000) {
         const val MIN_DIFF = 0.15
     }
 }
+
+/** Що плеєр каже про себе на цьому кроці. */
+public data class VideoPlayerView(val ready: Boolean, val playing: Boolean, val positionMs: Long)
+
+/**
+ * Відео маршруту в одному місці (для UI): дистанція сесії → [RouteTimeline] → [VideoSync], з
+ * перевіркою [RateProbe]. Якщо rate не працює (рушій відмовив або позиція йде на 1×) — один раз
+ * повертає rate 1,0 і далі дискретно: пауза, коли відео попереду, seek, коли позаду.
+ *
+ * Відео йде, поки полотно їде й маршрут триває ([RoutePhase.RUNNING] або [RoutePhase.PAUSED]: пауза
+ * маршруту — це пауза **нахилу**, дистанція й відео йдуть далі). Доріжки не чіпає.
+ */
+public class RouteVideoDriver(private val timeline: RouteTimeline, config: VideoSyncConfig = VideoSyncConfig()) {
+    private val sync = VideoSync(config)
+    private val probe = RateProbe()
+    private var requested = 1.0
+    private var seekedLast = false
+    private var forceNormal = false
+
+    public var mode: RateMode = RateMode.CONTINUOUS
+        private set
+
+    /** Швидкість відео для показу («відео ×1,2»). */
+    public val rate: Double get() = if (mode == RateMode.DISCRETE) 1.0 else sync.currentRate
+
+    /** Рушій відповів «не вмію» на setRate. */
+    public fun rateRefused() {
+        if (mode == RateMode.DISCRETE) return
+        mode = RateMode.DISCRETE
+        forceNormal = true
+    }
+
+    /** null — плеєр ще не готовий, нічого не робити. */
+    public fun tick(nowMs: Long, status: RouteStatus, beltSpeedTenthsKmh: Int, beltMoving: Boolean, player: VideoPlayerView): VideoCommand? {
+        if (!player.ready) return null
+        val moving = beltMoving && (status.phase == RoutePhase.RUNNING || status.phase == RoutePhase.PAUSED)
+        val target = timeline.videoMsAt(status.distanceMeters) ?: return VideoCommand(play = false, rate = null, seekToMs = null)
+        probe.onProgress(nowMs, player.positionMs, requested, player.playing, seekedLast)
+        if (probe.supported == false) rateRefused()
+        var cmd = sync.update(nowMs, target, timeline.baseRate(status.distanceMeters, beltSpeedTenthsKmh), moving, player.positionMs, mode)
+        if (forceNormal) {
+            forceNormal = false
+            cmd = cmd.copy(rate = 1.0)
+        }
+        if (mode == RateMode.CONTINUOUS) cmd.rate?.let { requested = it }
+        seekedLast = cmd.seekToMs != null
+        return cmd
+    }
+}

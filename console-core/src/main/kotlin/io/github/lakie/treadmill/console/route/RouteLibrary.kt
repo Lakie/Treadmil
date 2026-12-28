@@ -15,7 +15,7 @@ public data class RouteSidecar(
 ) {
     public companion object {
         public const val MAX_CHARS: Int = 64 * 1024
-        private const val MAX_TITLE = 120
+        public const val MAX_TITLE: Int = 120
         private const val MAX_DESCRIPTION = 2_000
         private const val MAX_OFFSET_SEC = 24 * 3600.0
 

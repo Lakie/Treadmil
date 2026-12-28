@@ -201,6 +201,79 @@ class VideoSyncTest {
         assertNull(seeks.supported, "seek кожні 2,5 с перериває вікно")
     }
 
+    /** Плеєр-модель: позиція йде з rate (або з 1×, якщо [honorsRate] = false). */
+    private class FakePlayer(val honorsRate: Boolean) {
+        var pos = 0L
+        var playing = false
+        var rate = 1.0
+        var seeks = 0
+        fun apply(c: VideoCommand?) {
+            if (c == null) return
+            c.seekToMs?.let { pos = it; seeks++ }
+            c.rate?.let { rate = it }
+            playing = c.play
+        }
+        fun advance(ms: Long) {
+            if (playing) pos += (ms * (if (honorsRate) rate else 1.0)).toLong()
+        }
+        fun view() = VideoPlayerView(true, playing, pos)
+    }
+
+    private fun driveRoute(honorsRate: Boolean, beltTenths: Int = 108, seconds: Int = 600): Triple<RouteVideoDriver, FakePlayer, List<Long>> {
+        val p = profile(track(3_000.0, speedMps = 2.5)) // запис 9 км/год
+        val tl = RouteTimeline(p, 0, 1_300_000)
+        val d = RouteVideoDriver(tl)
+        val pl = FakePlayer(honorsRate)
+        var meters = 0.0
+        val errors = ArrayList<Long>()
+        var now = 0L
+        repeat(seconds * 4) {
+            now += 250
+            meters += beltTenths / 36.0 * 0.25
+            pl.advance(250)
+            val st = RouteStatus.NONE.copy(phase = RoutePhase.RUNNING, distanceMeters = meters, totalMeters = p.totalMeters)
+            pl.apply(d.tick(now, st, beltTenths, true, pl.view()))
+            errors += tl.videoMsAt(meters)!! - pl.pos
+        }
+        return Triple(d, pl, errors)
+    }
+
+    @Test
+    fun `driver - continuous rate keeps the video on the runner without seeks`() {
+        val (d, pl, err) = driveRoute(honorsRate = true)
+        assertEquals(RateMode.CONTINUOUS, d.mode)
+        assertEquals(1.2, d.rate, 0.03)
+        assertEquals(0, pl.seeks)
+        assertTrue(err.drop(200).all { kotlin.math.abs(it) < 1_500 }, "розходження ${err.drop(200).maxOf { kotlin.math.abs(it) }}")
+    }
+
+    @Test
+    fun `driver - a decoder that ignores the rate falls back to discrete pause and seek`() {
+        val (d, pl, err) = driveRoute(honorsRate = false)
+        assertEquals(RateMode.DISCRETE, d.mode)
+        assertEquals(1.0, pl.rate, "після відмови — 1×")
+        assertTrue(pl.seeks in 1..80, "seek-ів ${pl.seeks}")
+        assertTrue(err.drop(200).all { it in -2_000..6_000 }, "розходження ${err.drop(200).minOrNull()}..${err.drop(200).maxOrNull()}")
+        // Повільніше за запис — відео час від часу чекає на паузі, без seek-ів.
+        val (_, slow, slowErr) = driveRoute(honorsRate = false, beltTenths = 60)
+        assertEquals(0, slow.seeks)
+        assertTrue(slowErr.drop(200).all { it in -2_000..500 })
+    }
+
+    @Test
+    fun `driver - belt stopped or route over means paused video, not ready means nothing`() {
+        val p = profile(track(1_000.0))
+        val d = RouteVideoDriver(RouteTimeline(p))
+        val st = RouteStatus.NONE.copy(phase = RoutePhase.RUNNING, distanceMeters = 100.0, totalMeters = p.totalMeters)
+        assertNull(d.tick(0, st, 100, true, VideoPlayerView(false, false, 0)))
+        assertFalse(d.tick(250, st, 0, false, VideoPlayerView(true, true, 0))!!.play)
+        assertFalse(d.tick(500, st.copy(phase = RoutePhase.FINISHED), 100, true, VideoPlayerView(true, true, 0))!!.play)
+        assertTrue(d.tick(750, st.copy(phase = RoutePhase.PAUSED), 100, true, VideoPlayerView(true, false, 0))!!.play, "пауза нахилу — відео йде")
+        d.rateRefused()
+        assertEquals(1.0, d.tick(1_000, st, 100, true, VideoPlayerView(true, true, 40_000))!!.rate)
+        assertEquals(1.0, d.rate)
+    }
+
     private fun near(expected: Long, actual: Long?, tolerance: Long) {
         assertNotNull(actual)
         assertTrue(kotlin.math.abs(expected - actual) <= tolerance, "очікували $expected ± $tolerance, маємо $actual")
