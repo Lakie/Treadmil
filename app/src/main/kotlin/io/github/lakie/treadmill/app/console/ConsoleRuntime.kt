@@ -187,7 +187,10 @@ class ConsoleRuntime private constructor(private val context: Context) {
     }
 
     /** Голосовий тренер (docs/dev/voice-coach.md): лише озвучує, доріжці нічого не надсилає. */
-    val voice = VoiceRuntime(context, db, main).also { ghost.ghostEvents += it.ghostListener }
+    val voice = VoiceRuntime(context, db, main).also {
+        ghost.ghostEvents += it.ghostListener
+        routes.routeEvents += it.routeListener
+    }
 
     val interrupted = InterruptedProgramNotice(ProgramTrace.decode(prefs.getString(KEY_PROGRAM_TRACE, null)))
     private var savedTrace: String? = null

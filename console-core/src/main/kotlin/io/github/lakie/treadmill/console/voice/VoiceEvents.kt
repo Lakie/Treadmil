@@ -7,10 +7,10 @@ import io.github.lakie.treadmill.console.SegmentKind
  * За замовчуванням увімкнено лише зміни сегментів і завершення.
  */
 public enum class VoiceCategory(public val code: String, public val uk: String, public val defaultOn: Boolean) {
-    SEGMENTS("segments", "Зміни сегментів: попередження за 10 с і початок", true),
+    SEGMENTS("segments", "Зміни сегментів: попередження за 10 с і початок; підйом на маршруті", true),
     COUNTDOWN("countdown", "Останні 3-2-1 секунди інтервалу", false),
     PROGRESS("progress", "Половина тренування, залишилось хвилин", false),
-    FINISH("finish", "Заминка й завершення тренування", true),
+    FINISH("finish", "Заминка, завершення тренування й маршруту", true),
     HOLDS("holds", "Утримання: ліміт профілю, втрата пульсу, чекає «Підвищити»", false),
     GHOST("ghost", "Ghost Runner: попереду чи відстаєте", false),
     FREE_RUN("free", "Вільне тренування: кожен кілометр і кожні N хвилин", false),
@@ -104,6 +104,17 @@ public sealed class VoiceEvent(
     /** Ghost Runner: [gapMeters] > 0 — людина попереду, < 0 — відстає; [kind] — що сталося. */
     public data class Ghost(val gapMeters: Int, val kind: GhostKind = GhostKind.GAP) : VoiceEvent(VoiceCategory.GHOST, VoicePriority.INFO, 8_000) {
         override val key: String get() = "ghost"
+    }
+
+    /** Маршрут: підйом [peakIncline] % через [inMeters] м ([clippedTo] — ліміт профілю нижчий). Як зміна сегмента. */
+    public data class RouteClimb(val inMeters: Int, val peakIncline: Int, val clippedTo: Int?) :
+        VoiceEvent(VoiceCategory.SEGMENTS, VoicePriority.SEGMENT, 15_000) {
+        override val key: String get() = "route-climb"
+    }
+
+    /** Маршрут пройдено: полотно їде далі. */
+    public object RouteFinished : VoiceEvent(VoiceCategory.FINISH, VoicePriority.SEGMENT, 30_000) {
+        override val key: String get() = "route-finished"
     }
 
     /** Вільне тренування: пройдено [km] км. */

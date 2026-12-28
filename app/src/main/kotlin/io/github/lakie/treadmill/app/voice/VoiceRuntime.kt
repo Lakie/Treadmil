@@ -13,6 +13,7 @@ import io.github.lakie.treadmill.app.console.HelperSqlDb
 import io.github.lakie.treadmill.console.ProgramStatus
 import io.github.lakie.treadmill.console.Telemetry
 import io.github.lakie.treadmill.console.ghost.GhostEventListener
+import io.github.lakie.treadmill.console.route.RouteEvent
 import io.github.lakie.treadmill.console.voice.Phrase
 import io.github.lakie.treadmill.console.voice.PhraseQueue
 import io.github.lakie.treadmill.console.voice.VoiceCoach
@@ -67,6 +68,9 @@ class VoiceRuntime internal constructor(context: Context, db: ConsoleDb, private
     val ghostListener = GhostEventListener { e ->
         main.post { coach.onGhostEvent(e)?.let { offer(it) } }
     }
+
+    /** Підписка на події маршруту (`RouteRuntime.routeEvents`): підйом попереду й кінець. */
+    val routeListener: (RouteEvent) -> Unit = { e -> main.post { offer(coach.onRouteEvent(e)) } }
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         // Інший застосунок забрав фокус надовго (дзвінок, голосовий помічник) — фразу обриваємо.

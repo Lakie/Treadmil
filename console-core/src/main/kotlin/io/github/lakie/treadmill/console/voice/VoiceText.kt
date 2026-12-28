@@ -42,12 +42,16 @@ public object VoiceText {
                 GhostKind.GHOST_FINISHED -> "Суперник фінішував. $gap"
             }
         }
+        is VoiceEvent.RouteClimb -> "Попереду підйом ${e.peakIncline} ${plural(e.peakIncline, "відсоток", "відсотки", "відсотків")} " +
+            "через ${e.inMeters} ${plural(e.inMeters, "метр", "метри", "метрів")}" +
+            (e.clippedTo?.let { ", ліміт профілю $it ${plural(it, "відсоток", "відсотки", "відсотків")}." } ?: ".")
+        VoiceEvent.RouteFinished -> "Маршрут пройдено. Полотно їде далі, заминка чи кнопка «Стоп»."
         is VoiceEvent.Distance -> "${e.km} ${plural(e.km, "кілометр", "кілометри", "кілометрів")}."
         is VoiceEvent.Elapsed -> "${e.minutes} ${plural(e.minutes, "хвилина", "хвилини", "хвилин")}."
     }
 
     public fun en(e: VoiceEvent): String = when (e) {
-        is VoiceEvent.SegmentSoon -> "In ${e.secondsLeft} seconds: speed ${speedEn(e.speedTenthsKmh)}, incline ${e.inclinePercent} percent" +
+        is VoiceEvent.SegmentSoon -> "In ${en(e.secondsLeft, "second")}: speed ${speedEn(e.speedTenthsKmh)}, incline ${e.inclinePercent} percent" +
             if (e.needsConfirm) ", after you confirm." else "."
         is VoiceEvent.SegmentStart -> when {
             e.number != null && e.total != null -> "Interval ${e.number} of ${e.total}."
@@ -57,7 +61,7 @@ public object VoiceText {
         }
         is VoiceEvent.Countdown -> COUNT_EN.getOrElse(e.n) { e.n.toString() }
         VoiceEvent.Halfway -> "Halfway."
-        is VoiceEvent.MinutesLeft -> "${e.minutes} ${if (e.minutes == 1) "minute" else "minutes"} left."
+        is VoiceEvent.MinutesLeft -> "${en(e.minutes, "minute")} left."
         is VoiceEvent.Cooldown -> "Cool down, speed ${speedEn(e.speedTenthsKmh)}."
         VoiceEvent.Finished -> "Workout complete. The belt keeps moving, press Stop to stop."
         is VoiceEvent.HoldConfirm -> "The increase is waiting for your confirmation."
@@ -65,8 +69,8 @@ public object VoiceText {
         VoiceEvent.ProfileLimit -> "Profile limit. The program is paused."
         is VoiceEvent.Ghost -> {
             val gap = when {
-                e.gapMeters > 0 -> "${e.gapMeters} meters ahead."
-                e.gapMeters < 0 -> "${-e.gapMeters} meters behind."
+                e.gapMeters > 0 -> "${en(e.gapMeters, "meter")} ahead."
+                e.gapMeters < 0 -> "${en(-e.gapMeters, "meter")} behind."
                 else -> "Level with your ghost."
             }
             when (e.kind) {
@@ -76,15 +80,19 @@ public object VoiceText {
                 GhostKind.GHOST_FINISHED -> "Your ghost has finished. $gap"
             }
         }
-        is VoiceEvent.Distance -> "${e.km} ${if (e.km == 1) "kilometer" else "kilometers"}."
-        is VoiceEvent.Elapsed -> "${e.minutes} minutes."
+        is VoiceEvent.RouteClimb -> "Climb of ${e.peakIncline} percent in ${en(e.inMeters, "meter")}" +
+            (e.clippedTo?.let { ", profile limit $it percent." } ?: ".")
+        VoiceEvent.RouteFinished -> "Route complete. The belt keeps moving, cool down or press Stop."
+        is VoiceEvent.Distance -> "${en(e.km, "kilometer")}."
+        is VoiceEvent.Elapsed -> "${en(e.minutes, "minute")}."
     }
 
     /** Тон для режиму «лише сигнали»; null — подія інформаційна, без фрази сигнал нічого не каже. */
     public fun tone(e: VoiceEvent): VoiceTone? = when (e) {
         is VoiceEvent.Countdown -> VoiceTone.SHORT
         is VoiceEvent.SegmentSoon -> VoiceTone.DOUBLE
-        is VoiceEvent.SegmentStart, is VoiceEvent.Cooldown, VoiceEvent.Finished -> VoiceTone.LONG
+        is VoiceEvent.RouteClimb -> VoiceTone.DOUBLE
+        is VoiceEvent.SegmentStart, is VoiceEvent.Cooldown, VoiceEvent.Finished, VoiceEvent.RouteFinished -> VoiceTone.LONG
         is VoiceEvent.HoldConfirm, VoiceEvent.HeartRateLost, VoiceEvent.ProfileLimit -> VoiceTone.ALERT
         else -> null
     }
@@ -96,7 +104,10 @@ public object VoiceText {
         return if (frac == 0) "$whole ${plural(whole, "кілометр", "кілометри", "кілометрів")} на годину" else "$whole,$frac кілометра на годину"
     }
 
-    private fun speedEn(tenths: Int): String = if (tenths % 10 == 0) "${tenths / 10} kilometers per hour" else "${tenths / 10}.${tenths % 10} kilometers per hour"
+    private fun speedEn(tenths: Int): String = if (tenths % 10 == 0) "${en(tenths / 10, "kilometer")} per hour" else "${tenths / 10}.${tenths % 10} kilometers per hour"
+
+    /** Англійська однина лише для 1: «1 minute», «2 minutes», «0 minutes». */
+    private fun en(n: Int, word: String): String = "$n ${if (n == 1) word else word + "s"}"
 
     private fun kindUk(k: SegmentKind): String = when (k) {
         SegmentKind.WARMUP -> "розминка"

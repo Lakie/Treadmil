@@ -12,6 +12,7 @@ import io.github.lakie.treadmill.console.ProgramStatus
 import io.github.lakie.treadmill.console.SegmentKind
 import io.github.lakie.treadmill.console.Telemetry
 import io.github.lakie.treadmill.console.ghost.GhostEvent
+import io.github.lakie.treadmill.console.route.RouteEvent
 import io.github.lakie.treadmill.console.library.Jdbc
 import io.github.lakie.treadmill.console.library.PersonalSpeeds
 import io.github.lakie.treadmill.console.library.Resolution
@@ -193,6 +194,21 @@ class VoiceCoachTest {
         now += 21_000
         assertEquals(-50, coach.onGhostEvent(GhostEvent.Gap(-50))?.gapMeters)
         assertEquals("Суперник фінішував. Відстаєте на 30 метрів.", VoiceText.uk(assertNotNull(coach.onGhostEvent(GhostEvent.GhostFinished(-31)))))
+    }
+
+    @Test
+    fun `route events - climb ahead as a segment change, route end as the finish, English plurals`() {
+        val climb = coach.onRouteEvent(RouteEvent.ClimbAhead(250, 6, 4))
+        assertEquals(VoicePriority.SEGMENT, climb.priority)
+        assertTrue(VoiceSettings().allows(climb), "за замовчуванням — як зміна сегмента")
+        assertEquals("Попереду підйом 6 відсотків через 250 метрів, ліміт профілю 4 відсотки.", VoiceText.uk(climb))
+        assertEquals("Climb of 6 percent in 250 meters, profile limit 4 percent.", VoiceText.en(climb))
+        val end = coach.onRouteEvent(RouteEvent.Finished)
+        assertTrue(VoiceSettings().allows(end))
+        assertTrue(VoiceText.uk(end).contains("«Стоп»"))
+        assertEquals("1 minute.", VoiceText.en(VoiceEvent.Elapsed(1)))
+        assertEquals("In 1 second: speed 1 kilometer per hour, incline 0 percent.", VoiceText.en(VoiceEvent.SegmentSoon(1, 1, 10, 0, false)))
+        assertEquals("1 meter ahead.", VoiceText.en(VoiceEvent.Ghost(1)))
     }
 
     @Test

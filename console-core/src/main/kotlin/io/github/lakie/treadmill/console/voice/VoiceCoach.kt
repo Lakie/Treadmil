@@ -11,6 +11,7 @@ import io.github.lakie.treadmill.console.SegmentLength
 import io.github.lakie.treadmill.console.Telemetry
 import io.github.lakie.treadmill.console.ghost.GhostEvent
 import io.github.lakie.treadmill.console.ghost.GhostRace
+import io.github.lakie.treadmill.console.route.RouteEvent
 import kotlin.math.abs
 
 /**
@@ -189,6 +190,12 @@ public class VoiceCoach(private val clock: () -> Long = System::currentTimeMilli
         ghostGap = roundGap(gap)
         ghostAhead = if (gap > 0) true else if (gap < 0) false else ghostAhead
         return VoiceEvent.Ghost(ghostGap, kind)
+    }
+
+    /** Події маршруту (вже один раз кожна, з `RouteEventDetector`): підйом попереду й кінець. */
+    public fun onRouteEvent(e: RouteEvent): VoiceEvent = when (e) {
+        is RouteEvent.ClimbAhead -> VoiceEvent.RouteClimb(e.inMeters, e.peakIncline, e.clippedTo)
+        RouteEvent.Finished -> VoiceEvent.RouteFinished
     }
 
     /** Нове порівняння з привидом — знову з першої фрази. */

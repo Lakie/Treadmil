@@ -20,7 +20,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import org.junit.jupiter.api.Disabled
 
 /**
  * QA (Ламайло): Voice Coach. Події на межах сегментів через справжній рушій програм (пауза посеред
@@ -92,7 +91,6 @@ class QaVoiceTest {
     }
 
     /** BUG-38. Англійська для «кожні N хвилин» з N = 1 каже «1 minutes.» (решта фраз однину мають). */
-    @Disabled("BUG-38: VoiceText.en(Elapsed(1)) = «1 minutes.» — немає однини, на відміну від Distance і MinutesLeft")
     @Test
     fun `BUG-38 English free-run minute phrase uses the singular for one minute`() {
         assertEquals("1 kilometer.", VoiceText.en(VoiceEvent.Distance(1)))
