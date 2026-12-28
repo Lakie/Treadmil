@@ -107,6 +107,8 @@ kotlin {
 
 dependencies {
     implementation(project(":updater-core"))
+    // Лише ClockSanity (годинник без RTC, docs/dev/clock.md): чистий Kotlin без залежностей.
+    implementation(project(":export"))
     implementation(project(":api"))
     implementation(project(":link"))
     implementation(project(":serial"))

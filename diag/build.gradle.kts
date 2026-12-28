@@ -24,6 +24,8 @@ dependencies {
     // Transport (декоратор TX/RX) і розбір кадрів.
     implementation(project(":link"))
     implementation(project(":protocol"))
+    // ClockSanity: позначка `[час?]` до синхронізації годинника (docs/dev/clock.md).
+    implementation(project(":export"))
     testImplementation(kotlin("test-junit5"))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)

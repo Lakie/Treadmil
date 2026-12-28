@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import io.github.lakie.treadmill.export.ClockSanity
 import io.github.lakie.treadmill.updater.AutoConditions
 import io.github.lakie.treadmill.updater.AutoDecision
 import io.github.lakie.treadmill.updater.AutoUpdatePolicy
@@ -51,7 +52,10 @@ class AutoUpdate(private val context: Context) {
     fun decide(gate: TreadmillGate): AutoDecision {
         val c = Calendar.getInstance()
         val d = AutoUpdatePolicy.decide(
-            AutoConditions(owner, enabled, window, c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE), gate, ConsoleState.read(context)),
+            AutoConditions(
+                owner, enabled, window, c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE), gate, ConsoleState.read(context),
+                clockValid = ClockSanity.isValid(System.currentTimeMillis()),
+            ),
         )
         if (d is AutoDecision.Postponed) prefs.edit().putString(KEY_POSTPONE, "${stamp()} — ${d.reason}").apply()
         return d

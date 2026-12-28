@@ -58,6 +58,11 @@ public data class AutoConditions(
     /** Гейт доріжки зі свіжих кадрів `:link` (або зонда порту, коли сервіс не тримає порт). */
     val gate: TreadmillGate,
     val console: ConsoleActivity?,
+    /**
+     * Годинник має час з мережі (`ClockSanity`, docs/dev/clock.md). Без батарейки RTC після
+     * ввімкнення там 2011 рік: вікно встановлення й «хвилини спокою» тоді нічого не значать.
+     */
+    val clockValid: Boolean = true,
 )
 
 public sealed class AutoDecision {
@@ -74,11 +79,13 @@ public sealed class AutoDecision {
  */
 public object AutoUpdatePolicy {
     public const val MIN_IDLE_MILLIS: Long = 15 * 60 * 1000L
+    public const val CLOCK_NOT_SYNCED: String = "годинник не синхронізовано"
 
     public fun decide(c: AutoConditions): AutoDecision {
         val reason = when {
             !c.deviceOwner -> "агент не власник пристрою"
             !c.enabled -> "автооновлення вимкнено"
+            !c.clockValid -> CLOCK_NOT_SYNCED
             c.minuteOfDay !in c.window -> "поза вікном ${c.window.label()}"
             c.gate == TreadmillGate.BUSY -> "полотно рухалось або стан доріжки невідомий"
             c.gate == TreadmillGate.NO_FRAMES -> "немає кадрів доріжки — спокій полотна не підтверджено"

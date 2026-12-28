@@ -1,5 +1,6 @@
 package io.github.lakie.treadmill.diag
 
+import io.github.lakie.treadmill.export.ClockSanity
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -15,6 +16,8 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * Діагностичний журнал одного процесу: `<dir>/<name>.log` і попередній `<dir>/<name>.1.log`,
  * кожен до [maxBytes] (за замовчуванням 2 × 5 МБ). Рядок: локальний час з мс, процес, тег, текст.
+ * Поки годинник без часу з мережі (R804 без батарейки RTC — 2011 рік, docs/dev/clock.md), після
+ * часу стоїть `[час? +<с>]` — монотонний час від завантаження, за яким рядки можна впорядкувати.
  *
  * [log] не блокує: рядок кладеться в обмежену чергу, файл пише окремий потік. Черга повна —
  * рядок відкидається (лічильник [dropped]; про пропуск з'явиться запис). Так журнал не гальмує
@@ -26,6 +29,8 @@ public class DiagLog(
     private val maxBytes: Long = DEFAULT_MAX_BYTES,
     private val clock: () -> Long = System::currentTimeMillis,
     capacity: Int = DEFAULT_CAPACITY,
+    /** Монотонний час, мс (не стрибає, коли годинник синхронізується). */
+    private val monotonic: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     private val queue = ArrayBlockingQueue<String>(capacity)
     private val droppedCount = AtomicLong()
@@ -53,7 +58,7 @@ public class DiagLog(
 
     public fun log(tag: String, message: String) {
         if (closed) return
-        val line = "${clock()}\t$tag\t$message"
+        val line = "${clock()}\t${monotonic()}\t$tag\t$message"
         pending.incrementAndGet()
         if (!queue.offer(line)) {
             pending.decrementAndGet()
@@ -91,7 +96,7 @@ public class DiagLog(
                 try {
                     val drops = droppedCount.get()
                     if (drops != reportedDrops) {
-                        batch.add(0, "${clock()}\tdiag\tпропущено ${drops - reportedDrops} записів (черга повна)")
+                        batch.add(0, "${clock()}\t${monotonic()}\tdiag\tпропущено ${drops - reportedDrops} записів (черга повна)")
                         reportedDrops = drops
                     }
                     for (raw in batch) {
@@ -129,10 +134,15 @@ public class DiagLog(
 
     private fun format(raw: String): String {
         val a = raw.indexOf('\t')
-        val b = raw.indexOf('\t', a + 1)
+        val m = raw.indexOf('\t', a + 1)
+        val b = raw.indexOf('\t', m + 1)
+        if (a < 0 || m < 0 || b < 0) return Redact.line(raw)
         val t = raw.substring(0, a).toLongOrNull() ?: 0
-        return "${stamp.format(Date(t))} [$name] ${raw.substring(a + 1, b)}: ${Redact.line(raw.substring(b + 1))}"
+        val unsynced = if (ClockSanity.isValid(t)) "" else " [час? +${monoLabel(raw.substring(a + 1, m).toLongOrNull() ?: 0)}]"
+        return "${stamp.format(Date(t))}$unsynced [$name] ${raw.substring(m + 1, b)}: ${Redact.line(raw.substring(b + 1))}"
     }
+
+    private fun monoLabel(ms: Long): String = "${ms / 1000}.${(ms % 1000).toString().padStart(3, '0')}"
 
     public companion object {
         public const val DEFAULT_MAX_BYTES: Long = 5L * 1024 * 1024

@@ -47,11 +47,27 @@ class DiagTest {
 
     @Test
     fun lineFormatHasMillisProcessAndTag() {
-        val log = DiagLog(dir, "main", clock = { 1_700_000_000_123 })
+        val log = DiagLog(dir, "main", clock = { 1_800_000_000_123 })
         log.log("ui", "Старт")
         log.flush()
         val line = log.current.readLines().single()
         assertTrue(Regex("""^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.123 \[main] ui: Старт$""").matches(line), line)
+        log.close()
+    }
+
+    @Test
+    fun linesBeforeClockSyncCarryMonotonicTime() {
+        var wall = 1_293_890_400_000L // 2011-01-01 14:00 UTC — R804 без батарейки RTC
+        var mono = 12_345L
+        val log = DiagLog(dir, "main", clock = { wall }, monotonic = { mono })
+        log.log("ui", "до")
+        wall = 1_800_000_000_000L
+        mono = 13_000L
+        log.log("ui", "після")
+        log.flush()
+        val (before, after) = log.current.readLines()
+        assertTrue(Regex("""^2011-01-01 \d\d:\d\d:00\.000 \[час\? \+12\.345] \[main] ui: до$""").matches(before), before)
+        assertTrue(!after.contains("час?") && after.endsWith("[main] ui: після"), after)
         log.close()
     }
 
