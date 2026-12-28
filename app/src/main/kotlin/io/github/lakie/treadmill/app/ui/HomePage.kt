@@ -196,7 +196,9 @@ class HomePage(shell: Shell) : PageView(shell) {
     override fun onShow() {
         checkHome(android.os.SystemClock.elapsedRealtime())
         val p = rt.profile()
-        val last = if (p.isGuest) null else rt.history.list(p.id).firstOrNull()?.summary
+        // Останнє збережене (найбільший id), а не найпізніше за датою: запис без часу з мережі має
+        // дату 2011 року (годинник без RTC, docs/dev/clock.md) і за датою був би в кінці. Дати тут немає.
+        val last = if (p.isGuest) null else rt.history.list(p.id).maxByOrNull { it.id }?.summary
         lastWorkout.text = last?.let {
             "${Format.duration(it.durationSeconds)} · ${Format.distanceKm(it.distanceMeters)} км · ${it.caloriesKcal} ккал"
         } ?: "Тут з'явиться ваше останнє тренування"

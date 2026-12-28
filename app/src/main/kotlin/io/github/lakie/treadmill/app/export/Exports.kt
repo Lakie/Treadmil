@@ -35,6 +35,9 @@ class Exports(
     private val main = Handler(Looper.getMainLooper())
     private val fileSink = FileSink(context)
 
+    /** Час тренування невідомий (годинник без RTC, docs/dev/clock.md): лише CSV, TCX — після виправлення часу. */
+    private val csvOnlySink = FileSink(context, listOf(ExportFormat.CSV))
+
     var autoExport: Boolean
         get() = prefs.getBoolean(KEY_AUTO_EXPORT, false)
         set(value) {
@@ -45,7 +48,9 @@ class Exports(
     fun toDownloads(workoutId: Long, done: (SinkResult) -> Unit) {
         io.execute {
             val r = try {
-                history.get(workoutId)?.let { fileSink.export(it.toExportSession(notes(workoutId))) } ?: SinkResult.Failed("тренування не знайдено")
+                history.get(workoutId)?.let { e ->
+                    (if (e.summary.timeKnown) fileSink else csvOnlySink).export(e.toExportSession(notes(workoutId)))
+                } ?: SinkResult.Failed("тренування не знайдено")
             } catch (e: RuntimeException) {
                 Log.w(TAG, "експорт", e)
                 SinkResult.Failed(e.message ?: e.javaClass.simpleName)
@@ -66,7 +71,9 @@ class Exports(
         }
         io.execute {
             try {
-                val r = history.get(workoutId)?.let { fileSink.export(it.toExportSession(notes(workoutId))) }
+                val e = history.get(workoutId)
+                // Без часу з мережі — пізніше: ConsoleRuntime викличе afterSaved, коли час виправлять.
+                val r = if (e?.summary?.timeKnown == false) "чекає на час з мережі" else e?.let { fileSink.export(it.toExportSession(notes(workoutId))) }
                 Log.i(TAG, "автоекспорт: $r")
             } catch (e: RuntimeException) {
                 Log.w(TAG, "автоекспорт", e)
@@ -81,7 +88,7 @@ class Exports(
     fun share(activity: Activity, workoutId: Long, format: ExportFormat, failed: (String) -> Unit) {
         io.execute {
             val file = try {
-                history.get(workoutId)?.let { e ->
+                history.get(workoutId)?.takeIf { it.summary.timeKnown || format != ExportFormat.TCX }?.let { e ->
                     val s = e.toExportSession(notes(workoutId))
                     writeShareFile(ExportFormat.fileName(s, TimeZone.getDefault().getOffset(s.startedAtMillis), format), format.render(s))
                 }

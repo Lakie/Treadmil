@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import io.github.lakie.treadmill.app.console.ClockWatch
 import io.github.lakie.treadmill.app.console.ConsoleRuntime
 import io.github.lakie.treadmill.console.Belt
 import io.github.lakie.treadmill.console.ConsoleController
@@ -186,6 +187,10 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         bar.space(a.dp(24))
         bar.addView(linkPill)
         bar.space(a.dp(32))
+        // Годинник R804 без батарейки RTC: до часу з мережі — «--:--» (docs/dev/clock.md); дотик — підказка.
+        clock.setOnClickListener {
+            if (!ClockWatch.isValid) android.widget.Toast.makeText(activity, NO_NETWORK_TIME, android.widget.Toast.LENGTH_LONG).show()
+        }
         bar.addView(clock)
         return bar
     }
@@ -312,7 +317,19 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
             profileChip.text = profile.name
             profileChip.setCompoundDrawablesWithIntrinsicBounds(Avatar(a, profile), null, null, null)
         }
-        clock.text = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date())
+        if (ClockWatch.isValid) {
+            clock.text = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date())
+            clock.contentDescription = null
+        } else {
+            if (clock.contentDescription != NO_NETWORK_TIME) {
+                // Підказка поруч, дрібніше й тьмяніше: «--:--  Немає часу з мережі».
+                val t = android.text.SpannableString("--:--  $NO_NETWORK_TIME")
+                t.setSpan(android.text.style.RelativeSizeSpan(0.6f), 7, t.length, 0)
+                t.setSpan(android.text.style.ForegroundColorSpan(Palette.TEXT_3), 7, t.length, 0)
+                clock.text = t
+                clock.contentDescription = NO_NETWORK_TIME
+            }
+        }
         val (linkText, linkColor) = when (t.link) {
             LinkStatus.CONNECTED -> "● Доріжка на зв'язку" to Palette.PRIMARY
             LinkStatus.STALE -> "● Зв'язок переривається" to Palette.WARN
@@ -436,6 +453,8 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
     fun isLayerShown(): Boolean = layers.anyVisible()
 
     private companion object {
+        const val NO_NETWORK_TIME = "Немає часу з мережі"
+
         val TITLES = mapOf(
             Page.HOME to "",
             Page.WORKOUT to "Тренування",

@@ -123,6 +123,16 @@ internal class GarminSync(
     fun afterSaved(workoutId: Long, profileId: Long) {
         if (!isLinked(profileId)) return
         bg.post {
+            // Час тренування невідомий (годинник без RTC, docs/dev/clock.md) — у чергу, коли час виправлять.
+            val timeKnown = try {
+                history.get(workoutId)?.summary?.timeKnown
+            } catch (e: RuntimeException) {
+                null
+            }
+            if (timeKnown == false) {
+                Log.i(TAG, "тренування $workoutId: час невідомий, Garmin чекає на час з мережі")
+                return@post
+            }
             guarded("черга") { store().enqueue(workoutId, profileId, System.currentTimeMillis()) }
             changed()
             tick()
@@ -269,6 +279,8 @@ internal class GarminSync(
         val tokens = vault.load(item.profileId) ?: return UploadResult.NeedsRelink
         val entry = history.get(item.workoutId) ?: return UploadResult.Rejected("тренування видалено")
         if (entry.profileId != item.profileId) return UploadResult.Rejected("інший профіль")
+        // Без часу з мережі TCX був би з 2011 роком: чекати (docs/dev/clock.md).
+        if (!entry.summary.timeKnown) return UploadResult.Transient("час тренування невідомий")
         val session = entry.toExportSession(notes(item.workoutId))
         val name = ExportFormat.fileName(session, TimeZone.getDefault().getOffset(session.startedAtMillis), ExportFormat.TCX)
         val content = ExportFormat.TCX.render(session).toByteArray(Charsets.UTF_8)

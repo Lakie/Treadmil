@@ -9,6 +9,7 @@ import android.widget.Toast
 import io.github.lakie.treadmill.app.export.StoragePermission
 import io.github.lakie.treadmill.console.Format
 import io.github.lakie.treadmill.console.HistoryEntry
+import io.github.lakie.treadmill.console.WorkoutSummary
 import io.github.lakie.treadmill.console.library.PlanCatalog
 import io.github.lakie.treadmill.console.library.WorkoutCatalog
 import io.github.lakie.treadmill.export.ExportFormat
@@ -86,7 +87,7 @@ class HistoryPage(shell: Shell) : PageView(shell) {
         entries.forEach { e ->
             val s = e.summary
             val b = a.button(
-                "${dateFormat.format(Date(s.startedAtMillis))}\n${Format.duration(s.durationSeconds)} · ${Format.distanceKm(s.distanceMeters)} км",
+                "${date(s)}\n${Format.duration(s.durationSeconds)} · ${Format.distanceKm(s.distanceMeters)} км",
                 24, Palette.SURFACE_2, radiusDp = 16,
             ) { select(e.id) }.apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -102,7 +103,7 @@ class HistoryPage(shell: Shell) : PageView(shell) {
         val e = rt.history.get(id) ?: return
         selected = e
         val s = e.summary
-        title.text = dateFormat.format(Date(s.startedAtMillis))
+        title.text = date(s)
         stats.text = listOfNotNull(
             Format.duration(s.durationSeconds),
             "${Format.distanceKm(s.distanceMeters, s.distanceEstimated)} км",
@@ -153,7 +154,7 @@ class HistoryPage(shell: Shell) : PageView(shell) {
         if (!linked || e == null) return
         val item = rt.garmin.itemFor(e.id)
         val text = when (item?.state) {
-            null -> if (e.summary.distanceQuestionable) "Garmin: не надсилалось — дистанція під питанням, лише вручну" else "Garmin: не надсилалось"
+            null -> if (!e.summary.timeKnown) "Garmin: чекає на час з мережі" else if (e.summary.distanceQuestionable) "Garmin: не надсилалось — дистанція під питанням, лише вручну" else "Garmin: не надсилалось"
             OutboxState.SENT -> "Garmin: надіслано"
             OutboxState.PENDING -> if (item.failures == 0) "Garmin: очікує" else "Garmin: очікує (повтор; ${item.error ?: "помилка"})"
             OutboxState.NEEDS_RELINK -> if (item.error == GarminOutboxStore.HELD_ERROR) {
@@ -207,9 +208,13 @@ class HistoryPage(shell: Shell) : PageView(shell) {
         }
     }
 
+    /** Годинник R804 без RTC не мав часу з мережі (docs/dev/clock.md): дату 2011 року не показуємо. */
+    private fun date(s: WorkoutSummary): String = if (s.timeKnown) dateFormat.format(Date(s.startedAtMillis)) else "Час невідомий"
+
     private fun chooseShareFormat() {
         val id = selected?.id ?: return
-        val formats = ExportFormat.entries
+        // Без часу з мережі TCX не робимо (docs/dev/clock.md): лише CSV.
+        val formats = if (selected?.summary?.timeKnown == false) listOf(ExportFormat.CSV) else ExportFormat.entries
         AlertDialog.Builder(a)
             .setTitle("Поділитися тренуванням")
             .setItems(formats.map { if (it == ExportFormat.TCX) "TCX — Strava, Garmin, інші сервіси" else "CSV — таблиця" }.toTypedArray()) { _, which ->
@@ -226,7 +231,7 @@ class HistoryPage(shell: Shell) : PageView(shell) {
     private fun confirmDelete() {
         val e = selected ?: return
         AlertDialog.Builder(a)
-            .setMessage("Видалити тренування за ${dayFormat.format(Date(e.summary.startedAtMillis))}? Дію не можна скасувати.")
+            .setMessage("Видалити тренування ${if (e.summary.timeKnown) "за " + dayFormat.format(Date(e.summary.startedAtMillis)) else "(час невідомий)"}? Дію не можна скасувати.")
             .setPositiveButton("Видалити") { _, _ ->
                 rt.history.delete(e.id)
                 selected = null

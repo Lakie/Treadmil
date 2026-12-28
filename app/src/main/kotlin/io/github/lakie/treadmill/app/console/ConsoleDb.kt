@@ -7,6 +7,8 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.util.Log
+import io.github.lakie.treadmill.console.ClockFixStore
+import io.github.lakie.treadmill.console.FixedWorkout
 import io.github.lakie.treadmill.console.HistoryEntry
 import io.github.lakie.treadmill.console.HistoryStore
 import io.github.lakie.treadmill.console.Profile
@@ -49,6 +51,8 @@ internal class ConsoleDb private constructor(context: Context) : SQLiteOpenHelpe
     override fun onOpen(db: SQLiteDatabase) {
         if (!db.isReadOnly) {
             HistorySchema.ensureSamples(AndroidSqlDb(db))
+            // Тренування з невідомим часом (годинник без RTC, docs/dev/clock.md) — теж додаткова таблиця.
+            ClockFixStore(AndroidSqlDb(db)).ensureTable()
             // Черга Garmin — теж додаткова таблиця (user_version не змінюється).
             GarminOutboxStore(AndroidSqlDb(db)).ensureTable()
             // Бібліотека тренувань — теж додаткові таблиці (docs/programs/workout-library.md).
@@ -225,6 +229,8 @@ internal class SqlHistoryStore(private val db: ConsoleDb, private val onChange: 
                     st.executeInsert()
                 }
             }
+            // Годинник без часу з мережі до кінця тренування (docs/dev/clock.md): позначка + монотонний початок.
+            if (!summary.timeKnown) ClockFixStore(AndroidSqlDb(w)).markUnknown(id, summary.startedMonoMillis, BootId.current)
             w.setTransactionSuccessful()
             id
         } finally {
@@ -235,14 +241,25 @@ internal class SqlHistoryStore(private val db: ConsoleDb, private val onChange: 
     }
 
     override fun list(profileId: Long): List<HistoryEntry> =
-        db.readableDatabase.query("workout", null, "profile_id = ?", arrayOf(profileId.toString()), null, null, "started_at DESC", "200").use { c ->
+        db.readableDatabase.rawQuery("$SELECT_WORKOUT WHERE w.profile_id = ? ORDER BY w.started_at DESC LIMIT 200", arrayOf(profileId.toString())).use { c ->
             buildList { while (c.moveToNext()) add(c.entry(withSamples = false)) }
         }
 
     override fun get(id: Long): HistoryEntry? =
-        db.readableDatabase.query("workout", null, "id = ?", arrayOf(id.toString()), null, null, null).use { c ->
+        db.readableDatabase.rawQuery("$SELECT_WORKOUT WHERE w.id = ?", arrayOf(id.toString())).use { c ->
             if (c.moveToFirst()) c.entry(withSamples = true) else null
         }
+
+    /**
+     * Годинник став валідним: перерахувати початок тренувань з невідомим часом цього
+     * завантаження (docs/dev/clock.md). @return виправлені — їх можна слати в Garmin і в TCX.
+     */
+    fun fixClock(nowWall: Long, nowMono: Long): List<FixedWorkout> {
+        // fix — в одній транзакції (AndroidSqlDb.inTransaction).
+        val fixed = ClockFixStore(AndroidSqlDb(db.writableDatabase)).fix(nowWall, nowMono, BootId.current)
+        if (fixed.isNotEmpty()) onChange()
+        return fixed
+    }
 
     override fun delete(id: Long) {
         // Семпли видаляє ON DELETE CASCADE.
@@ -274,8 +291,13 @@ internal class SqlHistoryStore(private val db: ConsoleDb, private val onChange: 
                 zoneSeconds = getString(getColumnIndexOrThrow("zones")).split(',').mapNotNull { it.toIntOrNull() },
                 samples = if (withSamples) samples(id) else emptyList(),
                 endedByKey = getInt(getColumnIndexOrThrow("ended_by_key")) != 0,
+                timeKnown = getInt(getColumnIndexOrThrow("time_unknown")) == 0,
             ),
         )
+    }
+
+    private companion object {
+        val SELECT_WORKOUT = "SELECT w.*, EXISTS (SELECT 1 FROM ${ClockFixStore.TABLE} c WHERE c.workout_id = w.id) AS time_unknown FROM workout w"
     }
 }
 

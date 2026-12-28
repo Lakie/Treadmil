@@ -91,7 +91,8 @@ class ConsoleRuntime private constructor(private val context: Context) {
     private val db = ConsoleDb.get(context)
     val profiles = ProfileManager(SqlProfileStore(db, prefs))
     // Змін на URI провайдера не оголошуємо: спостерігач не потребує дозволу (export.md).
-    val history: HistoryStore = SqlHistoryStore(db)
+    private val sqlHistory = SqlHistoryStore(db)
+    val history: HistoryStore = sqlHistory
 
     /** Експорт у файл, «Поділитися», автоекспорт (етап 5). */
     val exports = Exports(context, history, prefs) { id -> routes.notes(id) }
@@ -111,7 +112,27 @@ class ConsoleRuntime private constructor(private val context: Context) {
     /** Broadcast-події (Р5): лише переходи, без персональних даних. */
     private val events = ConsoleEventDetector()
     val machine = ScreenMachine()
-    val recorder = SessionRecorder()
+    // Монотонний час: годинник R804 без RTC стрибає з 2011 року, коли приходить час з мережі (docs/dev/clock.md).
+    val recorder = SessionRecorder({ SystemClock.elapsedRealtime() })
+
+    /** Годинник узяв час з мережі — виправити тренування з невідомим часом і дослати їх (docs/dev/clock.md). */
+    private val clockWatch = ClockWatch(context) {
+        io.execute {
+            val fixed = try {
+                sqlHistory.fixClock(System.currentTimeMillis(), ClockWatch.monoNow())
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "час тренувань", e)
+                emptyList()
+            }
+            if (fixed.isEmpty()) return@execute
+            Log.i(TAG, "час тренувань виправлено: ${fixed.size}")
+            for (f in fixed) {
+                exports.afterSaved(f.workoutId)
+                garmin.afterSaved(f.workoutId, f.profileId)
+            }
+            main.post { changed() }
+        }
+    }
 
     private var service: ITreadmill? = null
     @Volatile
@@ -269,6 +290,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
     }
 
     fun start() {
+        clockWatch.register()
         if (bound) return
         TreadmillService.start(context)
         bound = context.bindService(Intent(context, TreadmillService::class.java), connection, Context.BIND_AUTO_CREATE)
