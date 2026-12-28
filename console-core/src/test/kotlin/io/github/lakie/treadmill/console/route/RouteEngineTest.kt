@@ -358,4 +358,22 @@ class RouteEngineTest {
     }
 
     private fun abs(x: Int) = kotlin.math.abs(x)
+
+    @Test
+    fun `a speed change holds the next incline step for 3 s (second guard to the link carrying our speed target)`() {
+        speed = 120
+        begin(at = 250.0) // на підйомі 8 %: крок 1 % раз на 2 с
+        run(4)
+        val before = port.inclines().size
+        assertTrue(before > 0, "маршрут крокує вгору")
+        // Людина знижує 12→6 кнопками: проміжні кадри 10, 8, 6 — кожен тримає крок 3 с.
+        listOf(100, 80, 60).forEach { s ->
+            speed = s
+            run(1)
+        }
+        run(2)
+        assertEquals(before, port.inclines().size, "3 с після останньої зміни швидкості — без кроку нахилу")
+        run(2)
+        assertTrue(port.inclines().size > before, "далі маршрут крокує як звичайно")
+    }
 }

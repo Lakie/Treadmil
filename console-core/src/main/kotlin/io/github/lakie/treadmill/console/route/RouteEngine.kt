@@ -86,6 +86,11 @@ public data class RouteInclinePolicy(
     val resyncMs: Long = 8_000,
     /** Скільки чекати руху після «Почати маршрут» на стоячому полотні. */
     val armTimeoutMs: Long = 5 * 60_000,
+    /**
+     * Після будь-якої зміни швидкості крок нахилу чекає стільки (Суддя: кадр SET_INCLINE несе
+     * швидкість — другий запобіжник до цілі в лінку, щоб не застати проміжну швидкість).
+     */
+    val speedSettleMs: Long = 3_000,
 ) {
     init {
         require(stepPercent in 1..2) { "крок нахилу $stepPercent" }
@@ -142,6 +147,8 @@ public class RouteEngine(
     private var mismatchSince: Long? = null
     private var resumedAt: Long? = null
     private var holdsToken = false
+    private var lastSpeed: Int? = null
+    private var speedChangedAt = Long.MIN_VALUE / 2
 
     /** Де зупинилось полотно на попередньому маршруті — для «Продовжити маршрут з …». */
     public var stoppedAt: Pair<String, Double>? = null
@@ -197,6 +204,7 @@ public class RouteEngine(
         retryAt = null
         mismatchSince = null
         resumedAt = null
+        lastSpeed = null
         stoppedAt = null
         armedAt = clock()
         phase = if (t.belt == Belt.MOVING) RoutePhase.RUNNING else RoutePhase.ARMED
@@ -363,6 +371,10 @@ public class RouteEngine(
             mismatchSince = null
         }
         val from = sentIncline ?: t.inclinePercent
+        // Швидкість щойно змінилась (людина знижує 12→6) — крок нахилу почекає speedSettleMs.
+        if (lastSpeed != null && t.speedTenthsKmh != lastSpeed) speedChangedAt = now
+        lastSpeed = t.speedTenthsKmh
+        if (!force && now - speedChangedAt < policy.speedSettleMs) return ProgramEngine.RESULT_OK
         val retry = retryAt
         val due = force || now - lastStepAt >= policy.intervalMs || (retry != null && now >= retry)
         if (!due) return ProgramEngine.RESULT_OK
