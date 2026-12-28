@@ -252,6 +252,43 @@ class LibraryEngineTest {
     }
 
     @Test
+    fun `L0 early cooldown below E never raises the speed back to E`() {
+        started(program("start_15"))
+        runTo(295)
+        engine.confirmIncrease()
+        runTo(320)
+        assertEquals(35, actualSpeed)
+        // Людина знизила швидкість до 2,0 (нижче E 2,5): пауза; далі — «Легка заминка».
+        actualSpeed = 20
+        t++
+        now += 1_000
+        engine.onTelemetry(moving(t, paused = true))
+        assertEquals(ProgramPhase.PAUSED, engine.status.phase)
+        port.calls.clear()
+        engine.toCooldown()
+        assertEquals(SegmentKind.COOLDOWN, engine.status.segment?.kind)
+        assertEquals(20, engine.status.targetSpeedTenthsKmh, "заминка = min(E, фактична)")
+        runTo(t + 400)
+        assertTrue(port.speeds().all { it <= 20 }, "${port.speeds()}")
+        assertTrue(port.calls.none { it.startsWith("start") })
+        assertEquals(ProgramPhase.FINISHED, engine.status.phase)
+    }
+
+    @Test
+    fun `early cooldown above E steps down to E`() {
+        started(program("start_15"))
+        runTo(295)
+        engine.confirmIncrease()
+        runTo(320)
+        port.calls.clear()
+        engine.toCooldown()
+        assertEquals(25, engine.status.targetSpeedTenthsKmh)
+        runTo(t + 30)
+        assertEquals(25, port.speeds().last())
+        assertTrue(port.speeds().all { it in 25..35 })
+    }
+
+    @Test
     fun `the tracker records original, adapted and early-ended runs`() {
         val p = program("walk_intervals_1")
         val ready = assertIs<Resolution.Ready>(WorkoutResolver.resolve(WorkoutCatalog.get("walk_intervals_1"), speeds, limits))

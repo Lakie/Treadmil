@@ -320,7 +320,7 @@ public class ProgramEngine(
     /**
      * «Легка заминка» від людини — дострокове завершення через заминку програми. Кличеться лише з
      * дотику (після паузи — спершу `ITreadmill.resume`, як і «Продовжити»). Заминки попереду немає —
-     * нічого не робить.
+     * нічого не робить. Заминка не підвищує: ціль = min(план заминки, фактичні швидкість і нахил).
      */
     public fun toCooldown(): Int {
         val p = program ?: return RESULT_OK
@@ -331,6 +331,12 @@ public class ProgramEngine(
         held = false
         endedEarly = true
         answeredIndex = -1
+        // Заминка не підвищує: ціль = min(план заминки, фактичні швидкість і нахил доріжки).
+        if (telemetry.belt == Belt.MOVING && telemetry.speedTenthsKmh > 0) {
+            val plannedCooldown = planned(cooldown)
+            val eased = Target(minOf(plannedCooldown.speed, telemetry.speedTenthsKmh), minOf(plannedCooldown.incline, telemetry.inclinePercent))
+            if (eased != plannedCooldown) setOverride(cooldown, eased)
+        }
         if (phase == ProgramPhase.PAUSED) {
             phase = ProgramPhase.RUNNING
             pause = null
