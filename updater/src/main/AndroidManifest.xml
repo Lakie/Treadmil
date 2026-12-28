@@ -53,6 +53,31 @@
             </intent-filter>
         </receiver>
 
+        <!-- Device owner для мовчазного встановлення (docs/dev/auto-update.md):
+             adb shell dpm set-device-owner io.github.lakie.treadmill.updater/.agent.AdminReceiver -->
+        <receiver
+            android:name=".AdminReceiver"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Статус сесії PackageInstaller (PendingIntent від самого агента). -->
+        <receiver
+            android:name=".InstallResultReceiver"
+            android:exported="false" />
+
+        <!-- Налаштування автооновлення для консолі: лише call() від застосунку з нашим сертифікатом. -->
+        <provider
+            android:name=".StatusProvider"
+            android:authorities="${applicationId}.status"
+            android:exported="true" />
+
         <!-- Сигнали від :app (явний компонент): «стартував» і «здоровий» (Р7.7). -->
         <receiver
             android:name=".HealthReceiver"

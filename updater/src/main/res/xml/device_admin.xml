@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Device owner для мовчазного встановлення (docs/dev/auto-update.md). Жодних політик:
+     власнику пристрою PackageInstaller без підтвердження доступний і без них. -->
+<device-admin>
+    <uses-policies />
+</device-admin>

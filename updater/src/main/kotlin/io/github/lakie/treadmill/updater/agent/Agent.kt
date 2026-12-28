@@ -51,6 +51,7 @@ object Agent {
 
     private const val DEV_INTERVAL_MS = 5 * 60 * 1000L
     private const val STABLE_INTERVAL_MS = 4 * 60 * 60 * 1000L
+    private const val AUTO_INTERVAL_MS = 30 * 60 * 1000L
     private const val HEALTH_DELAY_MS = HealthCheck.DEFAULT_TIMEOUT_MILLIS + 30_000L
 
     fun defaultChannel(): OtaChannel {
@@ -84,7 +85,12 @@ object Agent {
         return GateResolver.fromServiceOnly(TreadmillClient(app, BuildConfig.APP_PACKAGE, log = {}).gateView())
     }
 
-    fun engine(context: Context): UpdateEngine {
+    /**
+     * @param silent тихе встановлення через `PackageInstaller`, якщо агент — власник пристрою:
+     *   для автооновлення й для кнопки людини. Планова перевірка без автооновлення — false (лише
+     *   готує файл, як раніше).
+     */
+    fun engine(context: Context, silent: Boolean = false): UpdateEngine {
         val app = context.applicationContext
         val log = log(app)
         val trust = BundledTrust.composite(BundledTrust.systemTrustManager())
@@ -101,7 +107,7 @@ object Agent {
             ),
             http = OkHttpOta(trust),
             packages = AndroidPackages(app),
-            installer = SystemInstaller(app),
+            installer = AgentInstaller(app, silent, log::append),
             store = store(app),
             // Порт має одного власника: поки сервіс його тримає, стан — з ITreadmill (Р7.1).
             gate = { gate(app) },
@@ -116,7 +122,12 @@ object Agent {
     }
 
     fun schedule(context: Context) {
-        val interval = if (store(context).channel is OtaChannel.Dev) DEV_INTERVAL_MS else STABLE_INTERVAL_MS
+        val interval = when {
+            store(context).channel is OtaChannel.Dev -> DEV_INTERVAL_MS
+            // Автооновлення: нічне вікно (типово 3 год) не можна проспати 4-годинним інтервалом.
+            AutoUpdate(context).active -> AUTO_INTERVAL_MS
+            else -> STABLE_INTERVAL_MS
+        }
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         alarm.setInexactRepeating(
             AlarmManager.ELAPSED_REALTIME_WAKEUP,

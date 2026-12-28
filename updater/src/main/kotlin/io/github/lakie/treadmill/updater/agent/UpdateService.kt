@@ -4,6 +4,7 @@ import android.app.IntentService
 import android.content.Context
 import android.content.Intent
 import io.github.lakie.treadmill.updater.BundledTrust
+import io.github.lakie.treadmill.updater.CheckOutcome
 import io.github.lakie.treadmill.updater.HealthSignalLog
 import io.github.lakie.treadmill.updater.HealthVerdict
 import io.github.lakie.treadmill.updater.diag.TlsCheck
@@ -17,11 +18,22 @@ class UpdateService : IntentService("treadmill-updater") {
     override fun onHandleIntent(intent: Intent?) {
         val action = intent?.action ?: return
         val log = Agent.log(this)
-        val engine = Agent.engine(this)
+        val auto = AutoUpdate(this)
+        // Тихе встановлення — лише автооновленню (усі умови) і кнопці людини; див. auto-update.md.
+        val silent = (action == ACTION_CHECK && auto.active) || action == ACTION_CHECK_CONFIRMED
+        val engine = Agent.engine(this, silent)
         when (action) {
             ACTION_CHECK -> {
                 rescheduleIfWaiting(engine.evaluateHealth())
-                engine.check()
+                if (auto.active) {
+                    when (engine.checkAuto(auto::decide)) {
+                        CheckOutcome.INSTALLED -> auto.recordInstalled("встановлено, версія ${AndroidPackages(this).versionCode(BuildConfig.APP_PACKAGE)}")
+                        CheckOutcome.INSTALL_FAILED -> auto.recordFailure("встановлення не вдалося (журнал агента)")
+                        else -> Unit
+                    }
+                } else {
+                    engine.check()
+                }
             }
             // Кнопка «Встановити (доріжка стоїть)»: людина підтвердила; лише тут дозволено
             // системний діалог, якщо su недоступний.
@@ -63,6 +75,12 @@ class UpdateService : IntentService("treadmill-updater") {
 
     private fun rescheduleIfWaiting(verdict: HealthVerdict?) {
         if (verdict == HealthVerdict.Waiting || verdict is HealthVerdict.RollBackDeferred) Agent.scheduleHealthCheck(this)
+        // Нова версія не здорова — сповіщення; повторно її не ставимо (badVersions у рушії).
+        when (verdict) {
+            is HealthVerdict.RollBack -> AutoUpdate(this).notifyUnhealthy(verdict.badVersionCode, verdict.reason)
+            is HealthVerdict.CannotRollBack -> AutoUpdate(this).notifyUnhealthy(verdict.badVersionCode, verdict.reason)
+            else -> Unit
+        }
     }
 
     companion object {
