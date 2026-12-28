@@ -42,6 +42,7 @@ import io.github.lakie.treadmill.console.ProgramEngine
 import io.github.lakie.treadmill.console.ProgramPhase
 import io.github.lakie.treadmill.console.route.RouteInclinePort
 import io.github.lakie.treadmill.console.route.RoutePhase
+import io.github.lakie.treadmill.app.update.UpdateBlockers
 import io.github.lakie.treadmill.console.ProgramPort
 import io.github.lakie.treadmill.console.ProgramTrace
 import io.github.lakie.treadmill.console.ProfileManager
@@ -180,7 +181,10 @@ class ConsoleRuntime private constructor(private val context: Context) {
             override fun release() = releaseProgram()
         },
         { profiles.limits() },
-    )
+    ).also { r ->
+        // Поки йде маршрут (і ARMED, і заминка), автооновлення не ставиться (docs/dev/auto-update.md).
+        UpdateBlockers.sources += { if (r.status.active) "йде віртуальний маршрут «${r.status.title.orEmpty()}»" else null }
+    }
 
     /** Голосовий тренер (docs/dev/voice-coach.md): лише озвучує, доріжці нічого не надсилає. */
     val voice = VoiceRuntime(context, db, main).also { ghost.ghostEvents += it.ghostListener }
