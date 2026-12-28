@@ -71,4 +71,11 @@ interface ITreadmill {
      * Наші застосунки — RESULT_OK без діалогу.
      */
     int requestHistoryAccess();
+
+    /**
+     * API 4: BLE-пульсометр профілю (лише наші застосунки): MAC-адреса або null — без пульсометра.
+     * Під'єднується процес сервісу; пульс з'являється в стані (`heartRateSource` = HR_SOURCE_BLE).
+     * Доріжці нічого не шле.
+     */
+    int setHeartRateSensor(String address);
 }

@@ -17,12 +17,15 @@ import io.github.lakie.treadmill.api.ITreadmillListener
 import io.github.lakie.treadmill.api.TreadmillApi
 import io.github.lakie.treadmill.api.TreadmillState
 import io.github.lakie.treadmill.app.MainActivity
+import io.github.lakie.treadmill.app.hr.HeartRateView
 import io.github.lakie.treadmill.control.Caller
 import io.github.lakie.treadmill.control.ClientRole
 import io.github.lakie.treadmill.control.ResultCode
 import io.github.lakie.treadmill.control.StateView
 import io.github.lakie.treadmill.control.TransportMode
 import io.github.lakie.treadmill.diag.Diag
+import io.github.lakie.treadmill.hr.HrSource
+import io.github.lakie.treadmill.hr.SensorLink
 import io.github.lakie.treadmill.link.Connection
 import io.github.lakie.treadmill.link.Motion
 import io.github.lakie.treadmill.link.StartPhase
@@ -77,8 +80,14 @@ class TreadmillService : Service() {
             .build()
     }
 
+    /** Стан доріжки з пульсом вибраного джерела (BLE / поручні). */
+    private fun state(): TreadmillState {
+        val s = runtime.host.state()
+        return toParcel(s, runtime.heartRate.merge(s.heartRateBpm))
+    }
+
     private fun broadcast() {
-        val state = toParcel(runtime.host.state())
+        val state = state()
         val n = listeners.beginBroadcast()
         try {
             for (i in 0 until n) {
@@ -119,7 +128,7 @@ class TreadmillService : Service() {
 
         override fun getState(): TreadmillState {
             requireRead(caller())
-            return toParcel(runtime.host.state())
+            return state()
         }
 
         override fun registerListener(listener: ITreadmillListener?) {
@@ -205,6 +214,12 @@ class TreadmillService : Service() {
             return ResultCode.OK
         }
 
+        override fun setHeartRateSensor(address: String?): Int {
+            if (!runtime.core.isTrusted(caller())) return ResultCode.NOT_ALLOWED
+            runtime.heartRate.setSensor(address)
+            return ResultCode.OK
+        }
+
         override fun grantedApps(): List<String> {
             if (!runtime.core.isTrusted(caller())) return emptyList()
             return runtime.core.grantedPackages().map { (pkg, caps) -> pkg + "|" + caps.joinToString(",") { it.name } }
@@ -263,7 +278,7 @@ class TreadmillService : Service() {
             context.startService(Intent(context, TreadmillService::class.java))
         }
 
-        fun toParcel(s: StateView): TreadmillState = TreadmillState(
+        fun toParcel(s: StateView, hr: HeartRateView? = null): TreadmillState = TreadmillState(
             apiVersion = TreadmillApi.API_VERSION,
             connection = when (s.connection) {
                 Connection.CONNECTED -> TreadmillApi.CONNECTION_CONNECTED
@@ -282,7 +297,7 @@ class TreadmillService : Service() {
             inclinePercent = s.inclinePercent,
             elapsedSeconds = s.elapsedSeconds,
             distanceMeters = s.distanceMeters,
-            heartRateBpm = s.heartRateBpm,
+            heartRateBpm = hr?.choice?.bpm ?: s.heartRateBpm,
             caloriesKcal = s.caloriesKcal,
             eventCode = s.eventCode,
             automaticSource = s.automaticSource,
@@ -303,6 +318,21 @@ class TreadmillService : Service() {
             portError = s.port.error,
             portOpenForMs = s.port.openForMs,
             bytesSinceOpen = s.port.bytesSinceOpen,
+            heartRateSource = when (hr?.choice?.source) {
+                HrSource.BLE -> TreadmillApi.HR_SOURCE_BLE
+                HrSource.HANDRAIL -> TreadmillApi.HR_SOURCE_HANDRAIL
+                HrSource.NONE -> TreadmillApi.HR_SOURCE_NONE
+                null -> if (s.heartRateBpm > 0) TreadmillApi.HR_SOURCE_HANDRAIL else TreadmillApi.HR_SOURCE_NONE
+            },
+            hrSensorState = when (hr?.link) {
+                SensorLink.CONNECTING -> TreadmillApi.HR_SENSOR_CONNECTING
+                SensorLink.CONNECTED -> TreadmillApi.HR_SENSOR_CONNECTED
+                SensorLink.RECONNECTING -> TreadmillApi.HR_SENSOR_RECONNECTING
+                SensorLink.BLUETOOTH_OFF -> TreadmillApi.HR_SENSOR_BLUETOOTH_OFF
+                SensorLink.OFF, null -> TreadmillApi.HR_SENSOR_OFF
+            },
+            hrSensorBatteryPercent = hr?.batteryPercent ?: -1,
+            hrSensorRssi = hr?.rssi ?: 0,
         )
     }
 }

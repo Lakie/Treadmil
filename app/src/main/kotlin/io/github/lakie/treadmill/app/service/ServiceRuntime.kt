@@ -23,6 +23,8 @@ import io.github.lakie.treadmill.control.TransportMode
 import io.github.lakie.treadmill.diag.Diag
 import io.github.lakie.treadmill.diag.DiagTransport
 import io.github.lakie.treadmill.app.diag.DiagFiles
+import io.github.lakie.treadmill.app.hr.BleHeartRate
+import io.github.lakie.treadmill.link.Motion
 import io.github.lakie.treadmill.link.Transport
 import io.github.lakie.treadmill.protocol.TreadmillLimits
 import io.github.lakie.treadmill.serial.SerialPort
@@ -78,12 +80,23 @@ internal class ServiceRuntime private constructor(private val context: Context) 
         },
     )
 
+    /**
+     * BLE-пульсометр живе тут, у `:link` (docs/dev/heart-rate.md): пульс — частина стану доріжки
+     * для програм і сторонніх застосунків, з'єднання переживає перезапуск UI. Доріжці нічого не шле.
+     */
+    val heartRate = BleHeartRate(context) { scheduleBroadcast() }
+    private var wasIdle = true
+
     /** «Здорова» для OTA-агента без консолі на екрані: лінк відкрито й стан розсилається ≥ 20 с. */
     private val health = ServiceHealthSignal(BuildConfig.VERSION_CODE, prefs.getInt(KEY_HEALTHY_SENT, -1).takeIf { it >= 0 })
 
     private val tick = object : Runnable {
         override fun run() {
             scheduleBroadcast()
+            // Старт тренування: пульсометр під'єднати зараз, не чекаючи backoff.
+            val idle = host.state().motion.let { it == Motion.IDLE || it == Motion.UNKNOWN }
+            if (wasIdle && !idle) heartRate.kick()
+            wasIdle = idle
             // Запити згоди, що прийшли під час бігу, — показати, щойно полотно зупинилось.
             if (core.releaseDeferredConsents(System.nanoTime()).isNotEmpty()) {
                 main.post {

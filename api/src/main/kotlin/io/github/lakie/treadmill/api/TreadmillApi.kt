@@ -7,8 +7,12 @@ package io.github.lakie.treadmill.api
  * Дозвіл на читання — `<пакет консолі>` + [READ_PERMISSION_SUFFIX].
  */
 object TreadmillApi {
-    /** 2: `requestHistoryAccess()`. 3: код `RESULT_PROFILE_LIMIT` (15) у setSpeed / setIncline. */
-    const val API_VERSION = 3
+    /**
+     * 2: `requestHistoryAccess()`. 3: код `RESULT_PROFILE_LIMIT` (15) у setSpeed / setIncline.
+     * 4: BLE-пульсометр — у `TreadmillState` поля `heartRateSource`, `hrSensorState`,
+     * `hrSensorBatteryPercent`, `hrSensorRssi`; `heartRateBpm` — вже вибране джерело.
+     */
+    const val API_VERSION = 4
 
     const val ACTION_BIND = "io.github.lakie.treadmill.action.TREADMILL"
 
@@ -78,6 +82,20 @@ object TreadmillApi {
     // ---- Транспорт.
     const val MODE_TREADMILL = 0
     const val MODE_EMULATOR = 1
+
+    // ---- Джерело пульсу (`TreadmillState.heartRateSource`).
+    const val HR_SOURCE_NONE = 0
+    /** Поручні доріжки (кадр клавіатури). */
+    const val HR_SOURCE_HANDRAIL = 1
+    /** BLE-пульсометр (Heart Rate Profile); пріоритет, поки вимірювання свіже (≤ 5 с). */
+    const val HR_SOURCE_BLE = 2
+
+    // ---- Стан BLE-пульсометра (`TreadmillState.hrSensorState`).
+    const val HR_SENSOR_OFF = 0
+    const val HR_SENSOR_CONNECTING = 1
+    const val HR_SENSOR_CONNECTED = 2
+    const val HR_SENSOR_RECONNECTING = 3
+    const val HR_SENSOR_BLUETOOTH_OFF = 4
 
     // ---- Кнопки клавіатури емулятора.
     const val KEY_START = 0

@@ -37,6 +37,14 @@ class TreadmillState(
     val portError: String?,
     val portOpenForMs: Long,
     val bytesSinceOpen: Long,
+    /** API 4: TreadmillApi.HR_SOURCE_* — звідки [heartRateBpm]. */
+    val heartRateSource: Int = 0,
+    /** API 4: TreadmillApi.HR_SENSOR_*. */
+    val hrSensorState: Int = 0,
+    /** API 4: заряд пульсометра, %; -1 — невідомо. */
+    val hrSensorBatteryPercent: Int = -1,
+    /** API 4: RSSI пульсометра, дБм; 0 — невідомо. */
+    val hrSensorRssi: Int = 0,
 ) : Parcelable {
 
     override fun describeContents(): Int = 0
@@ -63,11 +71,15 @@ class TreadmillState(
         dest.writeString(portError)
         dest.writeLong(portOpenForMs)
         dest.writeLong(bytesSinceOpen)
+        dest.writeInt(heartRateSource)
+        dest.writeInt(hrSensorState)
+        dest.writeInt(hrSensorBatteryPercent)
+        dest.writeInt(hrSensorRssi)
     }
 
     override fun toString(): String =
         "TreadmillState(connection=$connection, motion=$motion, speed=$speedTenthsKmh, incline=$inclinePercent, " +
-            "t=$elapsedSeconds, d=$distanceMeters, hr=$heartRateBpm, mode=$transportMode, port=$portOpen, safe=$safeForUpdate)"
+            "t=$elapsedSeconds, d=$distanceMeters, hr=$heartRateBpm/$heartRateSource, mode=$transportMode, port=$portOpen, safe=$safeForUpdate)"
 
     companion object {
         @JvmField
@@ -94,6 +106,11 @@ class TreadmillState(
                 portError = p.readString(),
                 portOpenForMs = p.readLong(),
                 bytesSinceOpen = p.readLong(),
+                // Сервіс старішої версії цих полів не пише: кінець посилки — значення «невідомо».
+                heartRateSource = if (p.dataAvail() >= 4) p.readInt() else 0,
+                hrSensorState = if (p.dataAvail() >= 4) p.readInt() else 0,
+                hrSensorBatteryPercent = if (p.dataAvail() >= 4) p.readInt() else -1,
+                hrSensorRssi = if (p.dataAvail() >= 4) p.readInt() else 0,
             )
 
             override fun newArray(size: Int): Array<TreadmillState?> = arrayOfNulls(size)

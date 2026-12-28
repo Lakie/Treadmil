@@ -58,6 +58,10 @@ R804, справжня доріжка: при фізичному нахилі 6 
 
 На екрані діагностики видно активний профіль і його ліміти. Тести — `InclineLimitTest` (`:link`, віртуальна доріжка).
 
+## Пульс і BLE-пульсометр (API 4)
+
+`heartRateBpm` у стані — вже вибране джерело: BLE-пульсометр, поки вимірювання свіже (≤ 5 с), інакше поручні. Звідки пульс, показує `heartRateSource` (`HR_SOURCE_NONE` / `HANDRAIL` / `BLE`). Стан пульсометра — `hrSensorState` (`HR_SENSOR_*`), заряд `hrSensorBatteryPercent` (-1 — невідомо), `hrSensorRssi` (0 — невідомо). Датчик вибирає лише консоль (`setHeartRateSensor`, наш підпис). Деталі — `docs/dev/heart-rate.md`.
+
 ## Інваріант «жодного автоматичного STOP»
 
 Тести: `ControlCoreTest` (смерть клієнта, відкликання, `prepareForUpdate`, випадкові сценарії без `stop`), `LinkHostTest` (watchdog, закриття), а також тести `:link` з етапу 1.
