@@ -15,7 +15,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Справжній SQLite (sqlite-jdbc): те саме SQL, що в `ConsoleDb` на планшеті. */
-private class Jdbc(val c: Connection) : SqlDb {
+internal class Jdbc(val c: Connection) : SqlDb {
     override fun exec(sql: String, args: List<Any?>) {
         c.prepareStatement(sql).use { st ->
             args.forEachIndexed { i, a -> st.setObject(i + 1, a) }

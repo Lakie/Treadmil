@@ -100,7 +100,11 @@ public object WorkoutResolver {
                 adaptations += Adaptation(i, "нахил ${s.inclinePct} → $incline % (${if (hwLimit) "межа доріжки" else "ліміт профілю"})", hwLimit)
             }
             val hr = if (s.type == SegmentKind.WORK) s.targetHrBpm ?: hrZone?.takeIf { workout.workChoice.isNotEmpty() } else s.targetHrBpm
-            ProgramSegment(SegmentLength.Time(s.durationSec), speed, incline, s.type, hr)
+            val label = when (val sp = s.speed) {
+                is SpeedTarget.Ref -> sp.ref.uk
+                is SpeedTarget.Fixed -> "фіксована швидкість"
+            }
+            ProgramSegment(SegmentLength.Time(s.durationSec), speed, incline, s.type, hr, label)
         }
         val rampWarnings = ArrayList<String>()
         for (i in 1 until segments.size) {

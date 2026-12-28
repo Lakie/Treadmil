@@ -30,6 +30,8 @@ public data class ProgramSegment(
     val kind: SegmentKind = SegmentKind.WORK,
     /** Необов'язкова ціль пульсу: без свіжого пульсу рушій не підвищує навантаження на цей сегмент. */
     val targetHrBpm: IntRange? = null,
+    /** Назва інтенсивності для людини й голосу («енергійна ходьба»); null — за типом сегмента. */
+    val label: String? = null,
 ) {
     /** Тривалість для графіка й оцінки: сегмент за дистанцією — за його цільовою швидкістю. */
     val estimatedSeconds: Int

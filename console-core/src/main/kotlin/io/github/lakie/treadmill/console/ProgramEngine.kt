@@ -74,6 +74,11 @@ public data class ProgramStatus(
     val adapted: Boolean = false,
     /** Людина перейшла до заминки достроково. */
     val endedEarly: Boolean = false,
+    /**
+     * Зміна сегмента за [SEGMENT_NOTICE_SECONDS] с чи менше (лише сегмент за часом, фаза RUNNING):
+     * фактична ціль наступного сегмента. Для голосових підказок; рушій нічого не шле через це.
+     */
+    val next: UpcomingChange? = null,
 ) {
     val segment: ProgramSegment? get() = program?.segments?.getOrNull(segmentIndex)
     val segmentRemaining: Int get() = segment?.let { maxOf(0, it.length.amount - segmentDone) } ?: 0
@@ -94,6 +99,12 @@ public data class ProgramStatus(
         public val NONE: ProgramStatus = ProgramStatus(ProgramPhase.IDLE, null, 0, 0, null, 0, 0, null)
     }
 }
+
+/** Ціль наступного сегмента за [secondsLeft] с до межі (будь-яка зміна, не лише підвищення). */
+public data class UpcomingChange(val speedTenthsKmh: Int, val inclinePercent: Int, val secondsLeft: Int, val kind: SegmentKind)
+
+/** За скільки секунд до межі сегмента [ProgramStatus.next] показує наступну ціль. */
+public const val SEGMENT_NOTICE_SECONDS: Int = 10
 
 /** Наступна (чи утримана) ціль, вища за поточну. [needsConfirm] — без «Підвищити» рушій її не задасть. */
 public data class UpcomingIncrease(val speedTenthsKmh: Int, val inclinePercent: Int, val secondsLeft: Int, val needsConfirm: Boolean)
@@ -201,8 +212,21 @@ public class ProgramEngine(
                 heartRate = seg?.targetHrBpm?.let(::heartRateSignal),
                 adapted = adapted,
                 endedEarly = endedEarly,
+                next = nextChange(),
             )
         }
+
+    private fun nextChange(): UpcomingChange? {
+        val p = program ?: return null
+        if (phase != ProgramPhase.RUNNING) return null
+        val next = index + 1
+        if (next >= p.segments.size) return null
+        val length = p.segments[index].length as? SegmentLength.Time ?: return null
+        val left = length.seconds - done
+        if (left > SEGMENT_NOTICE_SECONDS || left < 0) return null
+        val n = target(next)
+        return UpcomingChange(n.speed, n.incline, left, p.segments[next].kind)
+    }
 
     /**
      * Почати програму — **лише з дотику людини**. START з цілями першого сегмента; відлік і рух
