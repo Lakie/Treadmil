@@ -1,5 +1,8 @@
 package io.github.lakie.treadmill.console
 
+import io.github.lakie.treadmill.export.ClockSanity
+import io.github.lakie.treadmill.export.WallClock
+
 /**
  * Одна секунда тренування (для графіка, історії й експорту).
  *
@@ -27,6 +30,14 @@ public data class WorkoutSummary(
     val endedByKey: Boolean,
     /** Дистанцію (хоч частину) рахував планшет: пульт її не давав. В історію поки не пишеться. */
     val distanceEstimated: Boolean = false,
+    /**
+     * Годинник мав час з мережі (docs/dev/clock.md). false — R804 без батарейки RTC і без мережі
+     * до кінця тренування: [startedAtMillis] — 2011 рік, в історії «час невідомий», у Garmin і в
+     * TCX не йде, доки [ClockFixStore] не перерахує початок з [startedMonoMillis].
+     */
+    val timeKnown: Boolean = true,
+    /** Монотонний початок (`elapsedRealtime` цього завантаження), мс. */
+    val startedMonoMillis: Long = 0L,
 ) {
     /** Короткі (< 1 хв і < 100 м) не зберігаються (5.5). */
     val worthSaving: Boolean get() = durationSeconds >= MIN_SECONDS || distanceMeters >= MIN_METERS
@@ -63,9 +74,15 @@ public data class WorkoutSummary(
  *
  * Нічого не шле на доріжку — лише читає.
  */
-public class SessionRecorder(private val wallClock: () -> Long = System::currentTimeMillis) {
+public class SessionRecorder(
+    /** Монотонний час, мс (`SystemClock.elapsedRealtime` у застосунку): не стрибає разом із годинником. */
+    private val monoClock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val wallClock: () -> Long = System::currentTimeMillis,
+) {
+    private val clock = WallClock(wallClock, monoClock)
     private var active = false
     private var startedAt = 0L
+    private var startedMono = 0L
     private var maxElapsed = 0
     private var maxDistance = 0
     /** Власні монотонні лічильники сесії: лічильники доріжки переповнюються (BUG-25) і скидаються після стопу. */
@@ -108,6 +125,8 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
 
     private fun begin(t: Telemetry) {
         active = true
+        // Початок — монотонний; настінний рахуємо в кінці: годинник міг узяти час з мережі посеред бігу.
+        startedMono = monoClock() - t.elapsedSeconds * 1000L
         startedAt = wallClock() - t.elapsedSeconds * 1000L
         maxElapsed = 0
         maxDistance = 0
@@ -147,8 +166,9 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
         for (s in samples) HeartZones.zoneOf(s.heartRateBpm, maxHeartRate)?.let { zones[it.number - 1]++ }
         // Середня = дистанція / час руху, з округленням (201 м за 181 с — 4,0, а не 3,9).
         val avgSpeed = if (maxElapsed > 0) Math.round(maxDistance * 36.0 / maxElapsed).toInt() else 0
+        val wallStart = if (ClockSanity.isValid(startedAt)) startedAt else clock.wallAt(startedMono)
         return WorkoutSummary(
-            startedAtMillis = startedAt,
+            startedAtMillis = wallStart ?: startedAt.coerceAtLeast(0L),
             durationSeconds = maxElapsed,
             distanceMeters = maxDistance,
             caloriesKcal = maxCalories,
@@ -160,6 +180,8 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
             samples = samples.toList(),
             endedByKey = endedByKey,
             distanceEstimated = distanceEstimated,
+            timeKnown = wallStart != null,
+            startedMonoMillis = startedMono,
         )
     }
 
