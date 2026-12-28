@@ -68,6 +68,12 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
      * @param maxHeartRate макс. пульс профілю — для зон у підсумку.
      * @return підсумок, коли сесія завершилась на цьому кадрі; інакше null.
      */
+    /** Секунди руху поточної сесії (власний лічильник; 0 поза сесією) — для привида. */
+    public val elapsedSeconds: Int get() = if (active) maxElapsed else 0
+
+    /** Дистанція поточної сесії, м (власний лічильник; 0 поза сесією). */
+    public val distanceMeters: Int get() = if (active) maxDistance else 0
+
     public fun onTelemetry(t: Telemetry, maxHeartRate: Int = HeartZones.DEFAULT_MAX_HR): WorkoutSummary? {
         if (!t.hasStatus || t.link == LinkStatus.LOST) return null
         if (t.eventCode == Telemetry.EVENT_KEY_REMOVED && active) endedByKey = true

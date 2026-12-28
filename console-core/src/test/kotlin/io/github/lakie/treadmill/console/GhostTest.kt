@@ -5,7 +5,11 @@ import io.github.lakie.treadmill.console.ghost.GhostComparison
 import io.github.lakie.treadmill.console.ghost.GhostEvent
 import io.github.lakie.treadmill.console.ghost.GhostPicker
 import io.github.lakie.treadmill.console.ghost.GhostRace
+import io.github.lakie.treadmill.console.ghost.GhostStatus
+import io.github.lakie.treadmill.console.ghost.GhostText
 import io.github.lakie.treadmill.console.ghost.GhostTrack
+import io.github.lakie.treadmill.console.ghost.KmSplit
+import io.github.lakie.treadmill.console.ghost.WorkoutGhostMeta
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -100,6 +104,23 @@ class GhostTest {
         val tracks = listOf(c[0] to GhostTrack.of(even(1000, 30))!!, c[3] to GhostTrack.of(even(1000, 35))!!, c[1] to GhostTrack.of(even(100, 50))!!)
         assertEquals(4, GhostPicker.bestForDistance(tracks, 2000)?.first?.workoutId, "той, що не дійшов, не береться")
         assertEquals(listOf(2L, 3L, 1L, 4L), GhostPicker.sorted(c, GhostPicker.SortBy.DISTANCE).map { it.workoutId })
+    }
+
+    @Test
+    fun `texts for screen, thin panel, summary and history`() {
+        assertEquals("Привид: +35 м попереду", GhostText.line(GhostStatus(35, 535, 500, false, 3000)))
+        assertEquals("Привид: −12 м позаду · привид фінішував", GhostText.line(GhostStatus(-12, 488, 500, true, 500)))
+        assertEquals("+35 м", GhostText.short(GhostStatus(35, 0, 0, false, 1)))
+        assertEquals("−12 м", GhostText.short(GhostStatus(-12, 0, 0, false, 1)))
+        val win = GhostComparison(72, 210, 3000, listOf(KmSplit(1, 333, 400)))
+        assertEquals("Ти випередив себе на 01:12 / 210 м", GhostText.summary(win))
+        assertEquals("Привид швидший на 00:40 / 95 м", GhostText.summary(GhostComparison(-40, -95, 3000, emptyList())))
+        assertEquals(listOf("1 км: 05:33 проти 06:40 (−01:07)"), GhostText.splits(win))
+        assertEquals(
+            "з привидом (тренування від 12.12) · ти випередив себе на 01:12 / 210 м",
+            GhostText.historyMark(WorkoutGhostMeta(2, null, 1, 7, 72, 210)) { "12.12" },
+        )
+        assertNull(GhostText.historyMark(WorkoutGhostMeta(2, "x")) { "" }, "без привида — без позначки")
     }
 
     @Test
