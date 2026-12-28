@@ -123,7 +123,10 @@ class HistoryPage(shell: Shell) : PageView(shell) {
             val feedback = r.feedback?.let { " · «${it.uk}»" }.orEmpty()
             "«$name» · ${r.variant.uk} · ${r.status.uk}$plan$feedback" + if (r.deviation.isNotEmpty()) "\nВідмінність від плану: ${r.deviation}" else ""
         }.orEmpty()
-        programInfo.visibility = if (run == null) View.GONE else View.VISIBLE
+        // Ghost Runner: «з привидом (тренування від <дата>)» і результат порівняння.
+        val ghostMark = rt.ghost.meta(id)?.let { m -> io.github.lakie.treadmill.console.ghost.GhostText.historyMark(m, GhostChooser::date) }
+        if (ghostMark != null) programInfo.text = listOf(programInfo.text.toString(), ghostMark).filter { it.isNotEmpty() }.joinToString("\n")
+        programInfo.visibility = if (programInfo.text.isEmpty()) View.GONE else View.VISIBLE
         graph.setSamples(s.samples, force = true)
         renderGarmin()
     }

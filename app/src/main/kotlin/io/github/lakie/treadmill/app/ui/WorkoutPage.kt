@@ -15,6 +15,7 @@ import io.github.lakie.treadmill.console.ProgramSegment
 import io.github.lakie.treadmill.console.ProgramStatus
 import io.github.lakie.treadmill.console.ProgramTargets
 import io.github.lakie.treadmill.console.SegmentLength
+import io.github.lakie.treadmill.console.ghost.GhostText
 
 /**
  * Центр A2 (6, A2): вкладки «Графік» / «Програма» і ряд другорядних — Нахил, Калорії,
@@ -64,7 +65,18 @@ class WorkoutPage(shell: Shell) : PageView(shell) {
     private val elevation = Secondary("Набір висоти", "м")
     private val pace = Secondary("Темп", "хв/км")
 
+    // Ghost Runner (docs/dev/ghost-runner.md): лише відображення — «Привид: +35 м попереду» і смужка.
+    private val ghostRow = a.horizontal()
+    private val ghostText = a.label("", 26, Palette.TEXT_2, bold = true)
+    private val ghostBar = GhostBar(a)
+    private val ghostChoose = GhostChooser.button(a, rt) { null }
+
     init {
+        ghostRow.addView(ghostText, lp(a.dp(460), WRAP))
+        ghostRow.addView(ghostBar, lp(0, a.dp(28), 1f))
+        ghostRow.space(a.dp(16))
+        ghostRow.addView(ghostChoose, lp(WRAP, a.dp(64)))
+        view.addView(ghostRow, lp(MATCH, WRAP).apply { bottomMargin = a.dp(12) })
         val tabs = a.horizontal()
         tabs.addView(graphTab, lp(a.dp(200), a.dp(64)))
         tabs.space(a.dp(8))
@@ -141,6 +153,19 @@ class WorkoutPage(shell: Shell) : PageView(shell) {
         calories.set(t.caloriesKcal.toString(), fade)
         elevation.set(rt.recorder.liveElevationMeters().toString(), fade)
         pace.set(Format.pace(t.speedTenthsKmh), fade)
+        renderGhost()
+    }
+
+    private fun renderGhost() {
+        val g = rt.ghost.status
+        val recording = rt.recorder.isActive
+        ghostChoose.visibility = if (recording) View.GONE else View.VISIBLE
+        ghostChoose.text = GhostChooser.buttonText(rt)
+        ghostBar.visibility = if (g != null) View.VISIBLE else View.INVISIBLE
+        ghostBar.set(g)
+        ghostText.text = g?.let(GhostText::line) ?: if (recording) "" else "Змагання з собою: обери привида перед стартом"
+        ghostText.setTextColor(if (g != null && GhostText.ahead(g)) Palette.PRIMARY else Palette.TEXT_2)
+        ghostRow.visibility = if (recording && g == null) View.GONE else View.VISIBLE
     }
 
     override fun onShow() {

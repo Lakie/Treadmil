@@ -389,6 +389,7 @@ class ProgramsPage(shell: Shell) : PageView(shell) {
         // Рух починається лише з дотику людини; дотик крізь чуже вікно поверх відкидається.
         start.onHumanTap(filterObscured = true) { tap -> startConfirmed(tap, w, range) }
         startButton = start
+        row.addView(GhostChooser.button(a, rt) { WorkoutResolver.PROGRAM_ID_PREFIX + w.id }, lp(WRAP, a.dp(88)).apply { rightMargin = a.dp(16) })
         row.addView(start, lp(a.dp(420), a.dp(104)))
         right.addView(row, lp(MATCH, WRAP).apply { topMargin = a.dp(12) })
     }
@@ -438,7 +439,11 @@ class ProgramsPage(shell: Shell) : PageView(shell) {
         val start = a.button("▶  Почати", 40, Palette.PRIMARY, Palette.ON_PRIMARY, radiusDp = 24) {}
         start.onHumanTap(filterObscured = true) { tap -> Results.start(a, rt) { rt.startProgram(tap, p) } }
         startButton = start
-        right.addView(start, lp(a.dp(320), a.dp(112)).apply { topMargin = a.dp(12); gravity = Gravity.END })
+        val startRow = a.horizontal()
+        startRow.fill()
+        startRow.addView(GhostChooser.button(a, rt) { p.id }, lp(WRAP, a.dp(88)).apply { rightMargin = a.dp(16) })
+        startRow.addView(start, lp(a.dp(320), a.dp(112)))
+        right.addView(startRow, lp(MATCH, WRAP).apply { topMargin = a.dp(12) })
     }
 
     // ------------------------------------------------------------------ Плани

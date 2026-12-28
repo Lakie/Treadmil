@@ -120,7 +120,8 @@ class PanelService : Service() {
         refs.speed.text = m.speed
         refs.incline.text = "${m.incline} %"
         refs.time.text = m.time
-        refs.distance.text = m.distance
+        // Привид — мінімум на тонкій панелі: «+35 м» поруч із дистанцією (лише текст, docs/dev/ghost-runner.md).
+        refs.distance.text = rt.ghost.status?.let { "${m.distance} · ${io.github.lakie.treadmill.console.ghost.GhostText.short(it)}" } ?: m.distance
         refs.pulse.text = "♥ ${m.heartRate}"
         refs.tabText.text = "${m.speed} · ${m.time}"
         shownModel = m

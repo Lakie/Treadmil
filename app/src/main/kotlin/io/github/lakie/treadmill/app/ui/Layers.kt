@@ -16,6 +16,7 @@ import io.github.lakie.treadmill.console.Page
 import io.github.lakie.treadmill.console.Screen
 import io.github.lakie.treadmill.console.Telemetry
 import io.github.lakie.treadmill.console.WorkoutSummary
+import io.github.lakie.treadmill.console.ghost.GhostText
 
 /**
  * Шари стану доріжки поверх каркаса (специфікація 5.2–5.7). Їх показує стан доріжки, а не
@@ -41,6 +42,9 @@ class Layers(private val shell: Shell) {
     private val summary = layer(Palette.BG)
     private val summaryTitle = a.label("Тренування завершено", 40, Palette.TEXT, bold = true)
     private val summarySaved = a.label("", 26, Palette.PRIMARY)
+
+    /** Ghost Runner: «Ти випередив себе на …» і розбивка по км; без привида — сховано. */
+    private val summaryGhost = a.label("", 26, Palette.PRIMARY)
     private val summaryTiles = a.horizontal(Gravity.NO_GRAVITY)
     private val summaryGraph = GraphView(a)
     private val summaryZones = a.horizontal(Gravity.NO_GRAVITY)
@@ -123,6 +127,7 @@ class Layers(private val shell: Shell) {
         head.space(a.dp(24))
         head.addView(summarySaved)
         col.addView(head)
+        col.addView(summaryGhost, lp(MATCH, WRAP).apply { topMargin = a.dp(12) })
         col.space(a.dp(24))
         col.addView(summaryTiles, lp(MATCH, a.dp(150)))
         col.space(a.dp(24))
@@ -266,6 +271,13 @@ class Layers(private val shell: Shell) {
             else -> "✓ Збережено в історії"
         }
         summarySaved.setTextColor(if (!profile.isGuest && s.worthSaving) Palette.PRIMARY else Palette.TEXT_3)
+        val ghost = rt.ghost.lastResult
+        summaryGhost.visibility = if (ghost != null) View.VISIBLE else View.GONE
+        if (ghost != null) {
+            val c = ghost.comparison
+            summaryGhost.text = (listOf(GhostText.summary(c)) + GhostText.splits(c)).joinToString("   ·   ")
+            summaryGhost.setTextColor(if (c.deltaSeconds > 0 || (c.deltaSeconds == 0 && c.deltaMeters > 0)) Palette.PRIMARY else Palette.TEXT_2)
+        }
         summaryTiles.removeAllViews()
         listOf(
             "Час" to Format.duration(s.durationSeconds),

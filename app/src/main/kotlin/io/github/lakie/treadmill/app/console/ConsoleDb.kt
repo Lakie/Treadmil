@@ -53,6 +53,8 @@ internal class ConsoleDb private constructor(context: Context) : SQLiteOpenHelpe
             GarminOutboxStore(AndroidSqlDb(db)).ensureTable()
             // Бібліотека тренувань — теж додаткові таблиці (docs/programs/workout-library.md).
             WorkoutLibraryStore(AndroidSqlDb(db)).ensureTables()
+            // Привид: програма тренування й результат змагання — додаткова таблиця (docs/dev/ghost-runner.md).
+            io.github.lakie.treadmill.console.ghost.GhostStore(AndroidSqlDb(db)).ensureTable()
         }
     }
 

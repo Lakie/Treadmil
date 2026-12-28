@@ -126,9 +126,10 @@ class GhostTest {
     @Test
     fun `the ghost module never touches the treadmill - no ITreadmill, no commands`() {
         val dir = File("src/main/kotlin/io/github/lakie/treadmill/console/ghost")
-        val files = dir.listFiles().orEmpty().filter { it.extension == "kt" }
-        assertTrue(files.size >= 3)
-        val forbidden = Regex("""ITreadmill|TreadmillPort|ProgramPort|ConsoleController|setSpeed|setIncline|\bstart\(|\bstop\(|CommandFrame|TreadmillLink""")
+        val app = listOf("console/GhostRuntime.kt", "ui/GhostViews.kt").map { File("../app/src/main/kotlin/io/github/lakie/treadmill/app/$it") }
+        val files = dir.listFiles().orEmpty().filter { it.extension == "kt" } + app.filter { it.exists() }
+        assertTrue(files.size >= 6)
+        val forbidden = Regex("""ITreadmill|TreadmillPort|ProgramPort|ConsoleController|setSpeed|setIncline|\bstart\(|\bstop\(|CommandFrame|TreadmillLink|\.controller\b|startProgram|startWorkout|resumeProgram|cancelProgram""")
         for (f in files) {
             val code = f.readLines().filterNot { it.trimStart().startsWith("*") || it.trimStart().startsWith("//") }.joinToString("\n")
             assertNull(forbidden.find(code)?.value, "${f.name}: привид не керує доріжкою")
