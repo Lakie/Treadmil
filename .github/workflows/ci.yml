@@ -104,7 +104,7 @@ jobs:
           TREADMILL_GIT_SHA: ${{ github.sha }}
           TREADMILL_BUILD_NUMBER: ci-${{ github.run_number }}
           TREADMILL_OTA_CHANNEL: ci
-        run: ./gradlew --no-daemon --stacktrace ${GRADLE_JVMARGS:+"-Dorg.gradle.jvmargs=$GRADLE_JVMARGS"} $GRADLE_LIMITS :protocol:test :link:test :emulator:test :updater-core:test :control:test :console-core:test :export:test :garmin:test :diag:test :usb-media:test :media-plugins:test :api:assembleDebug :api:lintDebug :serial:assembleDebug :serial:lintDebug :app:assembleDebug :app:lintDebug :updater:assembleDebug :updater:lintDebug :companion-core:test :companion:assembleDebug :companion:lintDebug :companion-demo:assembleDebug :companion-demo:lintDebug :media-plugin-api:assembleDebug :media-plugin-api:lintDebug :media-plugin-sample:assembleDebug :media-plugin-sample:lintDebug :media-plugin-sample:packPlugin
+        run: ./gradlew --no-daemon --stacktrace ${GRADLE_JVMARGS:+"-Dorg.gradle.jvmargs=$GRADLE_JVMARGS"} ${GRADLE_LIMITS:-} :protocol:test :link:test :emulator:test :updater-core:test :control:test :console-core:test :export:test :garmin:test :diag:test :usb-media:test :media-plugins:test :api:assembleDebug :api:lintDebug :serial:assembleDebug :serial:lintDebug :app:assembleDebug :app:lintDebug :updater:assembleDebug :updater:lintDebug :companion-core:test :companion:assembleDebug :companion:lintDebug :companion-demo:assembleDebug :companion-demo:lintDebug :media-plugin-api:assembleDebug :media-plugin-api:lintDebug :media-plugin-sample:assembleDebug :media-plugin-sample:lintDebug :media-plugin-sample:packPlugin
 
       # Перевірка шляху підпису релізу без справжніх секретів: одноразовий ключ, який
       # живе лише в $RUNNER_TEMP цього job. Такий APK нікуди не публікується.
@@ -121,7 +121,7 @@ jobs:
           keytool -genkeypair -keystore "$TREADMILL_KEYSTORE_FILE" -storetype PKCS12 \
             -storepass "$TREADMILL_KEYSTORE_PASSWORD" -keypass "$TREADMILL_KEY_PASSWORD" \
             -alias "$TREADMILL_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 1 -dname "CN=CI throwaway"
-          ./gradlew --no-daemon --stacktrace ${GRADLE_JVMARGS:+"-Dorg.gradle.jvmargs=$GRADLE_JVMARGS"} $GRADLE_LIMITS :app:assembleRelease :updater:assembleRelease
+          ./gradlew --no-daemon --stacktrace ${GRADLE_JVMARGS:+"-Dorg.gradle.jvmargs=$GRADLE_JVMARGS"} ${GRADLE_LIMITS:-} :app:assembleRelease :updater:assembleRelease
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           for apk in app/build/outputs/apk/release/app-release.apk updater/build/outputs/apk/release/updater-release.apk; do
             "$(ls -1 "$sdk"/build-tools/*/apksigner | sort -V | tail -1)" verify --min-sdk-version 23 --print-certs "$apk"
