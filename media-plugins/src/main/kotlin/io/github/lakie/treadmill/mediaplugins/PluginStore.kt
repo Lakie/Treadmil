@@ -217,7 +217,8 @@ public object EngineChooser {
  * ніколи не чекає; зависання ловить [check]:
  * - від open до READY — [prepareTimeoutMs];
  * - під час програвання — прогрес хоча б раз на [progressTimeoutMs];
- * - play/pause без відповіді станом — [commandTimeoutMs].
+ * - play/pause без відповіді станом — [commandTimeoutMs];
+ * - повернення в PREPARING (буферизація) після READY/PLAYING — [bufferTimeoutMs].
  * Смерть процесу ([died]) — помилка з назвою плагіна; консоль працює далі.
  */
 public class PluginSessionState(
@@ -226,6 +227,7 @@ public class PluginSessionState(
     private val prepareTimeoutMs: Long = 15_000,
     private val progressTimeoutMs: Long = 10_000,
     private val commandTimeoutMs: Long = 5_000,
+    private val bufferTimeoutMs: Long = 30_000,
 ) {
     public var state: PlayerState = PlayerState()
         private set
@@ -266,9 +268,11 @@ public class PluginSessionState(
             PluginFormat.STATE_ERROR -> return fail("«${state.title.orEmpty()}»: плагін «$pluginName» не відтворив файл.", fault = false)
             else -> return
         }
+        val prev = state.status
         state = state.copy(status = status)
         when (status) {
-            PlayerStatus.PREPARING -> Unit
+            // Повтор PREPARING не продовжує дедлайн; новий вхід (буферизація) — власний дедлайн.
+            PlayerStatus.PREPARING -> if (prev != PlayerStatus.PREPARING) arm(bufferTimeoutMs, "не відповідає (буферизація)")
             PlayerStatus.PLAYING -> {
                 disarm()
                 reachedPlaying = true
@@ -337,26 +341,60 @@ public class PluginSessionState(
 }
 
 /**
- * Межа частоти колбеків від плагіна (binder-потік → головний): `onProgress` не частіше ніж раз
- * на [minProgressMs], `onProgress`/`onMetadata` разом не більше [maxPerSecond] за секунду.
- * `onState` і `onError` поза загальною межею (інакше відкинутий COMPLETED/ERROR лишить сеанс
- * завислим), але не частіше одного на зміну стану: повтор того самого стану чи друга помилка
- * без нового стану відкидаються.
+ * Межа частоти колбеків від плагіна (binder-потік → головний). Усі вікна ковзні (остання секунда).
+ * - `onProgress` — не частіше ніж раз на [minProgressMs]; `onProgress`/`onMetadata` разом — ≤ [maxPerSecond]/с.
+ * - `onState` — окрема межа ≤ [maxStatesPerSecond]/с, щоб відкинутий COMPLETED/ERROR не губився
+ *   через зливу прогресу. Повтор уже доставленого стану відкидається (крім відповіді на команду).
+ *   Стан понад межу не губиться: запам'ятовується **останній** ([takePending]) і доставляється,
+ *   щойно вікно звільниться (coalescing — проміжні стани зливи пропадають, підсумковий — ні).
+ * - `onError` — одна на зміну стану.
  */
-public class CallbackRate(private val minProgressMs: Long = 200, private val maxPerSecond: Int = 50) {
+public class CallbackRate(
+    private val minProgressMs: Long = 200,
+    private val maxPerSecond: Int = 50,
+    private val maxStatesPerSecond: Int = 10,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+) {
     private var lastProgress = Long.MIN_VALUE / 2
-    private var windowStart = Long.MIN_VALUE / 2
-    private var count = 0
+    private val general = ArrayDeque<Long>()
+    private val states = ArrayDeque<Long>()
     private var lastState = Int.MIN_VALUE
+    private var pending: Int? = null
     private var errorSent = false
 
-    /** `onState`: лише якщо стан змінився. */
     @Synchronized
-    public fun allowState(state: Int): Boolean {
-        if (state == lastState) return false
-        lastState = state
-        errorSent = false
+    public fun allow(nowMs: Long, progress: Boolean): Boolean {
+        if (progress && nowMs - lastProgress < minProgressMs) return false
+        if (!take(general, maxPerSecond, nowMs)) return false
+        if (progress) lastProgress = nowMs
         return true
+    }
+
+    /** `onState`: false — не доставляти зараз (повтор або понад межу; останній чекає в [takePending]). */
+    @Synchronized
+    public fun allowState(state: Int, nowMs: Long = clock()): Boolean {
+        if (state == lastState) {
+            pending = null // підсумковий стан уже доставлено
+            return false
+        }
+        if (!take(states, maxStatesPerSecond, nowMs)) {
+            pending = state
+            return false
+        }
+        accepted(state)
+        return true
+    }
+
+    public val hasPending: Boolean
+        @Synchronized get() = pending != null
+
+    /** Відкладений останній стан, якщо межа вже дозволяє (викликати періодично). */
+    @Synchronized
+    public fun takePending(nowMs: Long = clock()): Int? {
+        val st = pending ?: return null
+        if (!take(states, maxStatesPerSecond, nowMs)) return null
+        accepted(st)
+        return st
     }
 
     /** Консоль надіслала команду: відповідь тим самим станом (play під час PLAYING) має пройти. */
@@ -373,16 +411,17 @@ public class CallbackRate(private val minProgressMs: Long = 200, private val max
         return true
     }
 
-    @Synchronized
-    public fun allow(nowMs: Long, progress: Boolean): Boolean {
-        if (nowMs - windowStart >= 1_000) {
-            windowStart = nowMs
-            count = 0
-        }
-        if (progress && nowMs - lastProgress < minProgressMs) return false
-        if (count >= maxPerSecond) return false
-        count++
-        if (progress) lastProgress = nowMs
+    private fun accepted(state: Int) {
+        lastState = state
+        pending = null
+        errorSent = false
+    }
+
+    /** Ковзне вікно 1 с: прибрати старі позначки, додати нову, якщо є місце. */
+    private fun take(window: ArrayDeque<Long>, max: Int, nowMs: Long): Boolean {
+        while (window.isNotEmpty() && nowMs - window.first() >= 1_000) window.removeFirst()
+        if (window.size >= max) return false
+        window.addLast(nowMs)
         return true
     }
 }

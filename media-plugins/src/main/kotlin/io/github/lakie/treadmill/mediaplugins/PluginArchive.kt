@@ -88,7 +88,9 @@ public data class PluginManifest(
             } catch (e: IllegalArgumentException) {
                 throw PluginException("plugin.json не читається: ${e.message}")
             } as? Map<*, *> ?: throw PluginException("plugin.json — не об'єкт")
-            fun str(k: String, max: Int = 200): String = (root[k] as? String)?.trim()?.takeIf { it.isNotEmpty() && it.length <= max }
+            // Без керівних і форматних символів (переноси, RTL-перемикачі U+202E тощо): ці рядки
+            // людина читає в діалозі підтвердження, вони не мають підміняти чи ховати текст.
+            fun str(k: String, max: Int = 200): String = (root[k] as? String)?.let(::clean)?.trim()?.takeIf { it.isNotEmpty() && it.length <= max }
                 ?: throw PluginException("plugin.json: немає «$k»")
             fun list(k: String): List<String> = when (val v = root[k]) {
                 null -> emptyList()
@@ -147,6 +149,14 @@ public data class PluginManifest(
                 files = files,
                 sizes = sizes,
             )
+        }
+
+        /** Прибрати керівні (Cc), форматні (Cf: bidi, zero-width) символи й розділювачі рядків/абзаців. */
+        public fun clean(text: String): String = text.filter { c ->
+            when (Character.getType(c).toByte()) {
+                Character.CONTROL, Character.FORMAT, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> false
+                else -> true
+            }
         }
 
         private val KNOWN_ABIS = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")

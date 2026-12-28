@@ -379,8 +379,9 @@ private class PluginSessionImpl(
         }
     }
 
-    /** Захист від зливи колбеків: onProgress не частіше ніж раз на 200 мс, усього ≤ 50/с. */
-    private val rate = CallbackRate()
+    /** Захист від зливи колбеків (ковзні вікна): прогрес/метадані ≤ 50/с, стани ≤ 10/с зі злиттям. */
+    private val rate = CallbackRate(clock = { android.os.SystemClock.uptimeMillis() })
+    private val drainScheduled = java.util.concurrent.atomic.AtomicBoolean()
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -393,14 +394,9 @@ private class PluginSessionImpl(
     // Колбеки приходять на binder-потоці від чужого коду: лише прості типи (без Bundle), рядки
     // обрізаються, частота обмежена (стан і помилка — поза загальною межею), усе під try/catch(Throwable) ще до main.post.
     private val callback = object : IPluginCallback.Stub() {
-        override fun onState(s: Int, state: Int) = guarded(s, { rate.allowState(state) }) {
-            watch.onState(state)
-            if (state == PluginContract.STATE_READY) {
-                if (pendingSeek >= 0) call { it.seekTo(session, pendingSeek) }
-                if (playWhenReady) play()
-            }
-            report()
-        }
+        override fun onState(s: Int, state: Int) = guarded(s, {
+            rate.allowState(state).also { ok -> if (!ok) scheduleDrain() }
+        }) { applyState(state) }
 
         override fun onProgress(s: Int, positionMs: Long, durationMs: Long) = guarded(s, { rate.allow(android.os.SystemClock.uptimeMillis(), progress = true) }) {
             watch.onProgress(positionMs, durationMs)
@@ -422,6 +418,30 @@ private class PluginSessionImpl(
                 report()
             }
         }
+    }
+
+    private fun applyState(state: Int) {
+        watch.onState(state)
+        if (state == PluginContract.STATE_READY) {
+            if (pendingSeek >= 0) call { it.seekTo(session, pendingSeek) }
+            if (playWhenReady) play()
+        }
+        report()
+    }
+
+    /** Відкладений (злитий) останній стан — щойно межа частоти дозволить. */
+    private val drainPending: Runnable = object : Runnable {
+        override fun run() {
+            drainScheduled.set(false)
+            if (released) return
+            val st = rate.takePending()
+            if (st != null) applyState(st) else scheduleDrain()
+        }
+    }
+
+    /** Один відкладений запуск на раз, хоч би скільки станів відкинула межа. */
+    private fun scheduleDrain() {
+        if (rate.hasPending && drainScheduled.compareAndSet(false, true)) main.postDelayed(drainPending, 200)
     }
 
     private fun clip(text: String?): String? = text?.take(PluginContract.MAX_TEXT)?.filter { it >= ' ' || it == '\n' }
@@ -543,6 +563,7 @@ private class PluginSessionImpl(
         if (released) return
         released = true
         main.removeCallbacks(ticker)
+        main.removeCallbacks(drainPending)
         PluginHost.removeDeathListener(onDeath)
         call { it.close(session) }
         host = null

@@ -153,10 +153,31 @@ class MediaPluginsTest {
         assertFalse(r.allow(100, progress = true))
         assertTrue(r.allow(100, progress = false))
         assertTrue(r.allow(250, progress = true))
-        // Злива onState: не більше 50 за секунду.
-        val passed = (0 until 10_000).count { r.allow(1_000 + it / 100L, progress = false) }
+        // Злива метаданих: не більше 50 за ковзну секунду.
+        val passed = (0 until 10_000).count { r.allow(1_300 + it / 100L, progress = false) }
         assertEquals(50, passed)
-        assertTrue(r.allow(2_100, progress = true))
+        assertTrue(r.allow(2_400, progress = true))
+    }
+
+    @Test
+    fun stateFloodIsCoalescedAndTheLastStateIsDelivered() {
+        val r = CallbackRate()
+        // Злива PLAYING/PAUSED за 100 мс: ≤ 10 за секунду.
+        var last = -1
+        val passed = (0..10_000).count { i ->
+            last = if (i % 2 == 0) PluginFormat.STATE_PLAYING else PluginFormat.STATE_PAUSED
+            r.allowState(last, nowMs = i / 100L)
+        }
+        assertEquals(10, passed)
+        // Останній стан не губиться: поки вікно повне — чекає, потім доставляється один раз.
+        assertNull(r.takePending(500))
+        assertEquals(last, r.takePending(1_000))
+        assertNull(r.takePending(1_001))
+        // Ковзне вікно: 10 станів наприкінці секунди не дають ще 10 на початку наступної.
+        val r2 = CallbackRate()
+        repeat(10) { assertTrue(r2.allowState(it, nowMs = 990)) }
+        assertFalse(r2.allowState(PluginFormat.STATE_COMPLETED, nowMs = 1_010))
+        assertEquals(PluginFormat.STATE_COMPLETED, r2.takePending(1_990))
     }
 
     @Test
@@ -178,6 +199,14 @@ class MediaPluginsTest {
         // Відповідь на команду тим самим станом не губиться (інакше хибний таймаут команди).
         r.commandSent()
         assertTrue(r.allowState(PluginFormat.STATE_ERROR))
+    }
+
+    @Test
+    fun manifestTextIsCleanedForTheConfirmDialog() {
+        val v = verify(pack(fields("name" to "VLC\u202Egnp.exe\nОфіційний", "license" to "GPL\u200F-3.0\r")))
+        assertEquals("VLCgnp.exeОфіційний", v.manifest.name)
+        assertEquals("GPL-3.0", v.manifest.license)
+        assertFailsWith<PluginException> { verify(pack(fields("name" to "\u202E\u2066"))) }
     }
 
     @Test

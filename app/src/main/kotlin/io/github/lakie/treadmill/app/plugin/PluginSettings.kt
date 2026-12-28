@@ -144,7 +144,8 @@ class PluginSettings(private val a: Activity, private val content: LinearLayout,
         AlertDialog.Builder(a)
             .setTitle(title)
             .setMessage(
-                "${m.name} ${m.version} (${m.id})\n" +
+                // Кожне поле окремим рядком: RTL-назва не переставить версію чи id (текст уже очищено від керівних символів).
+                "Назва: ${m.name}\nВерсія: ${m.version}\nid: ${m.id}\n" +
                     "Формати: ${(m.videoExtensions + m.audioExtensions).sorted().joinToString(", ")}\n" +
                     "Ліцензія: ${m.license}\nДжерело: ${m.source}\nABI: ${m.abis.ifEmpty { listOf("лише Java") }.joinToString()}\n\n" +
                     "SHA-256 файлу:\n${p.archiveSha256}\n\nВідбиток ключа підпису:\n${p.fingerprint}\n\n$note",

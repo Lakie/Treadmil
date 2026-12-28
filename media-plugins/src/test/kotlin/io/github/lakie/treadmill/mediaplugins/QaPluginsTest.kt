@@ -255,7 +255,6 @@ class QaPluginsTest {
     }
 
     @Test
-    @Disabled("BUG-30: зміни стану поза будь-якою межею частоти — злива PLAYING/PAUSED по черзі проходить повністю")
     fun `BUG-30 alternating states from a hostile plugin are bounded like the other callbacks`() {
         val r = CallbackRate()
         val passed = (0 until 10_000).count { r.allowState(if (it % 2 == 0) PluginFormat.STATE_PLAYING else PluginFormat.STATE_PAUSED) }
@@ -282,7 +281,6 @@ class QaPluginsTest {
     }
 
     @Test
-    @Disabled("BUG-31: повернення в PREPARING після PLAYING (буферизація) не має сторожа — завислий плагін не виявляється")
     fun `BUG-31 a plugin that goes back to PREPARING and hangs is detected by the watchdog`() {
         var now = 0L
         val s = PluginSessionState("QA", { now })
