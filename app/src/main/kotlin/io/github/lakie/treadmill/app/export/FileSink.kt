@@ -16,8 +16,8 @@ import java.io.File
 import java.io.IOException
 import java.util.TimeZone
 
-/** Тренування з історії → сесія експорту (без профілю: ані імені, ані ваги). */
-fun HistoryEntry.toExportSession(): ExportSession = with(summary) {
+/** Тренування з історії → сесія експорту (без профілю: ані імені, ані ваги). [notes] — `Activity/Notes` у TCX. */
+fun HistoryEntry.toExportSession(notes: String? = null): ExportSession = with(summary) {
     ExportSession(
         startedAtMillis = startedAtMillis.coerceAtLeast(0),
         durationSeconds = durationSeconds.coerceAtLeast(0),
@@ -26,6 +26,7 @@ fun HistoryEntry.toExportSession(): ExportSession = with(summary) {
         avgHeartRateBpm = avgHeartRateBpm,
         maxHeartRateBpm = maxHeartRateBpm,
         samples = samples.map { ExportSample(it.second, it.speedTenthsKmh, it.inclinePercent, it.heartRateBpm, it.distanceMeters) },
+        notes = notes,
     )
 }
 

@@ -53,6 +53,8 @@ internal class GarminSync(
     private val beltIdle: () -> Boolean,
     /** Змінились статуси (з будь-якого потоку): перемалювати UI. */
     private val onChanged: () -> Unit,
+    /** Нотатка TCX (віртуальний маршрут); у фоновому потоці. */
+    private val notes: (Long) -> String? = { null },
 ) {
     private val vault = TokenVault(context)
     private val thread = HandlerThread("garmin").apply { start() }
@@ -267,7 +269,7 @@ internal class GarminSync(
         val tokens = vault.load(item.profileId) ?: return UploadResult.NeedsRelink
         val entry = history.get(item.workoutId) ?: return UploadResult.Rejected("тренування видалено")
         if (entry.profileId != item.profileId) return UploadResult.Rejected("інший профіль")
-        val session = entry.toExportSession()
+        val session = entry.toExportSession(notes(item.workoutId))
         val name = ExportFormat.fileName(session, TimeZone.getDefault().getOffset(session.startedAtMillis), ExportFormat.TCX)
         val content = ExportFormat.TCX.render(session).toByteArray(Charsets.UTF_8)
         return uploader.upload(tokens, name, content) { fresh -> vault.save(item.profileId, fresh) }

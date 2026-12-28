@@ -40,6 +40,8 @@ import io.github.lakie.treadmill.console.InterruptedProgramNotice
 import io.github.lakie.treadmill.console.Program
 import io.github.lakie.treadmill.console.ProgramEngine
 import io.github.lakie.treadmill.console.ProgramPhase
+import io.github.lakie.treadmill.console.route.RouteInclinePort
+import io.github.lakie.treadmill.console.route.RoutePhase
 import io.github.lakie.treadmill.console.ProgramPort
 import io.github.lakie.treadmill.console.ProgramTrace
 import io.github.lakie.treadmill.console.ProfileManager
@@ -91,7 +93,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
     val history: HistoryStore = SqlHistoryStore(db)
 
     /** Експорт у файл, «Поділитися», автоекспорт (етап 5). */
-    val exports = Exports(context, history, prefs)
+    val exports = Exports(context, history, prefs) { id -> routes.notes(id) }
 
     /** Пульсометр кожного профілю (docs/dev/heart-rate.md); під'єднується процес :link. */
     val hrBindings = HrBindings(context)
@@ -102,6 +104,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
         profileName = { id -> profiles.profiles().firstOrNull { it.id == id }?.name },
         beltIdle = { telemetry.belt == Belt.IDLE || telemetry.belt == Belt.UNKNOWN },
         onChanged = { main.post { changed() } },
+        notes = { id -> routes.notes(id) },
     )
 
     /** Broadcast-події (Р5): лише переходи, без персональних даних. */
@@ -166,6 +169,19 @@ class ConsoleRuntime private constructor(private val context: Context) {
     /** Ghost Runner — лише відображення (docs/dev/ghost-runner.md); голос підписується на ghost.ghostEvents. */
     val ghost = GhostRuntime(db, history)
 
+    /**
+     * Віртуальні маршрути (docs/dev/virtual-routes.md): той самий токен PROGRAM, але **лише
+     * SET_INCLINE** — швидкість веде людина, STOP немає. З програмами взаємовиключні.
+     */
+    val routes = RouteRuntime(
+        db,
+        object : RouteInclinePort {
+            override fun setIncline(inclinePercent: Int) = programCall { s, t -> s.setIncline(t, inclinePercent) }
+            override fun release() = releaseProgram()
+        },
+        { profiles.limits() },
+    )
+
     /** Голосовий тренер (docs/dev/voice-coach.md): лише озвучує, доріжці нічого не надсилає. */
     val voice = VoiceRuntime(context, db, main).also { ghost.ghostEvents += it.ghostListener }
 
@@ -225,6 +241,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
                 programRetryAt = 0
             }
             programs.onServiceLost()
+            routes.engine.onServiceLost()
             persistProgram()
             applyState(null)
         }
@@ -301,7 +318,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
      * Почати програму — лише з дотику кнопки ([HumanTap]). Далі відлік показує доріжка.
      */
     @Suppress("UNUSED_PARAMETER")
-    fun startProgram(tap: HumanTap, program: Program): Int = programs.begin(program).also {
+    fun startProgram(tap: HumanTap, program: Program): Int = (if (routes.status.active) ProgramEngine.RESULT_BUSY else programs.begin(program)).also {
         diag.log("ui", "програма «${program.id}» → $it")
         persistProgram()
         changed()
@@ -315,10 +332,41 @@ class ConsoleRuntime private constructor(private val context: Context) {
     @Suppress("UNUSED_PARAMETER")
     fun resumeProgram(tap: HumanTap): Int {
         val code = resumeAutomatic()
-        val result = if (code == TreadmillApi.RESULT_OK && programs.status.phase == ProgramPhase.PAUSED) programs.resume() else code
+        val result = when {
+            code != TreadmillApi.RESULT_OK -> code
+            programs.status.phase == ProgramPhase.PAUSED -> programs.resume()
+            routes.status.phase == RoutePhase.PAUSED -> routes.engine.resume()
+            else -> code
+        }
         persistProgram()
         changed()
         return result
+    }
+
+    /**
+     * «Почати маршрут» — лише з дотику людини. Команд доріжці тут немає: маршрут чекає, поки
+     * людина сама запустить полотно, далі веде лише нахил (якщо [controlIncline]).
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun startRoute(tap: HumanTap, route: LoadedRoute, controlIncline: Boolean): Int =
+        (if (programs.status.active) ProgramEngine.RESULT_BUSY else routes.begin(route, controlIncline)).also {
+            diag.log("ui", "маршрут «${route.files.id}» → $it")
+            changed()
+        }
+
+    /** «Заминка» після маршруту: нахил плавно до 0 %, полотно їде далі. Лише з дотику. */
+    @Suppress("UNUSED_PARAMETER")
+    fun cooldownRoute(tap: HumanTap): Int {
+        val code = if (routes.status.phase == RoutePhase.PAUSED) resumeAutomatic() else TreadmillApi.RESULT_OK
+        val result = if (code == TreadmillApi.RESULT_OK) routes.engine.cooldown() else code
+        changed()
+        return result
+    }
+
+    /** «Завершити маршрут»: нахил лишається, де є, керування відпущено; полотно їде далі. */
+    fun cancelRoute() {
+        routes.engine.cancel()
+        changed()
     }
 
     /** «Завершити програму»: керування відпущено, полотно їде далі як було (нічого не шлемо). */
@@ -518,7 +566,12 @@ class ConsoleRuntime private constructor(private val context: Context) {
         interrupted.onTelemetry(t, programs.status)
         val profile = profiles.current()
         val finished = recorder.onTelemetry(t, profile.maxHeartRate)
-        ghost.onFrame(recorder, programs.status.program?.id)
+        val routeBefore = routes.status
+        routes.onFrame(t, recorder)
+        val routeChanged = routes.status != routeBefore
+        val routeRun = if (finished != null) routes.onFinished() else null
+        // Маршрут — як програма для привида: суперник «те саме проходження маршруту» за дистанцією.
+        ghost.onFrame(recorder, programs.status.program?.id ?: routes.status.routeId)
         val ghostRun = finished?.let(ghost::onFinished)
         val libraryRun = if (finished != null) workouts.runs.complete() else null
         voice.onFrame(t, programs.status, recorder.isActive, profile.id)
@@ -540,6 +593,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
                     id?.let(exports::afterSaved)
                     id?.let { garmin.afterSaved(it, pid) }
                     if (id != null && ghostRun != null) ghost.save(id, ghostRun.first, ghostRun.second)
+                    if (id != null && routeRun != null) routes.save(id, routeRun)
                     libraryRun?.let { workouts.afterSaved(pid, id, it) }
                 }
             } else {
@@ -549,7 +603,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
             finishListeners.forEach { it(finished) }
         }
         // Однакові кадри спокою не перемальовують екран (R804: ~3 % CPU у спокої).
-        if (renderGate.shouldRender(t, machine.screen(), force = finished != null || s == null || programChanged || interrupted.visible != noticeBefore)) changed()
+        if (renderGate.shouldRender(t, machine.screen(), force = finished != null || s == null || programChanged || routeChanged || interrupted.visible != noticeBefore)) changed()
         // «Стоп» → «Старт» на тонкій панелі настає за часом, а не за кадром (кадри спокою однакові
         // й не перемальовуються): примусово перемалювати на межі START_AFTER_IDLE_MS.
         val running = t.belt == Belt.MOVING || t.belt == Belt.COUNTDOWN || t.belt == Belt.BRAKING

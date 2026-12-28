@@ -24,7 +24,13 @@ import java.util.concurrent.Executors
  *
  * Жодних команд доріжці: лише читання історії.
  */
-class Exports(private val context: Context, private val history: HistoryStore, private val prefs: SharedPreferences) {
+class Exports(
+    private val context: Context,
+    private val history: HistoryStore,
+    private val prefs: SharedPreferences,
+    /** Нотатка TCX до тренування (віртуальний маршрут); викликається у фоновому потоці. */
+    private val notes: (Long) -> String? = { null },
+) {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val fileSink = FileSink(context)
@@ -39,7 +45,7 @@ class Exports(private val context: Context, private val history: HistoryStore, p
     fun toDownloads(workoutId: Long, done: (SinkResult) -> Unit) {
         io.execute {
             val r = try {
-                history.get(workoutId)?.let { fileSink.export(it.toExportSession()) } ?: SinkResult.Failed("тренування не знайдено")
+                history.get(workoutId)?.let { fileSink.export(it.toExportSession(notes(workoutId))) } ?: SinkResult.Failed("тренування не знайдено")
             } catch (e: RuntimeException) {
                 Log.w(TAG, "експорт", e)
                 SinkResult.Failed(e.message ?: e.javaClass.simpleName)
@@ -60,7 +66,7 @@ class Exports(private val context: Context, private val history: HistoryStore, p
         }
         io.execute {
             try {
-                val r = history.get(workoutId)?.let { fileSink.export(it.toExportSession()) }
+                val r = history.get(workoutId)?.let { fileSink.export(it.toExportSession(notes(workoutId))) }
                 Log.i(TAG, "автоекспорт: $r")
             } catch (e: RuntimeException) {
                 Log.w(TAG, "автоекспорт", e)
@@ -76,7 +82,7 @@ class Exports(private val context: Context, private val history: HistoryStore, p
         io.execute {
             val file = try {
                 history.get(workoutId)?.let { e ->
-                    val s = e.toExportSession()
+                    val s = e.toExportSession(notes(workoutId))
                     writeShareFile(ExportFormat.fileName(s, TimeZone.getDefault().getOffset(s.startedAtMillis), format), format.render(s))
                 }
             } catch (e: IOException) {

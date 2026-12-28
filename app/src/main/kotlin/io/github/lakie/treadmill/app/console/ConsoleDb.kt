@@ -57,6 +57,8 @@ internal class ConsoleDb private constructor(context: Context) : SQLiteOpenHelpe
             io.github.lakie.treadmill.console.ghost.GhostStore(AndroidSqlDb(db)).ensureTable()
             // Голосовий тренер: налаштування на профіль — додаткова таблиця (docs/dev/voice-coach.md).
             io.github.lakie.treadmill.console.voice.VoiceSettingsStore(AndroidSqlDb(db)).ensureTables()
+            // Віртуальні маршрути: який маршрут, підйом, частка обрізаного нахилу (docs/dev/virtual-routes.md).
+            io.github.lakie.treadmill.console.route.RouteHistoryStore(AndroidSqlDb(db)).ensureTable()
         }
     }
 

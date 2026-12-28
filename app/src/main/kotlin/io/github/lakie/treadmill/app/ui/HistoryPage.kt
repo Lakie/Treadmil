@@ -126,6 +126,12 @@ class HistoryPage(shell: Shell) : PageView(shell) {
         // Ghost Runner: «з привидом (тренування від <дата>)» і результат порівняння.
         val ghostMark = rt.ghost.meta(id)?.let { m -> io.github.lakie.treadmill.console.ghost.GhostText.historyMark(m, GhostChooser::date) }
         if (ghostMark != null) programInfo.text = listOf(programInfo.text.toString(), ghostMark).filter { it.isNotEmpty() }.joinToString("\n")
+        // Віртуальний маршрут: назва, дистанція маршруту, підйом, частка обрізаного нахилу.
+        val routeMark = rt.routes.record(id)?.let { r ->
+            "${r.label.replaceFirstChar { it.uppercase() }} · ${Format.distanceKm(r.routeMeters)} з ${Format.distanceKm(r.totalMeters)} км · ↑ ${r.ascentMeters} м" +
+                (if (r.clippedPercent > 0) " · нахил обрізано лімітом на ${r.clippedPercent} %" else "")
+        }
+        if (routeMark != null) programInfo.text = listOf(routeMark, programInfo.text.toString()).filter { it.isNotEmpty() }.joinToString("\n")
         programInfo.visibility = if (programInfo.text.isEmpty()) View.GONE else View.VISIBLE
         graph.setSamples(s.samples, force = true)
         renderGarmin()

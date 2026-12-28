@@ -17,6 +17,7 @@ import io.github.lakie.treadmill.console.HeartZones
 import io.github.lakie.treadmill.console.LinkStatus
 import io.github.lakie.treadmill.console.Page
 import io.github.lakie.treadmill.console.ProgramPhase
+import io.github.lakie.treadmill.console.route.RoutePhase
 import io.github.lakie.treadmill.console.ProgramTrace
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -370,13 +371,24 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         val program = rt.programs.status
         // Пауза програми видна й тоді, коли сервіс після рестарту ще не знає джерела (утримання).
         val programPaused = program.phase == ProgramPhase.PAUSED && t.belt == Belt.MOVING && !screen.staleBanner
-        val paused = programPaused || (source != null && t.automaticPaused && t.belt == Belt.MOVING && !screen.staleBanner)
+        // Маршрут: на паузі лише нахил (дистанція й відео йдуть), «Продовжити» — той самий.
+        val route = rt.routes.status
+        val routePaused = route.phase == RoutePhase.PAUSED && t.belt == Belt.MOVING && !screen.staleBanner
+        val paused = programPaused || routePaused || (source != null && t.automaticPaused && t.belt == Belt.MOVING && !screen.staleBanner)
         pausedBanner.visibility = if (paused) View.VISIBLE else View.GONE
-        if (paused) pausedText.text = if (programPaused) program.message.orEmpty() else "${appLabel(source)} на паузі після ручної зміни"
+        if (paused) {
+            pausedText.text = when {
+                programPaused -> program.message.orEmpty()
+                routePaused -> route.message ?: "Маршрут на паузі після ручної зміни нахилу"
+                else -> "${appLabel(source)} на паузі після ручної зміни"
+            }
+        }
+        val routeFinished = route.phase == RoutePhase.FINISHED && t.belt == Belt.MOVING && !paused && !screen.staleBanner
         val finished = program.phase == ProgramPhase.FINISHED && t.belt == Belt.MOVING && !paused && !screen.staleBanner
-        val interrupted = rt.interrupted.visible && !paused && !finished && !screen.staleBanner
+        val interrupted = rt.interrupted.visible && !paused && !finished && !routeFinished && !screen.staleBanner
         val bannerText = when {
             finished -> program.message.orEmpty()
+            routeFinished -> route.message.orEmpty()
             interrupted -> ProgramTrace.INTERRUPTED_MESSAGE
             else -> null
         }
