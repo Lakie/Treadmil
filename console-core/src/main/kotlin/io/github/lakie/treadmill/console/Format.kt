@@ -16,6 +16,9 @@ public object Format {
         return "${hundredths / 100},${(hundredths % 100).toString().padStart(2, '0')}"
     }
 
+    /** Те саме з «≈», коли дистанцію рахує планшет (пульт R804 її не дає): 36 м → «≈0,04». */
+    public fun distanceKm(meters: Int, estimated: Boolean): String = (if (estimated) "≈" else "") + distanceKm(meters)
+
     /** 1122 → «18:42»; 3725 → «1:02:05». */
     public fun duration(seconds: Int): String {
         val s = seconds.coerceAtLeast(0)

@@ -83,31 +83,93 @@ class DistanceEstimatorTest {
     }
 
     @Test
-    fun `pult distance appears later - switch to it without going backwards`() {
+    fun `pult distance appears later - switch to it after a steady second, without going backwards`() {
         startSession()
         frames(60, Motion.MOVING, 36) // ≈ 60 м оцінки
-        val est = e.meters
         assertTrue(e.estimated)
-        e.onFrame(t + frameNanos, Motion.MOVING, 36, 10) // пульт почав з 10 м
-        t += frameNanos
-        assertFalse(e.estimated)
-        assertTrue(e.meters >= est, "без стрибка назад")
-        e.onFrame(t + frameNanos, Motion.MOVING, 36, 30)
-        t += frameNanos
-        assertEquals(est + 20, e.meters, "далі — прирости пульта")
+        var m = 10
+        repeat(DistanceEstimator.TRUST_FRAMES) { t += frameNanos; e.onFrame(t, Motion.MOVING, 36, m) }
+        assertFalse(e.estimated, "пульт дає дистанцію ≈ 1 с — віримо")
+        val switched = e.meters
+        assertTrue(switched >= 60, "без стрибка назад: $switched")
+        repeat(20) { t += frameNanos; m++; e.onFrame(t, Motion.MOVING, 36, m) }
+        assertEquals(switched + 20, e.meters, "далі — прирости пульта")
     }
 
     @Test
-    fun `pult that reports distance from the start is used as is, never estimated`() {
+    fun `single keypad distance spike (1161) neither freezes the estimate nor drops the mark`() {
         startSession()
-        var m = 0
-        repeat(500) {
-            t += frameNanos
-            if (it % 8 == 0) m++
-            e.onFrame(t, Motion.MOVING, 30, m)
+        frames(36, Motion.MOVING, 10) // 1,0 км/год × 36 с = 10 м — тут 1161 заморожувався
+        val before = e.meters
+        t += frameNanos
+        e.onFrame(t, Motion.MOVING, 10, 1) // одиночне d=1
+        frames(60, Motion.MOVING, 40)
+        assertTrue(e.estimated)
+        assertTrue(e.meters in before + 64..before + 69, "4,0 км/год × 60 с ≈ 67 м далі: ${e.meters}")
+        repeat(3) { t += frameNanos; e.onFrame(t, Motion.MOVING, 40, 1) }
+        assertTrue(e.estimated, "кілька кадрів сплеску — ще не дані пульта")
+    }
+
+    /**
+     * Відтворення бігу з логу з частотою пульта (120 мс). [segments] — (секунда від START, швидкість
+     * 0,1 км/год) з rx; перші 3 с — відлік; після [stopAt] гальмування −0,1 за кадр.
+     *
+     * Пульт R804 рахує дистанцію сам, але наш кадр A8 з DIST=0 її обнуляє. Тому в b13/b14 проскакує
+     * одиночне `1` приблизно на кожен пройдений метр (видно в 1161 на гальмуванні). Саме ці сплески
+     * лічильник сесії 1157 підсумовував (0→1 = +1 м), звідси 0,50 км замість ≈ 0,64 в історії.
+     * @return дистанція на секунді [probeAt] (м, «≈») і в кінці.
+     */
+    private fun replay(segments: List<Pair<Double, Int>>, stopAt: Double, probeAt: Double? = null): Triple<Int, Boolean, Int> {
+        var now = 0.0
+        var brakeSpeed = -1
+        var keypadMeters = 0.0
+        var probe: Pair<Int, Boolean>? = null
+        while (true) {
+            val motion: Motion
+            val speed: Int
+            when {
+                now < 3.0 -> { motion = Motion.COUNTDOWN; speed = 3 }
+                now < stopAt -> { motion = Motion.MOVING; speed = (listOf(0.0 to 3) + segments).last { it.first <= now }.second }
+                else -> {
+                    if (brakeSpeed < 0) brakeSpeed = (listOf(0.0 to 3) + segments).last { it.first <= now }.second
+                    if (brakeSpeed > 0) { motion = Motion.BRAKING; speed = brakeSpeed-- } else { motion = Motion.IDLE; speed = 0 }
+                }
+            }
+            val before = keypadMeters.toInt()
+            if (motion == Motion.MOVING || motion == Motion.BRAKING) keypadMeters += speed / 36.0 * 0.12
+            val reported = if (keypadMeters.toInt() > before) 1 else 0
+            e.onFrame((now * 1e9).toLong(), motion, speed, reported)
+            if (probeAt != null && probe == null && now >= probeAt) probe = e.meters to e.estimated
+            if (motion == Motion.IDLE) break
+            now += 0.12
         }
-        assertEquals(m, e.meters)
-        assertFalse(e.estimated)
+        return Triple(probe?.first ?: e.meters, probe?.second ?: e.estimated, e.meters)
+    }
+
+    /** 1161: START 23:33:56.0; 0,3 → 1,0 о 59,56; 4,0 о 34:24,13; Стоп 37:00,97. Фото 0:54 — «0,01» без «≈», історія 0,01. */
+    @Test
+    fun `replay 1161 - about 0,04 km at 0-54 with the mark, about 180 m at the end`() {
+        val (atPhoto, mark, total) = replay(listOf(3.2 to 3, 3.56 to 10, 28.13 to 40), stopAt = 184.97, probeAt = 54.0)
+        assertTrue(mark, "на 0:54 — «≈»")
+        assertEquals(4, (atPhoto + 5) / 10, "на екрані «≈0,04»: $atPhoto м")
+        assertTrue(total in 175..186, "≈ 181 м: $total")
+        assertTrue(e.estimated)
+    }
+
+    /** 1157, біг 1: START 22:20:11.2; 4,0 з 14,41; кнопкою 4,0 → 3,0 (25,25…28,02); 4,0 з 22:21:08,74; Стоп 22:29:58,51. Історія 0,50. */
+    @Test
+    fun `replay 1157 run 1 - about 0,64 km instead of 0,50`() {
+        val ramp = (0..10).map { 14.05 + it * 0.277 to 40 - it }
+        val (_, _, total) = replay(listOf(2.85 to 3, 3.2 to 40) + ramp + listOf(16.8 to 30, 57.54 to 40), stopAt = 587.31)
+        assertTrue(total in 625..650, "≈ 637 м: $total")
+        assertTrue(e.estimated)
+    }
+
+    /** 1157, біг 2: START 22:31:49.4; 4,0 з 52,59; Стоп 22:34:04,37. Історія 0,09. */
+    @Test
+    fun `replay 1157 run 2 - about 0,15 km instead of 0,09`() {
+        val (_, _, total) = replay(listOf(2.8 to 3, 3.19 to 40), stopAt = 134.97)
+        assertTrue(total in 142..152, "≈ 147 м: $total")
     }
 
     @Test

@@ -64,7 +64,8 @@ public class DiagTransport(
     }
 
     private fun onStatus(s: KeypadStatus) {
-        val key = "${s.speedTenthsKmh}/${s.inclinePercent}/${s.eventCode}/${s.reservedB1}/${s.reservedB9}"
+        // d>0 у ключі: видно кожну появу й зникнення дистанції пульта (сплески 1161), без рядка на кожен метр.
+        val key = "${s.speedTenthsKmh}/${s.inclinePercent}/${s.eventCode}/${s.reservedB1}/${s.reservedB9}/${s.distanceMeters > 0}"
         if (key == lastRxKey) return
         lastRxKey = key
         sink("rx", "${s.event.name}(${s.eventCode}) spd=${s.speedTenthsKmh} incl=${s.inclinePercent} b1=${s.reservedB1} b9=${s.reservedB9} t=${s.elapsedSeconds}s d=${s.distanceMeters}m kcal=${s.caloriesKcal}")

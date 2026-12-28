@@ -1,0 +1,52 @@
+--------- beginning of system
+01-01 14:00:28.989   653  1357 E ActivityThread: Failed to find provider info for io.github.lakie.treadmill.updater.status
+12-28 23:10:22.251   653  3500 E ActivityThread: Failed to find provider info for io.github.lakie.treadmill.updater.status
+--------- beginning of main
+12-28 23:27:54.513   730   768 E JavaBinder: !!! FAILED BINDER TRANSACTION !!!  (parcel size = 220)
+12-28 23:27:54.613   730   768 E JavaBinder: !!! FAILED BINDER TRANSACTION !!!  (parcel size = 220)
+12-28 23:31:09.788  7307  7330 W VideoCapabilities: Unsupported mime video/flv
+12-28 23:31:09.790  7307  7330 W VideoCapabilities: Unsupported mime video/mjpeg
+12-28 23:31:09.800  7307  7330 W AudioCapabilities: Unsupported mime audio/wav
+12-28 23:31:09.827  7307  7330 I VideoCapabilities: Unsupported profile 4 for video/mp4v-es
+12-28 23:31:09.859  7307  7346 D OpenGLRenderer: Use EGL_SWAP_BEHAVIOR_PRESERVED: true
+12-28 23:31:09.909   730  5875 I TreadmillService: ліміти профілю: 22.0 км/год, 0 %
+12-28 23:31:09.985  7307  7346 I OpenGLRenderer: Initialized EGL, version 1.4
+12-28 23:31:09.986  7307  7346 W OpenGLRenderer: Failed to choose config with EGL_SWAP_BEHAVIOR_PRESERVED, retrying without...
+12-28 23:33:30.600  7307  7457 I art     : Waiting for a blocking GC DisableMovingGc
+12-28 23:33:30.601  7307  7457 I art     : Starting a blocking GC DisableMovingGc
+12-28 23:33:43.778  8116  8116 I treadmill-host: type=1400 audit(0.0:30): avc: denied { read write } for name="ttyS3" dev="tmpfs" ino=11436 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:serial_device:s0 tclass=chr_file permissive=1
+12-28 23:33:43.778  8116  8116 I treadmill-host: type=1400 audit(0.0:31): avc: denied { open } for path="/dev/ttyS3" dev="tmpfs" ino=11436 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:serial_device:s0 tclass=chr_file permissive=1
+12-28 23:33:43.778  8116  8116 I treadmill-host: type=1400 audit(0.0:32): avc: denied { ioctl } for path="/dev/ttyS3" dev="tmpfs" ino=11436 ioctlcmd=5401 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:serial_device:s0 tclass=chr_file permissive=1
+12-28 23:33:43.791  8075  8116 I TreadmillService: лінк відкрито (TREADMILL)
+12-28 23:33:44.098  8099  8129 W VideoCapabilities: Unsupported mime video/flv
+12-28 23:33:44.100  8099  8129 W VideoCapabilities: Unsupported mime video/mjpeg
+12-28 23:33:44.108  8099  8129 W AudioCapabilities: Unsupported mime audio/wav
+12-28 23:33:44.122  8099  8129 I VideoCapabilities: Unsupported profile 4 for video/mp4v-es
+12-28 23:33:44.211  8099  8133 D OpenGLRenderer: Use EGL_SWAP_BEHAVIOR_PRESERVED: true
+12-28 23:33:44.243  8075  8089 I TreadmillService: ліміти профілю: 22.0 км/год, 0 %
+12-28 23:33:44.316  8099  8133 I OpenGLRenderer: Initialized EGL, version 1.4
+12-28 23:33:44.316  8099  8133 W OpenGLRenderer: Failed to choose config with EGL_SWAP_BEHAVIOR_PRESERVED, retrying without...
+12-28 23:34:03.884  8075  8101 I TreadmillService: OTA: «здорова» 1161 — лінк відкрито, стан розсилається 20 с
+12-28 23:37:01.381  8099  8133 E IMGSRV  : tqmanager.c:495: TQMQueueTransfer: Transfer queue function failed (PVRSRV_ERROR_NOT_SUPPORTED)
+12-28 23:37:01.381  8099  8133 E IMGSRV  : texdata.c:203: TQTextureUpload: TQMQueueTransfer failed
+12-28 23:37:01.510  8099  8133 E IMGSRV  : tqmanager.c:495: TQMQueueTransfer: Transfer queue function failed (PVRSRV_ERROR_NOT_SUPPORTED)
+12-28 23:37:01.511  8099  8133 E IMGSRV  : texdata.c:203: TQTextureUpload: TQMQueueTransfer failed
+12-28 23:37:01.857  8099  8133 E IMGSRV  : tqmanager.c:495: TQMQueueTransfer: Transfer queue function failed (PVRSRV_ERROR_NOT_SUPPORTED)
+12-28 23:37:01.857  8099  8133 E IMGSRV  : texdata.c:203: TQTextureUpload: TQMQueueTransfer failed
+12-28 23:37:02.354  8099  8133 E IMGSRV  : tqmanager.c:495: TQMQueueTransfer: Transfer queue function failed (PVRSRV_ERROR_NOT_SUPPORTED)
+12-28 23:37:02.354  8099  8133 E IMGSRV  : texdata.c:203: TQTextureUpload: TQMQueueTransfer failed
+12-28 23:37:06.173  8099  8133 E IMGSRV  : tqmanager.c:495: TQMQueueTransfer: Transfer queue function failed (PVRSRV_ERROR_NOT_SUPPORTED)
+12-28 23:37:06.173  8099  8133 E IMGSRV  : texdata.c:203: TQTextureUpload: TQMQueueTransfer failed
+12-28 23:37:07.633  8099  8125 I Garmin  : тренування 9: Uploaded
+12-28 23:37:08.464  8099  8133 E IMGSRV  : tqmanager.c:495: TQMQueueTransfer: Transfer queue function failed (PVRSRV_ERROR_NOT_SUPPORTED)
+12-28 23:37:08.464  8099  8133 E IMGSRV  : texdata.c:203: TQTextureUpload: TQMQueueTransfer failed
+12-28 23:37:10.399  8099  8133 E IMGSRV  : tqmanager.c:495: TQMQueueTransfer: Transfer queue function failed (PVRSRV_ERROR_NOT_SUPPORTED)
+12-28 23:37:10.399  8099  8133 E IMGSRV  : texdata.c:203: TQTextureUpload: TQMQueueTransfer failed
+12-28 23:37:14.044  8099  8133 E IMGSRV  : tqmanager.c:495: TQMQueueTransfer: Transfer queue function failed (PVRSRV_ERROR_NOT_SUPPORTED)
+12-28 23:37:14.044  8099  8133 E IMGSRV  : texdata.c:203: TQTextureUpload: TQMQueueTransfer failed
+12-28 23:37:14.093  8099  8133 E IMGSRV  : tqmanager.c:495: TQMQueueTransfer: Transfer queue function failed (PVRSRV_ERROR_NOT_SUPPORTED)
+12-28 23:37:14.093  8099  8133 E IMGSRV  : texdata.c:203: TQTextureUpload: TQMQueueTransfer failed
+12-28 23:37:21.739  8099  8133 E IMGSRV  : tqmanager.c:495: TQMQueueTransfer: Transfer queue function failed (PVRSRV_ERROR_NOT_SUPPORTED)
+12-28 23:37:21.739  8099  8133 E IMGSRV  : texdata.c:203: TQTextureUpload: TQMQueueTransfer failed
+12-28 23:37:22.349  8099  8133 E IMGSRV  : tqmanager.c:495: TQMQueueTransfer: Transfer queue function failed (PVRSRV_ERROR_NOT_SUPPORTED)
+12-28 23:37:22.349  8099  8133 E IMGSRV  : texdata.c:203: TQTextureUpload: TQMQueueTransfer failed

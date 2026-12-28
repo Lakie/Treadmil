@@ -206,7 +206,7 @@ class Layers(private val shell: Shell) {
             }
             Layer.SUMMARY -> screen.summary?.let(::renderSummary)
             Layer.KEY_OUT -> keyOutSaved.text = screen.keyOutSummary?.let {
-                "Тренування збережено: ${Format.duration(it.durationSeconds)} · ${Format.distanceKm(it.distanceMeters)} км"
+                "Тренування збережено: ${Format.duration(it.durationSeconds)} · ${Format.distanceKm(it.distanceMeters, it.distanceEstimated)} км"
             } ?: ""
             else -> Unit
         }
@@ -281,7 +281,7 @@ class Layers(private val shell: Shell) {
         summaryTiles.removeAllViews()
         listOf(
             "Час" to Format.duration(s.durationSeconds),
-            "Дистанція" to "${Format.distanceKm(s.distanceMeters)} км",
+            "Дистанція" to "${Format.distanceKm(s.distanceMeters, s.distanceEstimated)} км",
             "Калорії" to "${s.caloriesKcal} ккал",
             "Сер. швидкість" to "${Format.speed(s.avgSpeedTenthsKmh)} км/год",
             "Сер. пульс" to (s.avgHeartRateBpm?.toString() ?: "—"),

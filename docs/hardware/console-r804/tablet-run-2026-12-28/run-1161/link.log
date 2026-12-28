@@ -1,0 +1,417 @@
+2026-12-28 13:22:20.873 [link] app: процес :link стартував, версія 0.1.0-dev.157+2cee4e2 (1157)
+2026-12-28 13:22:20.999 [link] hr: пульсометр: OFF
+2026-12-28 13:22:21.000 [link] port: відкриття транспорту: TREADMILL
+2026-12-28 13:22:21.016 [link] port: лінк відкрито (TREADMILL)
+2026-12-28 13:22:21.021 [link] tx: NONE spd=0 incl=0 type=A8
+2026-12-28 13:22:21.663 [link] cmd: io.github.lakie.treadmill requestControl UI → 0
+2026-12-28 13:22:21.668 [link] profile: ліміти сервісу: швидкість ≤ 220, нахил ≤ 0 (запит -1/0)
+2026-12-28 13:22:22.307 [link] rx: NONE(0) spd=0 incl=0 b1=0 b9=0 t=0s
+2026-12-28 13:22:41.081 [link] ota: сигнал агенту: APP_HEALTHY (service)
+2026-12-28 13:22:41.082 [link] ota: «здорова» 1157 надіслано агенту
+2026-12-28 17:56:36.847 [link] rx: START(1) spd=3 incl=0 b1=0 b9=0 t=0s
+2026-12-28 17:56:36.968 [link] rx: NONE(0) spd=3 incl=0 b1=0 b9=0 t=0s
+2026-12-28 17:56:37.017 [link] tx: NONE spd=3 incl=0 type=A8
+2026-12-28 17:56:37.811 [link] rx: NONE(0) spd=2 incl=0 b1=0 b9=0 t=0s
+2026-12-28 17:56:37.817 [link] tx: NONE spd=2 incl=0 type=A8
+2026-12-28 17:56:38.895 [link] rx: NONE(0) spd=1 incl=0 b1=0 b9=0 t=0s
+2026-12-28 17:56:39.017 [link] tx: NONE spd=1 incl=0 type=A8
+2026-12-28 17:56:39.859 [link] rx: NONE(0) spd=3 incl=0 b1=0 b9=0 t=1s
+2026-12-28 17:56:40.018 [link] tx: NONE spd=3 incl=0 type=A8
+2026-12-28 17:56:50.339 [link] rx: STOP(2) spd=0 incl=0 b1=0 b9=0 t=0s
+2026-12-28 17:56:50.417 [link] tx: NONE spd=0 incl=0 type=A8
+2026-12-28 17:56:50.579 [link] rx: NONE(0) spd=0 incl=0 b1=0 b9=0 t=0s
+2026-12-28 22:20:11.216 [link] cmd: io.github.lakie.treadmill START spd=40 incl=0 → 0
+2026-12-28 22:20:11.218 [link] tx: START spd=40 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 22:20:11.396 [link] rx: START(1) spd=3 incl=0 b1=0 b9=0 t=0s
+2026-12-28 22:20:11.417 [link] tx: NONE spd=3 incl=0 type=A8
+2026-12-28 22:20:11.516 [link] rx: NONE(0) spd=3 incl=0 b1=0 b9=0 t=0s
+2026-12-28 22:20:12.119 [link] rx: NONE(0) spd=2 incl=0 b1=0 b9=0 t=0s
+2026-12-28 22:20:12.217 [link] tx: NONE spd=2 incl=0 type=A8
+2026-12-28 22:20:13.083 [link] rx: NONE(0) spd=1 incl=0 b1=0 b9=0 t=0s
+2026-12-28 22:20:13.218 [link] tx: NONE spd=1 incl=0 type=A8
+2026-12-28 22:20:14.046 [link] rx: NONE(0) spd=3 incl=0 b1=0 b9=0 t=0s
+2026-12-28 22:20:14.218 [link] tx: SET_SPEED spd=40 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 22:20:14.408 [link] rx: NONE(0) spd=40 incl=0 b1=0 b9=0 t=0s
+2026-12-28 22:20:14.418 [link] tx: SET_SPEED spd=40 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 22:20:14.618 [link] tx: NONE spd=40 incl=0 type=A8
+2026-12-28 22:20:25.249 [link] rx: NONE(0) spd=39 incl=0 b1=0 b9=0 t=11s
+2026-12-28 22:20:25.418 [link] tx: NONE spd=39 incl=0 type=A8
+2026-12-28 22:20:26.574 [link] rx: NONE(0) spd=38 incl=0 b1=0 b9=0 t=13s
+2026-12-28 22:20:26.618 [link] tx: NONE spd=38 incl=0 type=A8
+2026-12-28 22:20:26.815 [link] rx: NONE(0) spd=37 incl=0 b1=0 b9=0 t=13s
+2026-12-28 22:20:26.818 [link] tx: NONE spd=37 incl=0 type=A8
+2026-12-28 22:20:26.935 [link] rx: NONE(0) spd=36 incl=0 b1=0 b9=0 t=13s
+2026-12-28 22:20:27.018 [link] tx: NONE spd=36 incl=0 type=A8
+2026-12-28 22:20:27.056 [link] rx: NONE(0) spd=35 incl=0 b1=0 b9=0 t=13s
+2026-12-28 22:20:27.218 [link] tx: NONE spd=35 incl=0 type=A8
+2026-12-28 22:20:27.297 [link] rx: NONE(0) spd=34 incl=0 b1=0 b9=0 t=13s
+2026-12-28 22:20:27.417 [link] rx: NONE(0) spd=33 incl=0 b1=0 b9=0 t=13s
+2026-12-28 22:20:27.418 [link] tx: NONE spd=33 incl=0 type=A8
+2026-12-28 22:20:27.537 [link] rx: NONE(0) spd=31 incl=0 b1=0 b9=0 t=14s
+2026-12-28 22:20:27.618 [link] tx: NONE spd=31 incl=0 type=A8
+2026-12-28 22:20:28.019 [link] rx: NONE(0) spd=30 incl=0 b1=0 b9=0 t=14s
+2026-12-28 22:20:28.218 [link] tx: NONE spd=30 incl=0 type=A8
+2026-12-28 22:21:08.735 [link] rx: NONE(0) spd=40 incl=0 b1=0 b9=0 t=55s
+2026-12-28 22:21:08.817 [link] tx: NONE spd=40 incl=0 type=A8
+2026-12-28 22:29:58.253 [link] cmd: io.github.lakie.treadmill STOP  → 0
+2026-12-28 22:29:58.418 [link] tx: STOP spd=0 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 22:29:58.512 [link] rx: BRAKING(99) spd=40 incl=0 b1=0 b9=0 t=582s
+2026-12-28 22:29:58.617 [link] tx: NONE spd=40 incl=0 type=A8
+2026-12-28 22:29:58.994 [link] rx: BRAKING(99) spd=39 incl=0 b1=0 b9=0 t=582s
+2026-12-28 22:29:59.018 [link] tx: NONE spd=39 incl=0 type=A8
+2026-12-28 22:29:59.114 [link] rx: BRAKING(99) spd=38 incl=0 b1=0 b9=0 t=582s
+2026-12-28 22:29:59.218 [link] tx: NONE spd=38 incl=0 type=A8
+2026-12-28 22:29:59.235 [link] rx: BRAKING(99) spd=37 incl=0 b1=0 b9=0 t=583s
+2026-12-28 22:29:59.355 [link] rx: BRAKING(99) spd=36 incl=0 b1=0 b9=0 t=583s
+2026-12-28 22:29:59.418 [link] tx: NONE spd=36 incl=0 type=A8
+2026-12-28 22:29:59.476 [link] rx: BRAKING(99) spd=35 incl=0 b1=0 b9=0 t=583s
+2026-12-28 22:29:59.596 [link] rx: BRAKING(99) spd=34 incl=0 b1=0 b9=0 t=583s
+2026-12-28 22:29:59.618 [link] tx: NONE spd=34 incl=0 type=A8
+2026-12-28 22:29:59.837 [link] rx: BRAKING(99) spd=33 incl=0 b1=0 b9=0 t=583s
+2026-12-28 22:29:59.957 [link] rx: BRAKING(99) spd=32 incl=0 b1=0 b9=0 t=583s
+2026-12-28 22:30:00.017 [link] tx: NONE spd=32 incl=0 type=A8
+2026-12-28 22:30:00.078 [link] rx: BRAKING(99) spd=31 incl=0 b1=0 b9=0 t=583s
+2026-12-28 22:30:00.198 [link] rx: BRAKING(99) spd=30 incl=0 b1=0 b9=0 t=583s
+2026-12-28 22:30:00.218 [link] tx: NONE spd=30 incl=0 type=A8
+2026-12-28 22:30:00.319 [link] rx: BRAKING(99) spd=29 incl=0 b1=0 b9=0 t=584s
+2026-12-28 22:30:00.418 [link] tx: NONE spd=29 incl=0 type=A8
+2026-12-28 22:30:00.439 [link] rx: BRAKING(99) spd=28 incl=0 b1=0 b9=0 t=584s
+2026-12-28 22:30:00.560 [link] rx: BRAKING(99) spd=27 incl=0 b1=0 b9=0 t=584s
+2026-12-28 22:30:00.618 [link] tx: NONE spd=27 incl=0 type=A8
+2026-12-28 22:30:00.680 [link] rx: BRAKING(99) spd=26 incl=0 b1=0 b9=0 t=584s
+2026-12-28 22:30:00.800 [link] rx: BRAKING(99) spd=25 incl=0 b1=0 b9=0 t=584s
+2026-12-28 22:30:00.817 [link] tx: NONE spd=25 incl=0 type=A8
+2026-12-28 22:30:00.921 [link] rx: BRAKING(99) spd=24 incl=0 b1=0 b9=0 t=584s
+2026-12-28 22:30:01.018 [link] tx: NONE spd=24 incl=0 type=A8
+2026-12-28 22:30:01.042 [link] rx: BRAKING(99) spd=23 incl=0 b1=0 b9=0 t=584s
+2026-12-28 22:30:01.162 [link] rx: BRAKING(99) spd=22 incl=0 b1=0 b9=0 t=584s
+2026-12-28 22:30:01.217 [link] tx: NONE spd=22 incl=0 type=A8
+2026-12-28 22:30:01.403 [link] rx: BRAKING(99) spd=21 incl=0 b1=0 b9=0 t=585s
+2026-12-28 22:30:01.417 [link] tx: NONE spd=21 incl=0 type=A8
+2026-12-28 22:30:01.523 [link] rx: BRAKING(99) spd=20 incl=0 b1=0 b9=0 t=585s
+2026-12-28 22:30:01.618 [link] tx: NONE spd=20 incl=0 type=A8
+2026-12-28 22:30:01.644 [link] rx: BRAKING(99) spd=19 incl=0 b1=0 b9=0 t=585s
+2026-12-28 22:30:01.764 [link] rx: BRAKING(99) spd=18 incl=0 b1=0 b9=0 t=585s
+2026-12-28 22:30:01.818 [link] tx: NONE spd=18 incl=0 type=A8
+2026-12-28 22:30:01.885 [link] rx: BRAKING(99) spd=17 incl=0 b1=0 b9=0 t=585s
+2026-12-28 22:30:02.005 [link] rx: BRAKING(99) spd=16 incl=0 b1=0 b9=0 t=585s
+2026-12-28 22:30:02.018 [link] tx: NONE spd=16 incl=0 type=A8
+2026-12-28 22:30:02.126 [link] rx: BRAKING(99) spd=15 incl=0 b1=0 b9=0 t=585s
+2026-12-28 22:30:02.217 [link] tx: NONE spd=15 incl=0 type=A8
+2026-12-28 22:30:02.246 [link] rx: BRAKING(99) spd=14 incl=0 b1=0 b9=0 t=586s
+2026-12-28 22:30:02.367 [link] rx: BRAKING(99) spd=13 incl=0 b1=0 b9=0 t=586s
+2026-12-28 22:30:02.418 [link] tx: NONE spd=13 incl=0 type=A8
+2026-12-28 22:30:02.487 [link] rx: BRAKING(99) spd=12 incl=0 b1=0 b9=0 t=586s
+2026-12-28 22:30:02.607 [link] rx: BRAKING(99) spd=11 incl=0 b1=0 b9=0 t=586s
+2026-12-28 22:30:02.618 [link] tx: NONE spd=11 incl=0 type=A8
+2026-12-28 22:30:02.728 [link] rx: BRAKING(99) spd=10 incl=0 b1=0 b9=0 t=586s
+2026-12-28 22:30:02.818 [link] tx: NONE spd=10 incl=0 type=A8
+2026-12-28 22:30:02.969 [link] rx: BRAKING(99) spd=9 incl=0 b1=0 b9=0 t=586s
+2026-12-28 22:30:03.018 [link] tx: NONE spd=9 incl=0 type=A8
+2026-12-28 22:30:03.089 [link] rx: BRAKING(99) spd=8 incl=0 b1=0 b9=0 t=586s
+2026-12-28 22:30:03.210 [link] rx: BRAKING(99) spd=7 incl=0 b1=0 b9=0 t=586s
+2026-12-28 22:30:03.218 [link] tx: NONE spd=7 incl=0 type=A8
+2026-12-28 22:30:03.330 [link] rx: BRAKING(99) spd=6 incl=0 b1=0 b9=0 t=587s
+2026-12-28 22:30:03.418 [link] tx: NONE spd=6 incl=0 type=A8
+2026-12-28 22:30:03.451 [link] rx: BRAKING(99) spd=5 incl=0 b1=0 b9=0 t=587s
+2026-12-28 22:30:03.571 [link] rx: BRAKING(99) spd=4 incl=0 b1=0 b9=0 t=587s
+2026-12-28 22:30:03.618 [link] tx: NONE spd=4 incl=0 type=A8
+2026-12-28 22:30:03.692 [link] rx: STOP(2) spd=0 incl=0 b1=0 b9=0 t=587s
+2026-12-28 22:30:03.812 [link] rx: NONE(0) spd=0 incl=0 b1=0 b9=0 t=587s
+2026-12-28 22:30:03.818 [link] tx: NONE spd=0 incl=0 type=A8
+2026-12-28 22:31:49.402 [link] cmd: io.github.lakie.treadmill START spd=40 incl=0 → 0
+2026-12-28 22:31:49.418 [link] tx: START spd=40 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 22:31:49.575 [link] rx: START(1) spd=3 incl=0 b1=0 b9=0 t=0s
+2026-12-28 22:31:49.617 [link] tx: NONE spd=3 incl=0 type=A8
+2026-12-28 22:31:49.697 [link] rx: NONE(0) spd=3 incl=0 b1=0 b9=0 t=0s
+2026-12-28 22:31:50.177 [link] rx: NONE(0) spd=2 incl=0 b1=0 b9=0 t=0s
+2026-12-28 22:31:50.218 [link] tx: NONE spd=2 incl=0 type=A8
+2026-12-28 22:31:51.261 [link] rx: NONE(0) spd=1 incl=0 b1=0 b9=0 t=0s
+2026-12-28 22:31:51.417 [link] tx: NONE spd=1 incl=0 type=A8
+2026-12-28 22:31:52.225 [link] rx: NONE(0) spd=3 incl=0 b1=0 b9=0 t=0s
+2026-12-28 22:31:52.418 [link] tx: SET_SPEED spd=40 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 22:31:52.586 [link] rx: NONE(0) spd=40 incl=0 b1=0 b9=0 t=0s
+2026-12-28 22:31:52.617 [link] tx: SET_SPEED spd=40 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 22:31:52.817 [link] tx: NONE spd=40 incl=0 type=A8
+2026-12-28 22:34:04.111 [link] cmd: io.github.lakie.treadmill STOP  → 0
+2026-12-28 22:34:04.218 [link] tx: STOP spd=0 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 22:34:04.368 [link] rx: BRAKING(99) spd=40 incl=0 b1=0 b9=0 t=132s
+2026-12-28 22:34:04.417 [link] tx: NONE spd=40 incl=0 type=A8
+2026-12-28 22:34:04.850 [link] rx: BRAKING(99) spd=39 incl=0 b1=0 b9=0 t=132s
+2026-12-28 22:34:04.970 [link] rx: BRAKING(99) spd=38 incl=0 b1=0 b9=0 t=132s
+2026-12-28 22:34:05.017 [link] tx: NONE spd=38 incl=0 type=A8
+2026-12-28 22:34:05.091 [link] rx: BRAKING(99) spd=37 incl=0 b1=0 b9=0 t=132s
+2026-12-28 22:34:05.211 [link] rx: BRAKING(99) spd=36 incl=0 b1=0 b9=0 t=133s
+2026-12-28 22:34:05.218 [link] tx: NONE spd=36 incl=0 type=A8
+2026-12-28 22:34:05.332 [link] rx: BRAKING(99) spd=35 incl=0 b1=0 b9=0 t=133s
+2026-12-28 22:34:05.417 [link] tx: NONE spd=35 incl=0 type=A8
+2026-12-28 22:34:05.452 [link] rx: BRAKING(99) spd=34 incl=0 b1=0 b9=0 t=133s
+2026-12-28 22:34:05.573 [link] rx: BRAKING(99) spd=33 incl=0 b1=0 b9=0 t=133s
+2026-12-28 22:34:05.618 [link] tx: NONE spd=33 incl=0 type=A8
+2026-12-28 22:34:05.693 [link] rx: BRAKING(99) spd=32 incl=0 b1=0 b9=0 t=133s
+2026-12-28 22:34:05.814 [link] rx: BRAKING(99) spd=31 incl=0 b1=0 b9=0 t=133s
+2026-12-28 22:34:05.818 [link] tx: NONE spd=31 incl=0 type=A8
+2026-12-28 22:34:05.934 [link] rx: BRAKING(99) spd=30 incl=0 b1=0 b9=0 t=133s
+2026-12-28 22:34:06.018 [link] tx: NONE spd=30 incl=0 type=A8
+2026-12-28 22:34:06.054 [link] rx: BRAKING(99) spd=29 incl=0 b1=0 b9=0 t=133s
+2026-12-28 22:34:06.217 [link] tx: NONE spd=29 incl=0 type=A8
+2026-12-28 22:34:06.296 [link] rx: BRAKING(99) spd=28 incl=0 b1=0 b9=0 t=134s
+2026-12-28 22:34:06.416 [link] rx: BRAKING(99) spd=27 incl=0 b1=0 b9=0 t=134s
+2026-12-28 22:34:06.418 [link] tx: NONE spd=27 incl=0 type=A8
+2026-12-28 22:34:06.536 [link] rx: BRAKING(99) spd=26 incl=0 b1=0 b9=0 t=134s
+2026-12-28 22:34:06.618 [link] tx: NONE spd=26 incl=0 type=A8
+2026-12-28 22:34:06.657 [link] rx: BRAKING(99) spd=25 incl=0 b1=0 b9=0 t=134s
+2026-12-28 22:34:06.777 [link] rx: BRAKING(99) spd=24 incl=0 b1=0 b9=0 t=134s
+2026-12-28 22:34:06.818 [link] tx: NONE spd=24 incl=0 type=A8
+2026-12-28 22:34:06.898 [link] rx: BRAKING(99) spd=23 incl=0 b1=0 b9=0 t=134s
+2026-12-28 22:34:07.017 [link] tx: NONE spd=23 incl=0 type=A8
+2026-12-28 22:34:07.018 [link] rx: BRAKING(99) spd=22 incl=0 b1=0 b9=0 t=134s
+2026-12-28 22:34:07.139 [link] rx: BRAKING(99) spd=21 incl=0 b1=0 b9=0 t=134s
+2026-12-28 22:34:07.217 [link] tx: NONE spd=21 incl=0 type=A8
+2026-12-28 22:34:07.259 [link] rx: BRAKING(99) spd=20 incl=0 b1=0 b9=0 t=135s
+2026-12-28 22:34:07.380 [link] rx: BRAKING(99) spd=19 incl=0 b1=0 b9=0 t=135s
+2026-12-28 22:34:07.417 [link] tx: NONE spd=19 incl=0 type=A8
+2026-12-28 22:34:07.500 [link] rx: BRAKING(99) spd=18 incl=0 b1=0 b9=0 t=135s
+2026-12-28 22:34:07.618 [link] tx: NONE spd=18 incl=0 type=A8
+2026-12-28 22:34:07.621 [link] rx: BRAKING(99) spd=17 incl=0 b1=0 b9=0 t=135s
+2026-12-28 22:34:07.818 [link] tx: NONE spd=17 incl=0 type=A8
+2026-12-28 22:34:07.862 [link] rx: BRAKING(99) spd=16 incl=0 b1=0 b9=0 t=135s
+2026-12-28 22:34:07.982 [link] rx: BRAKING(99) spd=15 incl=0 b1=0 b9=0 t=135s
+2026-12-28 22:34:08.018 [link] tx: NONE spd=15 incl=0 type=A8
+2026-12-28 22:34:08.103 [link] rx: BRAKING(99) spd=14 incl=0 b1=0 b9=0 t=135s
+2026-12-28 22:34:08.219 [link] tx: NONE spd=14 incl=0 type=A8
+2026-12-28 22:34:08.223 [link] rx: BRAKING(99) spd=13 incl=0 b1=0 b9=0 t=136s
+2026-12-28 22:34:08.343 [link] rx: BRAKING(99) spd=12 incl=0 b1=0 b9=0 t=136s
+2026-12-28 22:34:08.418 [link] tx: NONE spd=12 incl=0 type=A8
+2026-12-28 22:34:08.464 [link] rx: BRAKING(99) spd=11 incl=0 b1=0 b9=0 t=136s
+2026-12-28 22:34:08.584 [link] rx: BRAKING(99) spd=10 incl=0 b1=0 b9=0 t=136s
+2026-12-28 22:34:08.618 [link] tx: NONE spd=10 incl=0 type=A8
+2026-12-28 22:34:08.705 [link] rx: BRAKING(99) spd=9 incl=0 b1=0 b9=0 t=136s
+2026-12-28 22:34:08.818 [link] tx: NONE spd=9 incl=0 type=A8
+2026-12-28 22:34:08.825 [link] rx: BRAKING(99) spd=8 incl=0 b1=0 b9=0 t=136s
+2026-12-28 22:34:08.945 [link] rx: BRAKING(99) spd=7 incl=0 b1=0 b9=0 t=136s
+2026-12-28 22:34:09.017 [link] tx: NONE spd=7 incl=0 type=A8
+2026-12-28 22:34:09.066 [link] rx: BRAKING(99) spd=6 incl=0 b1=0 b9=0 t=136s
+2026-12-28 22:34:09.186 [link] rx: BRAKING(99) spd=5 incl=0 b1=0 b9=0 t=137s
+2026-12-28 22:34:09.218 [link] tx: NONE spd=5 incl=0 type=A8
+2026-12-28 22:34:09.428 [link] rx: BRAKING(99) spd=4 incl=0 b1=0 b9=0 t=137s
+2026-12-28 22:34:09.548 [link] rx: STOP(2) spd=0 incl=0 b1=0 b9=0 t=137s
+2026-12-28 22:34:09.617 [link] tx: NONE spd=0 incl=0 type=A8
+2026-12-28 22:34:09.668 [link] rx: NONE(0) spd=0 incl=0 b1=0 b9=0 t=137s
+2011-01-01 14:00:22.507 [link] app: процес :link стартував, версія 0.1.0-dev.157+2cee4e2 (1157)
+2011-01-01 14:00:22.551 [link] hr: пульсометр: OFF
+2011-01-01 14:00:22.553 [link] port: відкриття транспорту: TREADMILL
+2011-01-01 14:00:22.585 [link] port: лінк відкрито (TREADMILL)
+2011-01-01 14:00:22.590 [link] tx: NONE spd=0 incl=0 type=A8
+2011-01-01 14:00:22.859 [link] rx: NONE(0) spd=0 incl=0 b1=0 b9=0 t=0s
+2011-01-01 14:00:22.887 [link] cmd: io.github.lakie.treadmill requestControl UI → 0
+2011-01-01 14:00:22.892 [link] profile: ліміти сервісу: швидкість ≤ 220, нахил ≤ 0 (запит -1/0)
+2026-12-28 23:10:42.174 [link] cmd: io.github.lakie.treadmill requestControl UI → 0
+2026-12-28 23:10:42.177 [link] profile: ліміти сервісу: швидкість ≤ 220, нахил ≤ 0 (запит -1/0)
+2026-12-28 23:11:38.793 [link] cmd: io.github.lakie.treadmill START spd=40 incl=0 → 0
+2026-12-28 23:11:38.819 [link] tx: START spd=40 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 23:11:38.974 [link] rx: START(1) spd=3 incl=0 b1=0 b9=0 t=0s
+2026-12-28 23:11:39.019 [link] tx: NONE spd=3 incl=0 type=A8
+2026-12-28 23:11:39.095 [link] rx: NONE(0) spd=3 incl=0 b1=0 b9=0 t=0s
+2026-12-28 23:11:39.577 [link] rx: NONE(0) spd=2 incl=0 b1=0 b9=0 t=0s
+2026-12-28 23:11:39.619 [link] tx: NONE spd=2 incl=0 type=A8
+2026-12-28 23:11:40.661 [link] rx: NONE(0) spd=1 incl=0 b1=0 b9=0 t=0s
+2026-12-28 23:11:40.819 [link] tx: NONE spd=1 incl=0 type=A8
+2026-12-28 23:11:41.624 [link] rx: NONE(0) spd=3 incl=0 b1=0 b9=0 t=1s
+2026-12-28 23:11:41.820 [link] tx: SET_SPEED spd=40 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 23:11:41.986 [link] rx: NONE(0) spd=40 incl=0 b1=0 b9=0 t=1s
+2026-12-28 23:11:42.019 [link] tx: SET_SPEED spd=40 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 23:11:42.219 [link] tx: NONE spd=40 incl=0 type=A8
+2026-12-28 23:11:54.803 [link] cmd: io.github.lakie.treadmill STOP  → 0
+2026-12-28 23:11:54.819 [link] tx: STOP spd=0 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 23:11:54.995 [link] rx: BRAKING(99) spd=40 incl=0 b1=0 b9=0 t=14s
+2026-12-28 23:11:55.019 [link] tx: NONE spd=40 incl=0 type=A8
+2026-12-28 23:11:55.357 [link] rx: BRAKING(99) spd=39 incl=0 b1=0 b9=0 t=14s
+2026-12-28 23:11:55.419 [link] tx: NONE spd=39 incl=0 type=A8
+2026-12-28 23:11:55.477 [link] rx: BRAKING(99) spd=38 incl=0 b1=0 b9=0 t=14s
+2026-12-28 23:11:55.620 [link] tx: NONE spd=38 incl=0 type=A8
+2026-12-28 23:11:55.718 [link] rx: BRAKING(99) spd=37 incl=0 b1=0 b9=0 t=15s
+2026-12-28 23:11:55.819 [link] tx: NONE spd=37 incl=0 type=A8
+2026-12-28 23:11:55.838 [link] rx: BRAKING(99) spd=36 incl=0 b1=0 b9=0 t=15s
+2026-12-28 23:11:55.959 [link] rx: BRAKING(99) spd=35 incl=0 b1=0 b9=0 t=15s
+2026-12-28 23:11:56.020 [link] tx: NONE spd=35 incl=0 type=A8
+2026-12-28 23:11:56.079 [link] rx: BRAKING(99) spd=34 incl=0 b1=0 b9=0 t=15s
+2026-12-28 23:11:56.200 [link] rx: BRAKING(99) spd=33 incl=0 b1=0 b9=0 t=15s
+2026-12-28 23:11:56.220 [link] tx: NONE spd=33 incl=0 type=A8
+2026-12-28 23:11:56.320 [link] rx: BRAKING(99) spd=32 incl=0 b1=0 b9=0 t=15s
+2026-12-28 23:11:56.419 [link] tx: NONE spd=32 incl=0 type=A8
+2026-12-28 23:11:56.444 [link] rx: BRAKING(99) spd=31 incl=0 b1=0 b9=0 t=15s
+2026-12-28 23:11:56.561 [link] rx: BRAKING(99) spd=30 incl=0 b1=0 b9=0 t=15s
+2026-12-28 23:11:56.619 [link] tx: NONE spd=30 incl=0 type=A8
+2026-12-28 23:11:56.682 [link] rx: BRAKING(99) spd=29 incl=0 b1=0 b9=0 t=16s
+2026-12-28 23:11:56.804 [link] rx: BRAKING(99) spd=28 incl=0 b1=0 b9=0 t=16s
+2026-12-28 23:11:56.819 [link] tx: NONE spd=28 incl=0 type=A8
+2026-12-28 23:11:56.923 [link] rx: BRAKING(99) spd=27 incl=0 b1=0 b9=0 t=16s
+2026-12-28 23:11:57.020 [link] tx: NONE spd=27 incl=0 type=A8
+2026-12-28 23:11:57.043 [link] rx: BRAKING(99) spd=26 incl=0 b1=0 b9=0 t=16s
+2026-12-28 23:11:57.219 [link] tx: NONE spd=26 incl=0 type=A8
+2026-12-28 23:11:57.284 [link] rx: BRAKING(99) spd=25 incl=0 b1=0 b9=0 t=16s
+2026-12-28 23:11:57.404 [link] rx: BRAKING(99) spd=24 incl=0 b1=0 b9=0 t=16s
+2026-12-28 23:11:57.420 [link] tx: NONE spd=24 incl=0 type=A8
+2026-12-28 23:11:57.525 [link] rx: BRAKING(99) spd=23 incl=0 b1=0 b9=0 t=16s
+2026-12-28 23:11:57.619 [link] tx: NONE spd=23 incl=0 type=A8
+2026-12-28 23:11:57.645 [link] rx: BRAKING(99) spd=22 incl=0 b1=0 b9=0 t=17s
+2026-12-28 23:11:57.766 [link] rx: BRAKING(99) spd=21 incl=0 b1=0 b9=0 t=17s
+2026-12-28 23:11:57.820 [link] tx: NONE spd=21 incl=0 type=A8
+2026-12-28 23:11:57.886 [link] rx: BRAKING(99) spd=20 incl=0 b1=0 b9=0 t=17s
+2026-12-28 23:11:58.007 [link] rx: BRAKING(99) spd=19 incl=0 b1=0 b9=0 t=17s
+2026-12-28 23:11:58.020 [link] tx: NONE spd=19 incl=0 type=A8
+2026-12-28 23:11:58.127 [link] rx: BRAKING(99) spd=18 incl=0 b1=0 b9=0 t=17s
+2026-12-28 23:11:58.219 [link] tx: NONE spd=18 incl=0 type=A8
+2026-12-28 23:11:58.248 [link] rx: BRAKING(99) spd=17 incl=0 b1=0 b9=0 t=17s
+2026-12-28 23:11:58.368 [link] rx: BRAKING(99) spd=16 incl=0 b1=0 b9=0 t=17s
+2026-12-28 23:11:58.420 [link] tx: NONE spd=16 incl=0 type=A8
+2026-12-28 23:11:58.489 [link] rx: BRAKING(99) spd=15 incl=0 b1=0 b9=0 t=17s
+2026-12-28 23:11:58.609 [link] rx: BRAKING(99) spd=14 incl=0 b1=0 b9=0 t=18s
+2026-12-28 23:11:58.619 [link] tx: NONE spd=14 incl=0 type=A8
+2026-12-28 23:11:58.850 [link] rx: BRAKING(99) spd=13 incl=0 b1=0 b9=0 t=18s
+2026-12-28 23:11:58.970 [link] rx: BRAKING(99) spd=12 incl=0 b1=0 b9=0 t=18s
+2026-12-28 23:11:59.019 [link] tx: NONE spd=12 incl=0 type=A8
+2026-12-28 23:11:59.091 [link] rx: BRAKING(99) spd=11 incl=0 b1=0 b9=0 t=18s
+2026-12-28 23:11:59.211 [link] rx: BRAKING(99) spd=10 incl=0 b1=0 b9=0 t=18s
+2026-12-28 23:11:59.219 [link] tx: NONE spd=10 incl=0 type=A8
+2026-12-28 23:11:59.332 [link] rx: BRAKING(99) spd=9 incl=0 b1=0 b9=0 t=18s
+2026-12-28 23:11:59.420 [link] tx: NONE spd=9 incl=0 type=A8
+2026-12-28 23:11:59.455 [link] rx: BRAKING(99) spd=8 incl=0 b1=0 b9=0 t=18s
+2026-12-28 23:11:59.573 [link] rx: BRAKING(99) spd=7 incl=0 b1=0 b9=0 t=18s
+2026-12-28 23:11:59.620 [link] tx: NONE spd=7 incl=0 type=A8
+2026-12-28 23:11:59.693 [link] rx: BRAKING(99) spd=6 incl=0 b1=0 b9=0 t=19s
+2026-12-28 23:11:59.814 [link] rx: BRAKING(99) spd=5 incl=0 b1=0 b9=0 t=19s
+2026-12-28 23:11:59.819 [link] tx: NONE spd=5 incl=0 type=A8
+2026-12-28 23:11:59.934 [link] rx: BRAKING(99) spd=4 incl=0 b1=0 b9=0 t=19s
+2026-12-28 23:12:00.020 [link] tx: NONE spd=4 incl=0 type=A8
+2026-12-28 23:12:00.055 [link] rx: STOP(2) spd=0 incl=0 b1=0 b9=0 t=19s
+2026-12-28 23:12:00.178 [link] rx: NONE(0) spd=0 incl=0 b1=0 b9=0 t=19s
+2026-12-28 23:12:00.219 [link] tx: NONE spd=0 incl=0 type=A8
+2026-12-28 23:21:17.540 [link] cmd: io.github.lakie.treadmill START spd=0 incl=0 → 0
+2026-12-28 23:21:17.619 [link] tx: START spd=10 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 23:21:17.779 [link] rx: START(1) spd=3 incl=0 b1=0 b9=0 t=0s
+2026-12-28 23:21:17.820 [link] tx: NONE spd=3 incl=0 type=A8
+2026-12-28 23:21:17.899 [link] rx: NONE(0) spd=3 incl=0 b1=0 b9=0 t=0s
+2026-12-28 23:21:18.261 [link] rx: NONE(0) spd=2 incl=0 b1=0 b9=0 t=0s
+2026-12-28 23:21:18.419 [link] tx: NONE spd=2 incl=0 type=A8
+2026-12-28 23:21:19.345 [link] rx: NONE(0) spd=1 incl=0 b1=0 b9=0 t=0s
+2026-12-28 23:21:19.419 [link] tx: NONE spd=1 incl=0 type=A8
+2026-12-28 23:21:20.308 [link] rx: NONE(0) spd=3 incl=0 b1=0 b9=0 t=0s
+2026-12-28 23:21:20.419 [link] tx: SET_SPEED spd=10 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 23:21:20.620 [link] tx: SET_SPEED spd=10 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 23:21:20.790 [link] rx: NONE(0) spd=10 incl=0 b1=0 b9=0 t=1s
+2026-12-28 23:21:20.820 [link] tx: NONE spd=10 incl=0 type=A8
+2026-12-28 23:21:46.909 [link] cmd: io.github.lakie.treadmill STOP  → 0
+2026-12-28 23:21:47.020 [link] tx: STOP spd=0 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 23:21:47.171 [link] rx: BRAKING(99) spd=10 incl=0 b1=0 b9=0 t=27s
+2026-12-28 23:21:47.219 [link] tx: NONE spd=10 incl=0 type=A8
+2026-12-28 23:21:47.653 [link] rx: BRAKING(99) spd=9 incl=0 b1=0 b9=0 t=27s
+2026-12-28 23:21:47.773 [link] rx: BRAKING(99) spd=8 incl=0 b1=0 b9=0 t=27s
+2026-12-28 23:21:47.820 [link] tx: NONE spd=8 incl=0 type=A8
+2026-12-28 23:21:47.894 [link] rx: BRAKING(99) spd=7 incl=0 b1=0 b9=0 t=28s
+2026-12-28 23:21:48.014 [link] rx: BRAKING(99) spd=6 incl=0 b1=0 b9=0 t=28s
+2026-12-28 23:21:48.019 [link] tx: NONE spd=6 incl=0 type=A8
+2026-12-28 23:21:48.135 [link] rx: BRAKING(99) spd=5 incl=0 b1=0 b9=0 t=28s
+2026-12-28 23:21:48.219 [link] tx: NONE spd=5 incl=0 type=A8
+2026-12-28 23:21:48.255 [link] rx: BRAKING(99) spd=4 incl=0 b1=0 b9=0 t=28s
+2026-12-28 23:21:48.375 [link] rx: STOP(2) spd=0 incl=0 b1=0 b9=0 t=28s
+2026-12-28 23:21:48.419 [link] tx: NONE spd=0 incl=0 type=A8
+2026-12-28 23:21:48.496 [link] rx: NONE(0) spd=0 incl=0 b1=0 b9=0 t=28s
+2026-12-28 23:31:09.905 [link] cmd: io.github.lakie.treadmill requestControl UI → 0
+2026-12-28 23:31:09.909 [link] profile: ліміти сервісу: швидкість ≤ 220, нахил ≤ 0 (запит -1/0)
+2026-12-28 23:33:43.679 [link] app: процес :link стартував, версія 0.1.0-dev.161+9bab48e (1161)
+2026-12-28 23:33:43.777 [link] port: відкриття транспорту: TREADMILL
+2026-12-28 23:33:43.777 [link] hr: пульсометр: OFF
+2026-12-28 23:33:43.791 [link] port: лінк відкрито (TREADMILL)
+2026-12-28 23:33:43.796 [link] tx: NONE spd=0 incl=0 type=A8
+2026-12-28 23:33:44.238 [link] cmd: io.github.lakie.treadmill requestControl UI → 0
+2026-12-28 23:33:44.243 [link] profile: ліміти сервісу: швидкість ≤ 220, нахил ≤ 0 (запит -1/0)
+2026-12-28 23:33:44.266 [link] rx: NONE(0) spd=0 incl=0 b1=0 b9=0 t=28s d=0m kcal=0
+2026-12-28 23:33:56.043 [link] cmd: io.github.lakie.treadmill START spd=0 incl=0 → 0
+2026-12-28 23:33:56.192 [link] tx: START spd=10 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 23:33:56.307 [link] rx: START(1) spd=3 incl=0 b1=0 b9=0 t=0s d=0m kcal=0
+2026-12-28 23:33:56.392 [link] tx: NONE spd=3 incl=0 type=A8
+2026-12-28 23:33:56.428 [link] rx: NONE(0) spd=3 incl=0 b1=0 b9=0 t=0s d=0m kcal=0
+2026-12-28 23:33:57.151 [link] rx: NONE(0) spd=2 incl=0 b1=0 b9=0 t=0s d=0m kcal=0
+2026-12-28 23:33:57.193 [link] tx: NONE spd=2 incl=0 type=A8
+2026-12-28 23:33:58.235 [link] rx: NONE(0) spd=1 incl=0 b1=0 b9=0 t=0s d=0m kcal=0
+2026-12-28 23:33:58.392 [link] tx: NONE spd=1 incl=0 type=A8
+2026-12-28 23:33:59.199 [link] rx: NONE(0) spd=3 incl=0 b1=0 b9=0 t=0s d=0m kcal=0
+2026-12-28 23:33:59.393 [link] tx: SET_SPEED spd=10 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 23:33:59.560 [link] rx: NONE(0) spd=10 incl=0 b1=0 b9=0 t=0s d=0m kcal=0
+2026-12-28 23:33:59.593 [link] tx: SET_SPEED spd=10 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 23:33:59.792 [link] tx: NONE spd=10 incl=0 type=A8
+2026-12-28 23:34:03.884 [link] ota: сигнал агенту: APP_HEALTHY (service)
+2026-12-28 23:34:03.884 [link] ota: «здорова» 1161 надіслано агенту
+2026-12-28 23:34:23.868 [link] cmd: io.github.lakie.treadmill SET_SPEED spd=40 → 0
+2026-12-28 23:34:23.992 [link] tx: SET_SPEED spd=40 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 23:34:24.133 [link] rx: NONE(0) spd=40 incl=0 b1=0 b9=0 t=25s d=0m kcal=0
+2026-12-28 23:34:24.192 [link] tx: SET_SPEED spd=40 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 23:34:24.392 [link] tx: NONE spd=40 incl=0 type=A8
+2026-12-28 23:37:00.728 [link] cmd: io.github.lakie.treadmill STOP  → 0
+2026-12-28 23:37:00.792 [link] tx: STOP spd=0 incl=0 type=A8 t=0:0 dist=0
+2026-12-28 23:37:00.970 [link] rx: BRAKING(99) spd=40 incl=0 b1=0 b9=0 t=181s d=0m kcal=13
+2026-12-28 23:37:00.992 [link] tx: NONE spd=40 incl=0 type=A8
+2026-12-28 23:37:01.332 [link] rx: BRAKING(99) spd=39 incl=0 b1=0 b9=0 t=181s d=0m kcal=13
+2026-12-28 23:37:01.392 [link] tx: NONE spd=39 incl=0 type=A8
+2026-12-28 23:37:01.452 [link] rx: BRAKING(99) spd=38 incl=0 b1=0 b9=0 t=181s d=0m kcal=13
+2026-12-28 23:37:01.592 [link] tx: NONE spd=38 incl=0 type=A8
+2026-12-28 23:37:01.694 [link] rx: BRAKING(99) spd=37 incl=0 b1=0 b9=0 t=181s d=0m kcal=13
+2026-12-28 23:37:01.792 [link] tx: NONE spd=37 incl=0 type=A8
+2026-12-28 23:37:01.814 [link] rx: BRAKING(99) spd=36 incl=0 b1=0 b9=0 t=182s d=0m kcal=13
+2026-12-28 23:37:01.934 [link] rx: BRAKING(99) spd=35 incl=0 b1=0 b9=0 t=182s d=0m kcal=13
+2026-12-28 23:37:01.992 [link] tx: NONE spd=35 incl=0 type=A8
+2026-12-28 23:37:02.055 [link] rx: BRAKING(99) spd=34 incl=0 b1=0 b9=0 t=182s d=0m kcal=13
+2026-12-28 23:37:02.175 [link] rx: BRAKING(99) spd=33 incl=0 b1=0 b9=0 t=182s d=0m kcal=13
+2026-12-28 23:37:02.192 [link] tx: NONE spd=33 incl=0 type=A8
+2026-12-28 23:37:02.296 [link] rx: BRAKING(99) spd=32 incl=0 b1=0 b9=0 t=182s d=0m kcal=13
+2026-12-28 23:37:02.393 [link] tx: NONE spd=32 incl=0 type=A8
+2026-12-28 23:37:02.416 [link] rx: BRAKING(99) spd=31 incl=0 b1=0 b9=0 t=182s d=0m kcal=13
+2026-12-28 23:37:02.537 [link] rx: BRAKING(99) spd=30 incl=0 b1=0 b9=0 t=182s d=0m kcal=13
+2026-12-28 23:37:02.592 [link] tx: NONE spd=30 incl=0 type=A8
+2026-12-28 23:37:02.657 [link] rx: BRAKING(99) spd=29 incl=0 b1=0 b9=0 t=182s d=0m kcal=13
+2026-12-28 23:37:02.778 [link] rx: BRAKING(99) spd=28 incl=0 b1=0 b9=0 t=182s d=0m kcal=13
+2026-12-28 23:37:02.792 [link] tx: NONE spd=28 incl=0 type=A8
+2026-12-28 23:37:02.898 [link] rx: BRAKING(99) spd=27 incl=0 b1=0 b9=0 t=183s d=1m kcal=13
+2026-12-28 23:37:02.992 [link] tx: NONE spd=27 incl=0 type=A8
+2026-12-28 23:37:03.018 [link] rx: BRAKING(99) spd=26 incl=0 b1=0 b9=0 t=183s d=0m kcal=13
+2026-12-28 23:37:03.192 [link] tx: NONE spd=26 incl=0 type=A8
+2026-12-28 23:37:03.259 [link] rx: BRAKING(99) spd=25 incl=0 b1=0 b9=0 t=183s d=0m kcal=13
+2026-12-28 23:37:03.380 [link] rx: BRAKING(99) spd=24 incl=0 b1=0 b9=0 t=183s d=0m kcal=13
+2026-12-28 23:37:03.392 [link] tx: NONE spd=24 incl=0 type=A8
+2026-12-28 23:37:03.500 [link] rx: BRAKING(99) spd=23 incl=0 b1=0 b9=0 t=183s d=0m kcal=13
+2026-12-28 23:37:03.592 [link] tx: NONE spd=23 incl=0 type=A8
+2026-12-28 23:37:03.621 [link] rx: BRAKING(99) spd=22 incl=0 b1=0 b9=0 t=183s d=0m kcal=13
+2026-12-28 23:37:03.741 [link] rx: BRAKING(99) spd=21 incl=0 b1=0 b9=0 t=183s d=1m kcal=13
+2026-12-28 23:37:03.792 [link] tx: NONE spd=21 incl=0 type=A8
+2026-12-28 23:37:03.862 [link] rx: BRAKING(99) spd=20 incl=0 b1=0 b9=0 t=184s d=0m kcal=13
+2026-12-28 23:37:03.982 [link] rx: BRAKING(99) spd=19 incl=0 b1=0 b9=0 t=184s d=0m kcal=13
+2026-12-28 23:37:03.992 [link] tx: NONE spd=19 incl=0 type=A8
+2026-12-28 23:37:04.103 [link] rx: BRAKING(99) spd=18 incl=0 b1=0 b9=0 t=184s d=0m kcal=13
+2026-12-28 23:37:04.193 [link] tx: NONE spd=18 incl=0 type=A8
+2026-12-28 23:37:04.223 [link] rx: BRAKING(99) spd=17 incl=0 b1=0 b9=0 t=184s d=0m kcal=13
+2026-12-28 23:37:04.343 [link] rx: BRAKING(99) spd=16 incl=0 b1=0 b9=0 t=184s d=0m kcal=13
+2026-12-28 23:37:04.392 [link] tx: NONE spd=16 incl=0 type=A8
+2026-12-28 23:37:04.464 [link] rx: BRAKING(99) spd=15 incl=0 b1=0 b9=0 t=184s d=0m kcal=13
+2026-12-28 23:37:04.584 [link] rx: BRAKING(99) spd=14 incl=0 b1=0 b9=0 t=184s d=0m kcal=13
+2026-12-28 23:37:04.592 [link] tx: NONE spd=14 incl=0 type=A8
+2026-12-28 23:37:04.825 [link] rx: BRAKING(99) spd=13 incl=0 b1=0 b9=0 t=185s d=0m kcal=13
+2026-12-28 23:37:04.946 [link] rx: BRAKING(99) spd=12 incl=0 b1=0 b9=0 t=185s d=0m kcal=13
+2026-12-28 23:37:04.993 [link] tx: NONE spd=12 incl=0 type=A8
+2026-12-28 23:37:05.066 [link] rx: BRAKING(99) spd=11 incl=0 b1=0 b9=0 t=185s d=0m kcal=13
+2026-12-28 23:37:05.187 [link] rx: BRAKING(99) spd=10 incl=0 b1=0 b9=0 t=185s d=0m kcal=13
+2026-12-28 23:37:05.192 [link] tx: NONE spd=10 incl=0 type=A8
+2026-12-28 23:37:05.308 [link] rx: BRAKING(99) spd=9 incl=0 b1=0 b9=0 t=185s d=0m kcal=13
+2026-12-28 23:37:05.392 [link] tx: NONE spd=9 incl=0 type=A8
+2026-12-28 23:37:05.428 [link] rx: BRAKING(99) spd=8 incl=0 b1=0 b9=0 t=185s d=0m kcal=13
+2026-12-28 23:37:05.548 [link] rx: BRAKING(99) spd=7 incl=0 b1=0 b9=0 t=185s d=0m kcal=13
+2026-12-28 23:37:05.593 [link] tx: NONE spd=7 incl=0 type=A8
+2026-12-28 23:37:05.669 [link] rx: BRAKING(99) spd=6 incl=0 b1=0 b9=0 t=185s d=0m kcal=13
+2026-12-28 23:37:05.789 [link] rx: BRAKING(99) spd=5 incl=0 b1=0 b9=0 t=185s d=0m kcal=13
+2026-12-28 23:37:05.793 [link] tx: NONE spd=5 incl=0 type=A8
+2026-12-28 23:37:05.909 [link] rx: BRAKING(99) spd=4 incl=0 b1=0 b9=0 t=186s d=0m kcal=13
+2026-12-28 23:37:05.993 [link] tx: NONE spd=4 incl=0 type=A8
+2026-12-28 23:37:06.030 [link] rx: STOP(2) spd=0 incl=0 b1=0 b9=0 t=186s d=0m kcal=0
+2026-12-28 23:37:06.151 [link] rx: NONE(0) spd=0 incl=0 b1=0 b9=0 t=186s d=0m kcal=0
+2026-12-28 23:37:06.192 [link] tx: NONE spd=0 incl=0 type=A8

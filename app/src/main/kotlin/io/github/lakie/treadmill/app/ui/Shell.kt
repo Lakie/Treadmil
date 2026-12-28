@@ -349,7 +349,7 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         speedTile.set(Format.speed(t.speedTenthsKmh), fade)
         timeTile.set(Format.duration(t.elapsedSeconds), fade)
         // «≈» — дистанцію рахує планшет (пульт R804 її не дає, docs/protocol/protocol.md).
-        distanceTile.set((if (t.distanceEstimated) "≈" else "") + Format.distanceKm(t.distanceMeters), fade)
+        distanceTile.set(Format.distanceKm(t.distanceMeters, t.distanceEstimated), fade)
         val zone = HeartZones.zoneOf(t.heartRateBpm, profile.maxHeartRate)
         // Пульсометр (docs/dev/heart-rate.md): джерело, батарея, сигнал; поручні замість нього — з позначкою.
         val hrNote = HeartRateText.source(rt.state)

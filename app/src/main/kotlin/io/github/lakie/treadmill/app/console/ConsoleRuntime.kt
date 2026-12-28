@@ -613,7 +613,12 @@ class ConsoleRuntime private constructor(private val context: Context) {
                     }
                     broadcast(ConsoleEvent.WORKOUT_ENDED, id)
                     id?.let(exports::afterSaved)
-                    id?.let { garmin.afterSaved(it, pid) }
+                    // Дистанція явно не відповідає швидкості — у Garmin лише вручну (історія: «дані під питанням»).
+                    if (finished.distanceQuestionable) {
+                        diag.log("ui", "тренування $id: дистанція під питанням (${finished.distanceMeters} м за ${finished.durationSeconds} с) — у Garmin не надсилаємо")
+                    } else {
+                        id?.let { garmin.afterSaved(it, pid) }
+                    }
                     if (id != null && ghostRun != null) ghost.save(id, ghostRun.first, ghostRun.second)
                     if (id != null && routeRun != null) routes.save(id, routeRun)
                     libraryRun?.let { workouts.afterSaved(pid, id, it) }

@@ -25,13 +25,33 @@ public data class WorkoutSummary(
     val samples: List<Sample>,
     /** Тренування закінчилося вийманням ключа. */
     val endedByKey: Boolean,
+    /** Дистанцію (хоч частину) рахував планшет: пульт її не давав. В історію поки не пишеться. */
+    val distanceEstimated: Boolean = false,
 ) {
     /** Короткі (< 1 хв і < 100 м) не зберігаються (5.5). */
     val worthSaving: Boolean get() = durationSeconds >= MIN_SECONDS || distanceMeters >= MIN_METERS
 
+    /**
+     * «Дані під питанням»: дистанція явно не відповідає швидкості. Середня (дистанція / час) менша
+     * за [QUESTIONABLE_SHARE] медіанної швидкості семплів руху. Так виглядав запис 1161: 03:06, 0,01 км
+     * на 4,0 км/год. Такий запис у Garmin сам не йде, лише вручну. Рахується із семплів,
+     * тож працює й для старих записів в історії.
+     */
+    val distanceQuestionable: Boolean
+        get() {
+            val moving = samples.map { it.speedTenthsKmh }.filter { it > 0 }.sorted()
+            if (moving.isEmpty() || durationSeconds <= 0) return false
+            val median = moving[moving.size / 2]
+            val avg = distanceMeters * 36.0 / durationSeconds
+            return avg < median * QUESTIONABLE_SHARE
+        }
+
     public companion object {
         public const val MIN_SECONDS: Int = 60
         public const val MIN_METERS: Int = 100
+
+        /** Частка медіанної швидкості, нижче якої середня — «дані під питанням». */
+        public const val QUESTIONABLE_SHARE: Double = 0.2
     }
 }
 
@@ -53,6 +73,7 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
     private val distance = SessionCounter(DISTANCE_MODULUS, MAX_WRAP_STEP_METERS)
     private var maxCalories = 0
     private var endedByKey = false
+    private var distanceEstimated = false
     private var lastSecond = -1
     private var elevationMeters = 0.0
     private val samples = ArrayList<Sample>()
@@ -94,6 +115,7 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
         distance.start(t.distanceMeters)
         maxCalories = 0
         endedByKey = false
+        distanceEstimated = false
         lastSecond = -1
         elevationMeters = 0.0
         samples.clear()
@@ -105,6 +127,7 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
         // не рахують, а переповнення (256 хв, 25 600 м) розгортають.
         val second = elapsed.step(t.elapsedSeconds)
         val meters = distance.step(t.distanceMeters)
+        if (t.distanceEstimated) distanceEstimated = true
         maxElapsed = maxOf(maxElapsed, second)
         maxDistance = maxOf(maxDistance, meters)
         if (t.belt == Belt.MOVING) maxCalories = maxOf(maxCalories, t.caloriesKcal)
@@ -122,7 +145,8 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
         val hr = samples.map { it.heartRateBpm }.filter { it > 0 }
         val zones = MutableList(HeartZones.ZONES.size) { 0 }
         for (s in samples) HeartZones.zoneOf(s.heartRateBpm, maxHeartRate)?.let { zones[it.number - 1]++ }
-        val avgSpeed = if (maxElapsed > 0) (maxDistance * 36L / maxElapsed).toInt() else 0
+        // Середня = дистанція / час руху, з округленням (201 м за 181 с — 4,0, а не 3,9).
+        val avgSpeed = if (maxElapsed > 0) Math.round(maxDistance * 36.0 / maxElapsed).toInt() else 0
         return WorkoutSummary(
             startedAtMillis = startedAt,
             durationSeconds = maxElapsed,
@@ -135,6 +159,7 @@ public class SessionRecorder(private val wallClock: () -> Long = System::current
             zoneSeconds = zones,
             samples = samples.toList(),
             endedByKey = endedByKey,
+            distanceEstimated = distanceEstimated,
         )
     }
 

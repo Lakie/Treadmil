@@ -105,12 +105,13 @@ class HistoryPage(shell: Shell) : PageView(shell) {
         title.text = dateFormat.format(Date(s.startedAtMillis))
         stats.text = listOfNotNull(
             Format.duration(s.durationSeconds),
-            "${Format.distanceKm(s.distanceMeters)} км",
+            "${Format.distanceKm(s.distanceMeters, s.distanceEstimated)} км",
             "${s.caloriesKcal} ккал",
             "сер. ${Format.speed(s.avgSpeedTenthsKmh)} км/год",
             s.avgHeartRateBpm?.let { "пульс $it" },
             "набір ${s.elevationGainMeters} м",
             if (s.endedByKey) "зупинено ключем" else null,
+            if (s.distanceQuestionable) "дистанція під питанням" else null,
         ).joinToString(" · ")
         val run = try {
             rt.workouts.library.result(id)
@@ -152,7 +153,7 @@ class HistoryPage(shell: Shell) : PageView(shell) {
         if (!linked || e == null) return
         val item = rt.garmin.itemFor(e.id)
         val text = when (item?.state) {
-            null -> "Garmin: не надсилалось"
+            null -> if (e.summary.distanceQuestionable) "Garmin: не надсилалось — дистанція під питанням, лише вручну" else "Garmin: не надсилалось"
             OutboxState.SENT -> "Garmin: надіслано"
             OutboxState.PENDING -> if (item.failures == 0) "Garmin: очікує" else "Garmin: очікує (повтор; ${item.error ?: "помилка"})"
             OutboxState.NEEDS_RELINK -> if (item.error == GarminOutboxStore.HELD_ERROR) {
