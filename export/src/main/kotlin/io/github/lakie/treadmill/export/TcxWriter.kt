@@ -14,6 +14,7 @@ package io.github.lakie.treadmill.export
  * Пульс 0 («немає») не пишеться: у схемі `HeartRateBpm/Value` ≥ 1.
  *
  * Без персональних даних: ані ім'я профілю, ані вага, ані пристрій не пишуться.
+ * [ExportSession.notes] — у `Activity/Notes` після кола (за схемою), обрізано до [MAX_NOTES].
  */
 public object TcxWriter {
     public const val NS_TCX: String = "http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"
@@ -24,6 +25,9 @@ public object TcxWriter {
     /** У схемі `Calories` — unsignedShort, `Value` пульсу — unsignedByte. */
     private const val MAX_CALORIES = 65_535
     private const val MAX_HR = 255
+
+    /** Довжина нотатки, після якої текст обрізається (сервіси показують кілька рядків). */
+    public const val MAX_NOTES: Int = 1_000
 
     public data class Options(val virtualAltitude: Boolean = true)
 
@@ -75,9 +79,28 @@ public object TcxWriter {
         val avgSpeed = if (session.durationSeconds > 0) session.distanceMeters.toDouble() / session.durationSeconds else 0.0
         out.append("        <Extensions><ns3:LX><ns3:AvgSpeed>").append(ExportText.fixed(avgSpeed, 3)).append("</ns3:AvgSpeed></ns3:LX></Extensions>\n")
         out.append("      </Lap>\n")
+        session.notes?.let(::cleanNotes)?.let { out.append("      <Notes>").append(xmlText(it)).append("</Notes>\n") }
         out.append("    </Activity>\n")
         out.append("  </Activities>\n")
         out.append("</TrainingCenterDatabase>\n")
+    }
+
+    /** Без керівних символів, яких XML 1.0 не допускає; порожня — без елемента. */
+    private fun cleanNotes(s: String): String? {
+        val t = s.filter { it == '\n' || it == '\t' || (it >= ' ' && it != '\uFFFE' && it != '\uFFFF') }.trim()
+        if (t.isEmpty()) return null
+        if (t.length <= MAX_NOTES) return t
+        val cut = if (Character.isHighSurrogate(t[MAX_NOTES - 1])) MAX_NOTES - 1 else MAX_NOTES
+        return t.substring(0, cut)
+    }
+
+    private fun xmlText(s: String): String = buildString(s.length) {
+        for (c in s) when (c) {
+            '&' -> append("&amp;")
+            '<' -> append("&lt;")
+            '>' -> append("&gt;")
+            else -> append(c)
+        }
     }
 
     private fun heartRate(out: Appendable, indent: String, tag: String, bpm: Int?) {

@@ -19,6 +19,8 @@ public data class ExportSample(
  * Тренування для експорту — без персональних даних профілю (ім'я, вага, вік сюди не потрапляють).
  *
  * @property startedAtMillis момент старту, мілісекунди epoch (UTC).
+ * @property notes короткий опис для `Activity/Notes` у TCX (наприклад, «віртуальний маршрут …»);
+ *   null — без нотатки. Персональних даних сюди не кладемо.
  */
 public data class ExportSession(
     val startedAtMillis: Long,
@@ -28,6 +30,7 @@ public data class ExportSession(
     val avgHeartRateBpm: Int?,
     val maxHeartRateBpm: Int?,
     val samples: List<ExportSample>,
+    val notes: String? = null,
 ) {
     init {
         require(startedAtMillis >= 0) { "startedAtMillis < 0" }

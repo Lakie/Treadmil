@@ -94,6 +94,29 @@ class WritersTest {
     }
 
     @Test
+    fun tcxNotesGoAfterTheLapEscapedAndWithoutGps() {
+        val note = "Віртуальний маршрут «Гори <&> \"A\"» на доріжці (без GPS)\u0001\n2 км"
+        val xml = TcxWriter.write(session(samples).copy(notes = note))
+        validate(xml)
+        val activity = parse(xml).child("Activities")!!.child("Activity")!!
+        assertEquals("Віртуальний маршрут «Гори <&> \"A\"» на доріжці (без GPS)\n2 км", activity.text("Notes"))
+        val names = ArrayList<String>()
+        var n = activity.firstChild
+        while (n != null) {
+            if (n is Element) names += n.localName
+            n = n.nextSibling
+        }
+        assertEquals(listOf("Id", "Lap", "Notes"), names)
+        assertTrue(activity.getElementsByTagNameNS(TcxWriter.NS_TCX, "Position").length == 0)
+        // Без нотатки й з порожньою — без елемента; довга — обрізана.
+        assertNull(parse(TcxWriter.write(session(samples))).child("Activities")!!.child("Activity")!!.child("Notes"))
+        assertNull(parse(TcxWriter.write(session(samples).copy(notes = " \u0002 "))).child("Activities")!!.child("Activity")!!.child("Notes"))
+        val long = TcxWriter.write(session(samples).copy(notes = "й".repeat(5_000)))
+        validate(long)
+        assertEquals(TcxWriter.MAX_NOTES, parse(long).child("Activities")!!.child("Activity")!!.text("Notes")!!.length)
+    }
+
+    @Test
     fun tcxWithoutSamplesOrHeartRateIsStillValid() {
         val xml = TcxWriter.write(session(emptyList(), avgHr = null, maxHr = null))
         validate(xml)
