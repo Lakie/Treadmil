@@ -15,6 +15,13 @@ public enum class OutboxState {
 
     /** Garmin відхилив файл; лише ручне «Надіслати в Garmin». */
     REJECTED,
+
+    /**
+     * Автонадсилання профілю на паузі: чекає, [OutboxRunner] не відправляє, сповіщень немає.
+     * Ручне «Надіслати в Garmin» працює. Стара збірка після відкату OTA такий рядок теж не шле
+     * (бере лише `PENDING`).
+     */
+    PAUSED,
 }
 
 /** Постійна проблема — про неї сповіщаємо людину (тимчасові збої — ні). */
@@ -91,15 +98,57 @@ public class GarminOutboxStore(private val db: SqlDb) {
         db.exec(CREATE)
     }
 
-    /** @return true, якщо додано (тренування ще не було в черзі). */
-    public fun enqueue(workoutId: Long, profileId: Long, now: Long): Boolean {
+    /**
+     * @param paused автонадсилання профілю вимкнено — у чергу зі станом [OutboxState.PAUSED].
+     * @return true, якщо додано (тренування ще не було в черзі).
+     */
+    public fun enqueue(workoutId: Long, profileId: Long, now: Long, paused: Boolean = false): Boolean {
         val before = get(workoutId)
         if (before != null) return false
+        val state = if (paused) OutboxState.PAUSED else OutboxState.PENDING
         db.exec(
             "INSERT OR IGNORE INTO garmin_outbox (workout_id, profile_id, state, failures, next_attempt_at, queued_at) VALUES (?, ?, ?, 0, ?, ?)",
-            listOf(workoutId, profileId, OutboxState.PENDING.name, now, now),
+            listOf(workoutId, profileId, state.name, now, now),
         )
         return true
+    }
+
+    /** Скільки тренувань профілю чекає на паузі (для «Надіслати N тренувань з черги?»). */
+    public fun pausedCount(profileId: Long): Int =
+        db.query("SELECT count(*) FROM garmin_outbox WHERE profile_id = ? AND state = ?", listOf(profileId.toString(), OutboxState.PAUSED.name)) { r -> r.long(0).toInt() }
+            .firstOrNull() ?: 0
+
+    /**
+     * Автонадсилання вимкнено: те, що чекало відправки ([OutboxState.PENDING]), — на паузу, без
+     * відкритих проблем (сповіщень немає). Відхилене й те, що чекає входу, не чіпаємо. @return скільки.
+     */
+    public fun pauseProfile(profileId: Long): Int {
+        val n = select("WHERE profile_id = ? AND state = ?", listOf(profileId.toString(), OutboxState.PENDING.name)).size
+        db.exec(
+            "UPDATE garmin_outbox SET state = ?, problem = NULL WHERE profile_id = ? AND state = ?",
+            listOf(OutboxState.PAUSED.name, profileId, OutboxState.PENDING.name),
+        )
+        return n
+    }
+
+    /** Автонадсилання ввімкнено, «Так»: тренування з паузи — у роботу зараз. @return скільки. */
+    public fun resumePaused(profileId: Long, now: Long): Int {
+        val n = pausedCount(profileId)
+        db.exec(
+            "UPDATE garmin_outbox SET state = ?, failures = 0, next_attempt_at = ?, queued_at = ?, error = NULL, problem = NULL WHERE profile_id = ? AND state = ?",
+            listOf(OutboxState.PENDING.name, now, now, profileId, OutboxState.PAUSED.name),
+        )
+        return n
+    }
+
+    /**
+     * Автонадсилання ввімкнено, «Лише нові»: тренування з паузи прибираємо з черги (в історії —
+     * «не надсилалось», ручне «Надіслати в Garmin» лишається). @return скільки.
+     */
+    public fun dropPaused(profileId: Long): Int {
+        val n = pausedCount(profileId)
+        db.exec("DELETE FROM garmin_outbox WHERE profile_id = ? AND state = ?", listOf(profileId, OutboxState.PAUSED.name))
+        return n
     }
 
     public fun get(workoutId: Long): OutboxItem? = select("WHERE workout_id = ?", listOf(workoutId.toString())).firstOrNull()
@@ -113,7 +162,7 @@ public class GarminOutboxStore(private val db: SqlDb) {
 
     /** Відкриті постійні проблеми: профіль → проблеми. */
     public fun problems(): Map<Long, Set<OutboxProblem>> =
-        select("WHERE problem IS NOT NULL AND state <> ?", listOf(OutboxState.SENT.name))
+        select("WHERE problem IS NOT NULL AND state NOT IN (?, ?)", listOf(OutboxState.SENT.name, OutboxState.PAUSED.name))
             .groupBy { it.profileId }.mapValues { (_, v) -> v.mapNotNull { it.problem }.toSet() }
 
     public fun update(item: OutboxItem) {
@@ -182,12 +231,12 @@ public class GarminOutboxStore(private val db: SqlDb) {
         )
     }
 
-    /** «Надіслати всі невдалі» (дотик людини): усе недоставлене профілю — у роботу зараз. */
+    /** «Надіслати всі невдалі» (дотик людини): усе недоставлене профілю — у роботу зараз. Те, що на паузі, не чіпаємо: воно не невдале. */
     public fun retryFailed(profileId: Long, now: Long): Int {
-        val n = select("WHERE profile_id = ? AND state <> ?", listOf(profileId.toString(), OutboxState.SENT.name)).size
+        val n = select("WHERE profile_id = ? AND state NOT IN (?, ?)", listOf(profileId.toString(), OutboxState.SENT.name, OutboxState.PAUSED.name)).size
         db.exec(
-            "UPDATE garmin_outbox SET state = ?, failures = 0, next_attempt_at = ?, queued_at = ?, error = NULL, problem = NULL WHERE profile_id = ? AND state <> ?",
-            listOf(OutboxState.PENDING.name, now, now, profileId, OutboxState.SENT.name),
+            "UPDATE garmin_outbox SET state = ?, failures = 0, next_attempt_at = ?, queued_at = ?, error = NULL, problem = NULL WHERE profile_id = ? AND state NOT IN (?, ?)",
+            listOf(OutboxState.PENDING.name, now, now, profileId, OutboxState.SENT.name, OutboxState.PAUSED.name),
         )
         return n
     }
