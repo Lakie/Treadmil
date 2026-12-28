@@ -92,9 +92,19 @@ public object Volumes {
             }
             seen[key] = Volume(path, label(path), source, canRead(path))
         }
-        // Той самий носій у /mnt/media_rw/X і /storage/X — лишити один (той, що читається).
-        val byName = seen.values.groupBy { it.path.substringAfterLast('/') }
-        return byName.values.map { group -> group.firstOrNull { it.readable } ?: group.first() }
+        // Той самий носій у /mnt/media_rw/X і /storage/X (X — UUID чи мітка тому) — лишити один
+        // (той, що читається). Решту групуємо за повним шляхом: USB_DISK0/udisk0 і
+        // USB_DISK1/udisk0 — різні флешки.
+        val byVolume = seen.values.groupBy { volumeKey(it.path) }
+        return byVolume.values.map { group -> group.firstOrNull { it.readable } ?: group.first() }
+    }
+
+    private fun volumeKey(path: String): String {
+        val p = path.trimEnd('/')
+        for (root in listOf("/mnt/media_rw/", "/storage/")) {
+            if (p.startsWith(root) && '/' !in p.removePrefix(root)) return "volume:" + p.removePrefix(root)
+        }
+        return p
     }
 
     /** Підтеки відомих коренів (наприклад, `/mnt/usb_storage/USB_DISK0`) як кандидати. */

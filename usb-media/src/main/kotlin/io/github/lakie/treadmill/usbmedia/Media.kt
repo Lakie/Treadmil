@@ -57,8 +57,8 @@ public object NameOrder : Comparator<MediaNode> {
         for (i in 0 until minOf(ca.size, cb.size)) {
             val x = ca[i]
             val y = cb[i]
-            val xd = x[0].isDigit()
-            val yd = y[0].isDigit()
+            val xd = isNumDigit(x[0])
+            val yd = isNumDigit(y[0])
             val r = when {
                 xd && yd -> compareNumbers(x, y)
                 else -> compareText(x, y)
@@ -78,6 +78,7 @@ public object NameOrder : Comparator<MediaNode> {
 
     /** Латиниця й знаки — за кодом без регістру, далі кирилиця за українською абеткою. */
     private fun key(c: Char): Int {
+        if (c.isDigit()) return norm(c).code
         val l = c.lowercaseChar()
         val i = UK.indexOf(l)
         return when {
@@ -92,20 +93,29 @@ public object NameOrder : Comparator<MediaNode> {
     }
 
     private fun compareNumbers(x: String, y: String): Int {
-        val a = x.trimStart('0')
-        val b = y.trimStart('0')
+        val a = x.map(::norm).joinToString("").trimStart('0')
+        val b = y.map(::norm).joinToString("").trimStart('0')
         if (a.length != b.length) return a.length.compareTo(b.length)
         val c = a.compareTo(b)
         return if (c != 0) c else x.length.compareTo(y.length)
     }
 
+    /**
+     * Цифра будь-якої писемності (`Char.isDigit`), але **значення** завжди нормалізується до ASCII
+     * `0-9` ([norm]) — і в числах, і в ключі символу. Раніше числа з не-ASCII цифр порівнювались
+     * за кодом символу, і контракт Comparator порушувався («٣» < «1٤» < «z», але «٣» > «z»).
+     */
+    private fun isNumDigit(c: Char): Boolean = c.isDigit()
+
+    private fun norm(c: Char): Char = if (c in '0'..'9') c else Character.digit(c, 10).let { if (it in 0..9) '0' + it else c }
+
     private fun chunks(s: String): List<String> {
         val out = ArrayList<String>()
         var i = 0
         while (i < s.length) {
-            val digit = s[i].isDigit()
+            val digit = isNumDigit(s[i])
             var j = i
-            while (j < s.length && s[j].isDigit() == digit) j++
+            while (j < s.length && isNumDigit(s[j]) == digit) j++
             out += s.substring(i, j)
             i = j
         }
@@ -121,7 +131,6 @@ public object FileLister {
         val files = dir.listFiles() ?: return emptyList()
         val out = ArrayList<MediaNode>()
         for (f in files) {
-            if (out.size >= MAX_ENTRIES) break
             val node = if (f.isDirectory) {
                 if (MediaFilter.isBrowsableDir(f.name)) MediaNode(f.path, f.name, true) else null
             } else {
@@ -129,7 +138,8 @@ public object FileLister {
             }
             if (node != null) out += node
         }
-        return out.sortedWith(NameOrder)
+        // Спершу сортування, потім межа: інакше показувалися б випадкові 5000, а не перші за назвою.
+        return out.sortedWith(NameOrder).take(MAX_ENTRIES)
     }
 
     /** «Відтворити теку»: аудіофайли цієї теки за назвою (без вкладених). */

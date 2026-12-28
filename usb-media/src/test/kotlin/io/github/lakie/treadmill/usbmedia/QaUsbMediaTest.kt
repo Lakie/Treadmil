@@ -38,7 +38,6 @@ class QaUsbMediaTest {
     }
 
     @Test
-    @Disabled("BUG-34: NameOrder нетранзитивний для не-ASCII цифр (Character.isDigit): «٣» < «1٤» < «z», але «٣» > «z»")
     fun `BUG-34 name order stays transitive with non-ASCII digits`() {
         val a = node("٣")
         val b = node("1٤")
@@ -111,7 +110,6 @@ class QaUsbMediaTest {
     }
 
     @Test
-    @Disabled("BUG-33: два різні носії з однаковою останньою текою шляху зливаються в один")
     fun `BUG-33 two different sticks whose mount paths end with the same folder name are both listed`() {
         val v = Volumes.merge(
             listOf(

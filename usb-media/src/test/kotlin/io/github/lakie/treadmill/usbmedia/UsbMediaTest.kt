@@ -21,6 +21,21 @@ class UsbMediaTest {
     private fun track(name: String) = MediaNode("/usb/$name", name, false, MediaFilter.kindOf(name))
 
     @Test
+    fun nameOrderIsAValidComparatorForMixedDigits() {
+        val alphabet = "019٣٤۵-. aZєҐ"
+        val rnd = java.util.Random(7)
+        val names = (0 until 60).map { (1..rnd.nextInt(4) + 1).map { alphabet[rnd.nextInt(alphabet.length)] }.joinToString("") }
+        val nodes = names.map { MediaNode("/usb/$it", it, false, MediaKind.AUDIO) }
+        for (a in nodes) for (b in nodes) {
+            assertEquals(Integer.signum(NameOrder.compare(a, b)), -Integer.signum(NameOrder.compare(b, a)), "${a.name} / ${b.name}")
+            for (c in nodes) {
+                if (NameOrder.compare(a, b) < 0 && NameOrder.compare(b, c) < 0) assertTrue(NameOrder.compare(a, c) < 0, "${a.name} < ${b.name} < ${c.name}")
+            }
+        }
+        assertEquals(listOf("2", "۳", "10"), listOf("10", "۳", "2").map { MediaNode(it, it, false, MediaKind.AUDIO) }.sortedWith(NameOrder).map { it.name })
+    }
+
+    @Test
     fun extensionFilter() {
         listOf("a.mp3", "B.MP3", "c.m4a", "d.aac", "e.flac", "f.ogg", "g.wav", "h.opus").forEach { assertEquals(MediaKind.AUDIO, MediaFilter.kindOf(it), it) }
         listOf("a.mp4", "b.MKV", "c.webm", "d.m4v").forEach { assertEquals(MediaKind.VIDEO, MediaFilter.kindOf(it), it) }
