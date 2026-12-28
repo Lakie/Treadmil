@@ -12,6 +12,12 @@ on:
     branches: ['**']
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Де запускати CI: auto (змінна CI_RUNS_ON) або github (ubuntu-latest)'
+        type: choice
+        options: [auto, github]
+        default: auto
 
 permissions:
   contents: read
@@ -27,7 +33,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       # Лише CI може йти на власний раннер; job з ключами — ні.
-      runs-on: ${{ vars.CI_RUNS_ON || '"ubuntu-latest"' }}
+      runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'github') && '"ubuntu-latest"' || vars.CI_RUNS_ON || '"ubuntu-latest"' }}
 
   plan:
     name: Plan release
