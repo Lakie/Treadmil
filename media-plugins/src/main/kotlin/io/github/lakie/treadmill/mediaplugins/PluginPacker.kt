@@ -14,7 +14,7 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Збирання й підпис `.tplug` (для прикладу `media-plugin-sample`, тестів і стороннього репо).
- * Маніфест доповнюється розділом `files` з SHA-256 кожного файлу й підписується ECDSA P-256.
+ * Маніфест доповнюється розділами `files` (SHA-256) і `sizes` (байти) кожного файлу й підписується ECDSA P-256.
  */
 public object PluginPacker {
     public fun newKeyPair(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
@@ -27,7 +27,8 @@ public object PluginPacker {
      */
     public fun pack(fields: Map<String, Any>, files: Map<String, ByteArray>, keys: KeyPair): ByteArray {
         val hashes = files.mapValues { PluginArchive.sha256(it.value) }
-        val manifest = toJson(fields + ("files" to hashes)).toByteArray(Charsets.UTF_8)
+        val sizes = files.mapValues { it.value.size.toLong() }
+        val manifest = toJson(fields + ("files" to hashes) + ("sizes" to sizes)).toByteArray(Charsets.UTF_8)
         val sig = Signature.getInstance("SHA256withECDSA").apply {
             initSign(keys.private)
             update(manifest)
@@ -107,7 +108,12 @@ public object PackTool {
         out.parentFile?.mkdirs()
         out.writeBytes(bytes)
         // Самоперевірка тим самим кодом, що й консоль.
-        val v = PluginArchive.verify(bytes.inputStream())
-        println("${out.path}: ${v.manifest.id} ${v.manifest.version}, ключ ${v.fingerprint}")
+        val tmp = java.nio.file.Files.createTempDirectory("tplug").toFile()
+        try {
+            val v = PluginArchive.verify(out, tmp)
+            println("${out.path}: ${v.manifest.id} ${v.manifest.version}, ключ ${v.fingerprint}")
+        } finally {
+            tmp.deleteRecursively()
+        }
     }
 }

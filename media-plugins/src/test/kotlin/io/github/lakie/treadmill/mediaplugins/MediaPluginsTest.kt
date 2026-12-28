@@ -62,6 +62,14 @@ class MediaPluginsTest {
         return out.toByteArray()
     }
 
+    private val work: File = File(dir, "work")
+
+    private fun verify(archive: ByteArray): VerifiedPlugin {
+        val f = File.createTempFile("arc", ".tplug", dir)
+        f.writeBytes(archive)
+        return PluginArchive.verify(f, work)
+    }
+
     private fun mem(): StringStore = object : StringStore {
         val m = HashMap<String, String>()
         override fun get(key: String) = m[key]
@@ -73,7 +81,7 @@ class MediaPluginsTest {
 
     @Test
     fun validArchiveVerifies() {
-        val v = PluginArchive.verify(pack().inputStream())
+        val v = verify(pack())
         assertEquals("org.example.vlc", v.manifest.id)
         assertEquals(MediaKind.VIDEO, v.manifest.kindOf("Film.AVI"))
         assertEquals(MediaKind.AUDIO, v.manifest.kindOf("a.wma"))
@@ -89,41 +97,83 @@ class MediaPluginsTest {
     fun tamperingIsDetected() {
         val good = pack()
         // Змінений файл — хеш не збігається.
-        assertTrue("хеш" in assertFailsWith<PluginException> { PluginArchive.verify(rewrite(good, { n, b -> if (n == "classes.dex") "evil".toByteArray() else b }).inputStream()) }.message!!)
+        assertTrue("хеш" in assertFailsWith<PluginException> { verify(rewrite(good, { n, b -> if (n == "classes.dex") "evil".toByteArray() else b })) }.message!!)
         // Змінений маніфест — підпис не збігається.
         assertTrue("підпис" in assertFailsWith<PluginException> {
-            PluginArchive.verify(rewrite(good, { n, b -> if (n == "plugin.json") b.toString(Charsets.UTF_8).replace("VLC", "VLX").toByteArray() else b }).inputStream())
+            verify(rewrite(good, { n, b -> if (n == "plugin.json") b.toString(Charsets.UTF_8).replace("VLC", "VLX").toByteArray() else b }))
         }.message!!)
         // Чужий ключ при тому самому підписі.
         val other = PluginPacker.newKeyPair()
         assertFailsWith<PluginException> {
-            PluginArchive.verify(rewrite(good, { n, b -> if (n == "plugin.pub") B64.encode(other.public.encoded).toByteArray() else b }).inputStream())
+            verify(rewrite(good, { n, b -> if (n == "plugin.pub") B64.encode(other.public.encoded).toByteArray() else b }))
         }
         // Зайвий файл, без підпису, без маніфесту.
-        assertTrue("зайві" in assertFailsWith<PluginException> { PluginArchive.verify(rewrite(good, { _, b -> b }, mapOf("extra.bin" to byteArrayOf(1))).inputStream()) }.message!!)
-        assertFailsWith<PluginException> { PluginArchive.verify(rewrite(good, { n, b -> if (n == "plugin.sig") null else b }).inputStream()) }
-        assertFailsWith<PluginException> { PluginArchive.verify(rewrite(good, { n, b -> if (n == "plugin.json") null else b }).inputStream()) }
+        assertTrue("зайві" in assertFailsWith<PluginException> { verify(rewrite(good, { _, b -> b }, mapOf("extra.bin" to byteArrayOf(1)))) }.message!!)
+        assertFailsWith<PluginException> { verify(rewrite(good, { n, b -> if (n == "plugin.sig") null else b })) }
+        assertFailsWith<PluginException> { verify(rewrite(good, { n, b -> if (n == "plugin.json") null else b })) }
         // Шляхи з .. і абсолютні.
-        assertFailsWith<PluginException> { PluginArchive.verify(rewrite(good, { _, b -> b }, mapOf("../evil.so" to byteArrayOf(1))).inputStream()) }
+        assertFailsWith<PluginException> { verify(rewrite(good, { _, b -> b }, mapOf("../evil.so" to byteArrayOf(1)))) }
         assertFailsWith<PluginException> { PluginManifest.checkPath("/system/lib/x.so") }
         assertFailsWith<PluginException> { PluginManifest.checkPath("lib/../../x") }
     }
 
     @Test
+    fun zipBombIsRejectedWithoutInflating() {
+        // 50 МБ нулів стискаються до ~50 КБ: коефіцієнт понад 1000×.
+        val zeros = ByteArray(50 * 1024 * 1024)
+        val bombs = listOf(
+            // Підписаний файл із правильними хешем і розміром — зупиняє лише межа стиснення.
+            pack(fl = files + ("lib/armeabi-v7a/libbomb.so" to zeros)) to "стиснуто",
+            // Бомба замість plugin.json — до перевірки підпису.
+            rewrite(pack(), { n, b -> if (n == "plugin.json") zeros else b }) to "завеликий",
+            // Бомба як зайвий файл — не розпаковується взагалі.
+            rewrite(pack(), { _, b -> b }, mapOf("lib/armeabi-v7a/libx.so" to zeros)) to "зайві",
+        ).map { (bytes, why) ->
+            assertTrue(bytes.size < 200 * 1024, "архів ${bytes.size} Б")
+            File.createTempFile("bomb", ".tplug", dir).apply { writeBytes(bytes) } to why
+        }
+        val mx = java.lang.management.ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+        for ((file, why) in bombs) {
+            val before = mx.currentThreadAllocatedBytes
+            val e = assertFailsWith<PluginException> { PluginArchive.verify(file, work) }
+            val allocated = mx.currentThreadAllocatedBytes - before
+            assertTrue(why in e.message!!, e.message)
+            assertTrue(allocated < 8L * 1024 * 1024, "виділено ${allocated / 1024} КБ")
+        }
+        // Від відхилених архівів не лишається тимчасових файлів.
+        assertTrue(work.listFiles().orEmpty().isEmpty())
+        // Файл, довший, ніж оголошено в маніфесті, — відмова.
+        assertTrue("розмір" in assertFailsWith<PluginException> { verify(rewrite(pack(), { n, b -> if (n == "classes.dex") "dex!!!".toByteArray() else b })) }.message!!)
+    }
+
+    @Test
+    fun callbackRateIsLimited() {
+        val r = CallbackRate()
+        assertTrue(r.allow(0, progress = true))
+        assertFalse(r.allow(100, progress = true))
+        assertTrue(r.allow(100, progress = false))
+        assertTrue(r.allow(250, progress = true))
+        // Злива onState: не більше 50 за секунду.
+        val passed = (0 until 10_000).count { r.allow(1_000 + it / 100L, progress = false) }
+        assertEquals(50, passed)
+        assertTrue(r.allow(2_100, progress = true))
+    }
+
+    @Test
     fun manifestRules() {
-        assertTrue("контракту" in assertFailsWith<PluginException> { PluginArchive.verify(pack(fields("contract" to 2L)).inputStream()) }.message!!)
-        assertFailsWith<PluginException> { PluginArchive.verify(pack(fields("source" to "http://x")).inputStream()) }
-        assertFailsWith<PluginException> { PluginArchive.verify(pack(fields("id" to "Bad Id")).inputStream()) }
-        assertFailsWith<PluginException> { PluginArchive.verify(pack(fields("dex" to "missing.dex")).inputStream()) }
-        assertFailsWith<PluginException> { PluginArchive.verify(pack(fields("abi" to listOf("mips"))).inputStream()) }
-        assertFailsWith<PluginException> { PluginArchive.verify(pack(fields("videoExtensions" to emptyList<String>(), "audioExtensions" to emptyList<String>())).inputStream()) }
+        assertTrue("контракту" in assertFailsWith<PluginException> { verify(pack(fields("contract" to 2L))) }.message!!)
+        assertFailsWith<PluginException> { verify(pack(fields("source" to "http://x"))) }
+        assertFailsWith<PluginException> { verify(pack(fields("id" to "Bad Id"))) }
+        assertFailsWith<PluginException> { verify(pack(fields("dex" to "missing.dex"))) }
+        assertFailsWith<PluginException> { verify(pack(fields("abi" to listOf("mips")))) }
+        assertFailsWith<PluginException> { verify(pack(fields("videoExtensions" to emptyList<String>(), "audioExtensions" to emptyList<String>()))) }
         assertFailsWith<PluginException> { PluginManifest.parse("""{"id":"a.b","id":"c.d"}""") }
     }
 
     @Test
     fun installTofuAndUpdates() {
         val store = PluginStore(File(dir, "plugins"), mem())
-        val v1 = PluginArchive.verify(pack().inputStream())
+        val v1 = verify(pack())
         assertIs<PluginStore.InstallCheck.New>(store.check(v1, arm))
         assertIs<PluginStore.InstallCheck.Rejected>(store.check(v1, listOf("x86")))
         val installed = store.install(v1, arm)
@@ -131,9 +181,9 @@ class MediaPluginsTest {
         assertTrue(File(installed.dir, "lib/armeabi-v7a/libvlc.so").isFile)
         assertNull(store.verifyFiles(installed))
         // Оновлення тим самим ключем — так, іншим — ні, старішою версією — ні.
-        val v2 = PluginArchive.verify(pack(fields("version" to "1.1", "versionCode" to 2L)).inputStream())
+        val v2 = verify(pack(fields("version" to "1.1", "versionCode" to 2L)))
         assertIs<PluginStore.InstallCheck.Update>(store.check(v2, arm))
-        val foreign = PluginArchive.verify(pack(fields("version" to "6.6", "versionCode" to 66L), k = PluginPacker.newKeyPair()).inputStream())
+        val foreign = verify(pack(fields("version" to "6.6", "versionCode" to 66L), k = PluginPacker.newKeyPair()))
         val rej = store.check(foreign, arm)
         assertIs<PluginStore.InstallCheck.Rejected>(rej)
         assertTrue("іншим ключем" in rej.reason)
@@ -152,7 +202,7 @@ class MediaPluginsTest {
     @Test
     fun filesAreRecheckedBeforeEachLoad() {
         val store = PluginStore(File(dir, "plugins"), mem())
-        val p = store.install(PluginArchive.verify(pack().inputStream()), arm)
+        val p = store.install(verify(pack()), arm)
         File(p.dir, "classes.dex").writeText("підмінено")
         assertEquals("файл classes.dex змінено", store.verifyFiles(p))
         File(p.dir, "classes.dex").writeText("dex!")
@@ -164,7 +214,7 @@ class MediaPluginsTest {
     @Test
     fun threeFailuresInARowDisable() {
         val store = PluginStore(File(dir, "plugins"), mem())
-        store.install(PluginArchive.verify(pack().inputStream()), arm)
+        store.install(verify(pack()), arm)
         assertFalse(store.recordFailure("org.example.vlc"))
         assertFalse(store.recordFailure("org.example.vlc"))
         store.recordSuccess("org.example.vlc")
@@ -183,7 +233,7 @@ class MediaPluginsTest {
     @Test
     fun engineChoice() {
         val store = PluginStore(File(dir, "plugins"), mem())
-        val p = store.install(PluginArchive.verify(pack().inputStream()), arm)
+        val p = store.install(verify(pack()), arm)
         val list = store.list()
         assertEquals(EngineChoice.Builtin, EngineChooser.choose("a.mp4", list))
         assertEquals(EngineChoice.Builtin, EngineChooser.choose("a.mkv", list), "вбудований за замовчуванням")

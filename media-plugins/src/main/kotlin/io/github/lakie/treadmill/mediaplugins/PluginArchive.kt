@@ -2,14 +2,14 @@ package io.github.lakie.treadmill.mediaplugins
 
 import io.github.lakie.treadmill.usbmedia.MediaKind
 import java.io.File
-import java.io.InputStream
 import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.PublicKey
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.util.Locale
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 
 /** Константи формату — копія з `:media-plugin-api` (PluginContract); збіг перевіряє тест. */
 public object PluginFormat {
@@ -28,8 +28,15 @@ public object PluginFormat {
     public const val STATE_ERROR: Int = 6
 
     public const val MAX_ENTRIES: Int = 256
-    public const val MAX_TOTAL_BYTES: Long = 256L * 1024 * 1024
+    /** Межа і для розміру архіву, і для суми розпакованих файлів. */
+    public const val MAX_TOTAL_BYTES: Long = 64L * 1024 * 1024
     public const val MAX_MANIFEST_BYTES: Int = 64 * 1024
+    public const val MAX_KEY_BYTES: Int = 2 * 1024
+
+    /** Найбільший допустимий коефіцієнт стиснення файлу (dex і .so стискаються в 2–4 рази). */
+    public const val MAX_COMPRESSION_RATIO: Long = 100
+    /** Файли, менші за це, не перевіряються на коефіцієнт (дрібниці на кшталт LICENSE). */
+    public const val RATIO_FREE_BYTES: Long = 64 * 1024
 }
 
 /** plugin.json, уже перевірений. */
@@ -49,6 +56,8 @@ public data class PluginManifest(
     val source: String,
     /** Шлях у архіві → SHA-256 (hex, малі літери). */
     val files: Map<String, String>,
+    /** Шлях у архіві → розмір у байтах (точний, межа розпакування). */
+    val sizes: Map<String, Long>,
 ) {
     public fun kindOf(fileName: String): MediaKind? {
         if (fileName.startsWith(".")) return null
@@ -103,6 +112,13 @@ public data class PluginManifest(
                 checkPath(path)
                 path to hash
             } ?: throw PluginException("plugin.json: немає «files»")
+            val sizes = (root["sizes"] as? Map<*, *>)?.entries?.associate { (k, v) ->
+                val size = (v as? Long)?.takeIf { it in 0..PluginFormat.MAX_TOTAL_BYTES }
+                    ?: throw PluginException("plugin.json: розмір «$k»")
+                k as String to size
+            } ?: throw PluginException("plugin.json: немає «sizes»")
+            if (sizes.keys != files.keys) throw PluginException("plugin.json: «sizes» і «files» мають перелічувати ті самі файли")
+            if (sizes.values.sum() > PluginFormat.MAX_TOTAL_BYTES) throw PluginException("плагін завеликий (понад ${PluginFormat.MAX_TOTAL_BYTES / 1024 / 1024} МБ)")
             val dex = str("dex")
             if (dex !in files) throw PluginException("plugin.json: dex «$dex» не в «files»")
             if (!dex.endsWith(".dex") && !dex.endsWith(".jar") && !dex.endsWith(".zip") && !dex.endsWith(".apk")) {
@@ -129,6 +145,7 @@ public data class PluginManifest(
                 license = str("license", 100),
                 source = source,
                 files = files,
+                sizes = sizes,
             )
         }
 
@@ -147,7 +164,11 @@ public data class PluginManifest(
 
 public class PluginException(message: String) : Exception(message)
 
-/** Перевірений архів: маніфест, відбиток ключа, SHA-256 усього файлу, вміст файлів. */
+/**
+ * Перевірений архів: маніфест, відбиток ключа, SHA-256 усього файлу.
+ * Файли вже розпаковано й перевірено в тимчасовий [dir] (разом із plugin.json/sig/pub);
+ * [PluginStore.install] переносить його, інакше — [discard].
+ */
 public class VerifiedPlugin(
     public val manifest: PluginManifest,
     public val fingerprint: String,
@@ -155,76 +176,117 @@ public class VerifiedPlugin(
     public val manifestBytes: ByteArray,
     public val signature: String,
     public val publicKey: String,
-    internal val contents: Map<String, ByteArray>,
+    public val dir: File,
 ) {
-    /** Розпакувати файли в [dir] (каталог має бути порожній). */
-    public fun extractTo(dir: File) {
-        dir.mkdirs()
-        for ((path, bytes) in contents) {
-            val f = File(dir, path)
-            if (!f.canonicalPath.startsWith(dir.canonicalPath + File.separator)) throw PluginException("шлях поза каталогом: $path")
-            f.parentFile?.mkdirs()
-            f.writeBytes(bytes)
-        }
-        File(dir, PluginFormat.MANIFEST).writeBytes(manifestBytes)
-        File(dir, PluginFormat.SIGNATURE).writeText(signature)
-        File(dir, PluginFormat.PUBLIC_KEY).writeText(publicKey)
+    public fun discard() {
+        dir.deleteRecursively()
     }
 }
 
 /**
- * Перевірка архіву `.tplug` (docs/dev/media-plugins.md):
- * 1. zip без `..`, абсолютних шляхів, дублікатів; не більше [PluginFormat.MAX_ENTRIES] і [PluginFormat.MAX_TOTAL_BYTES];
- * 2. `plugin.sig` — підпис ECDSA P-256/SHA-256 точних байтів `plugin.json` ключем із `plugin.pub`;
- * 3. кожен файл з `files` є і має той SHA-256, зайвих файлів немає;
- * 4. маніфест коректний (версія контракту, entry, ABI, ліцензія, джерело https).
+ * Перевірка архіву `.tplug` (docs/dev/media-plugins.md). Порядок важливий: жоден байт
+ * поза малими межами не розпаковується до перевірки підпису (захист від zip-бомби).
+ * 1. Центральний каталог ([ZipFile]): ≤ [PluginFormat.MAX_ENTRIES] записів, без дублікатів;
+ * 2. `plugin.json` (≤ 64 КБ), `plugin.sig`, `plugin.pub` (≤ 2 КБ) читаються з обмеженням фактичних байтів;
+ *    підпис ECDSA P-256/SHA-256 точних байтів `plugin.json` ключем із `plugin.pub`;
+ * 3. маніфест коректний; зайвих записів немає; розміри в каталозі = `sizes`, сума ≤ 64 МБ,
+ *    коефіцієнт стиснення ≤ [PluginFormat.MAX_COMPRESSION_RATIO];
+ * 4. потокове розпакування в тимчасовий каталог із SHA-256 на льоту; більше байтів, ніж у `sizes`, — відмова.
  */
 public object PluginArchive {
-    public fun verify(input: InputStream): VerifiedPlugin {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val stream = java.security.DigestInputStream(input, digest)
-        val entries = LinkedHashMap<String, ByteArray>()
-        var total = 0L
-        ZipInputStream(stream).use { zip ->
-            while (true) {
-                val e = zip.nextEntry ?: break
+    /** [tempRoot] — каталог для тимчасових файлів (у застосунку — `cacheDir`). */
+    public fun verify(archive: File, tempRoot: File): VerifiedPlugin {
+        if (archive.length() > PluginFormat.MAX_TOTAL_BYTES + 1024 * 1024) throw PluginException("архів завеликий")
+        val zip = try {
+            ZipFile(archive)
+        } catch (e: java.io.IOException) {
+            throw PluginException("це не zip-архів плагіна")
+        }
+        zip.use { z ->
+            val entries = LinkedHashMap<String, ZipEntry>()
+            var count = 0
+            for (e in z.entries()) {
+                if (++count > PluginFormat.MAX_ENTRIES) throw PluginException("забагато файлів в архіві")
                 if (e.isDirectory) continue
-                val name = e.name
-                if (name in entries) throw PluginException("файл «$name» у архіві двічі")
-                if (entries.size >= PluginFormat.MAX_ENTRIES) throw PluginException("забагато файлів в архіві")
-                if (name != PluginFormat.MANIFEST && name != PluginFormat.SIGNATURE && name != PluginFormat.PUBLIC_KEY) {
-                    PluginManifest.checkPath(name)
+                if (entries.put(e.name, e) != null) throw PluginException("файл «${e.name}» у архіві двічі")
+            }
+            val manifestBytes = readSmall(z, entries[PluginFormat.MANIFEST], PluginFormat.MAX_MANIFEST_BYTES)
+                ?: throw PluginException("в архіві немає plugin.json — це не плагін")
+            val sigText = readSmall(z, entries[PluginFormat.SIGNATURE], PluginFormat.MAX_KEY_BYTES)?.toString(Charsets.US_ASCII)?.trim()
+                ?: throw PluginException("плагін не підписаний (немає plugin.sig)")
+            val keyText = readSmall(z, entries[PluginFormat.PUBLIC_KEY], PluginFormat.MAX_KEY_BYTES)?.toString(Charsets.US_ASCII)?.trim()
+                ?: throw PluginException("немає ключа підпису (plugin.pub)")
+            val key = publicKey(keyText)
+            if (!verifySignature(key, manifestBytes, sigText)) throw PluginException("підпис plugin.json не збігається — архів змінено або пошкоджено")
+            val manifest = PluginManifest.parse(manifestBytes.toString(Charsets.UTF_8))
+
+            val extra = entries.keys - manifest.files.keys - setOf(PluginFormat.MANIFEST, PluginFormat.SIGNATURE, PluginFormat.PUBLIC_KEY)
+            if (extra.isNotEmpty()) throw PluginException("в архіві зайві файли: ${extra.take(3).joinToString()}")
+            for ((path, size) in manifest.sizes) {
+                val e = entries[path] ?: throw PluginException("в архіві немає «$path»")
+                if (e.size != size) throw PluginException("розмір «$path» не збігається з маніфестом")
+                if (size > PluginFormat.RATIO_FREE_BYTES && size > PluginFormat.MAX_COMPRESSION_RATIO * maxOf(e.compressedSize, 1L)) {
+                    throw PluginException("«$path» стиснуто підозріло сильно (схоже на zip-бомбу)")
                 }
-                val buf = java.io.ByteArrayOutputStream()
-                val chunk = ByteArray(64 * 1024)
+            }
+
+            tempRoot.mkdirs()
+            val dir = File(tempRoot, "plugin-verify-" + java.util.UUID.randomUUID())
+            try {
+                dir.mkdirs()
+                for ((path, hash) in manifest.files) {
+                    val f = File(dir, path)
+                    if (!f.canonicalPath.startsWith(dir.canonicalPath + File.separator)) throw PluginException("шлях поза каталогом: $path")
+                    f.parentFile?.mkdirs()
+                    if (extract(z, entries.getValue(path), f, manifest.sizes.getValue(path)) != hash) throw PluginException("хеш «$path» не збігається")
+                }
+                File(dir, PluginFormat.MANIFEST).writeBytes(manifestBytes)
+                File(dir, PluginFormat.SIGNATURE).writeText(sigText)
+                File(dir, PluginFormat.PUBLIC_KEY).writeText(keyText)
+                return VerifiedPlugin(manifest, fingerprint(key), sha256(archive), manifestBytes, sigText, keyText, dir)
+            } catch (t: Throwable) {
+                dir.deleteRecursively()
+                throw t
+            }
+        }
+    }
+
+    /** Прочитати запис не більше [max] фактичних байтів (заголовкам не віримо). */
+    private fun readSmall(z: ZipFile, e: ZipEntry?, max: Int): ByteArray? {
+        e ?: return null
+        if (e.size > max) throw PluginException("«${e.name}» завеликий")
+        val buf = ByteArray(max + 1)
+        var n = 0
+        z.getInputStream(e).use { s ->
+            while (n < buf.size) {
+                val r = s.read(buf, n, buf.size - n)
+                if (r < 0) break
+                n += r
+            }
+        }
+        if (n > max) throw PluginException("«${e.name}» завеликий")
+        return buf.copyOf(n)
+    }
+
+    /** Потоково розпакувати не більше [size] байтів у [target]; повертає SHA-256. */
+    private fun extract(z: ZipFile, e: ZipEntry, target: File, size: Long): String {
+        val d = MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        z.getInputStream(e).use { s ->
+            target.outputStream().use { out ->
+                val b = ByteArray(64 * 1024)
                 while (true) {
-                    val n = zip.read(chunk)
+                    val n = s.read(b)
                     if (n < 0) break
                     total += n
-                    if (total > PluginFormat.MAX_TOTAL_BYTES) throw PluginException("архів завеликий")
-                    buf.write(chunk, 0, n)
+                    if (total > size) throw PluginException("«${e.name}» більший, ніж зазначено в маніфесті")
+                    d.update(b, 0, n)
+                    out.write(b, 0, n)
                 }
-                entries[name] = buf.toByteArray()
             }
-            // Дочитати хвіст zip (центральний каталог), щоб хеш був від усього файлу.
-            val sink = ByteArray(8192)
-            while (stream.read(sink) >= 0) Unit
         }
-        val archiveSha = hex(digest.digest())
-        val manifestBytes = entries.remove(PluginFormat.MANIFEST) ?: throw PluginException("в архіві немає plugin.json — це не плагін")
-        if (manifestBytes.size > PluginFormat.MAX_MANIFEST_BYTES) throw PluginException("plugin.json завеликий")
-        val sigText = entries.remove(PluginFormat.SIGNATURE)?.toString(Charsets.US_ASCII)?.trim() ?: throw PluginException("плагін не підписаний (немає plugin.sig)")
-        val keyText = entries.remove(PluginFormat.PUBLIC_KEY)?.toString(Charsets.US_ASCII)?.trim() ?: throw PluginException("немає ключа підпису (plugin.pub)")
-        val key = publicKey(keyText)
-        if (!verifySignature(key, manifestBytes, sigText)) throw PluginException("підпис plugin.json не збігається — архів змінено або пошкоджено")
-        val manifest = PluginManifest.parse(manifestBytes.toString(Charsets.UTF_8))
-        for ((path, hash) in manifest.files) {
-            val bytes = entries[path] ?: throw PluginException("в архіві немає «$path»")
-            if (sha256(bytes) != hash) throw PluginException("хеш «$path» не збігається")
-        }
-        val extra = entries.keys - manifest.files.keys
-        if (extra.isNotEmpty()) throw PluginException("в архіві зайві файли: ${extra.take(3).joinToString()}")
-        return VerifiedPlugin(manifest, fingerprint(key), archiveSha, manifestBytes, sigText, keyText, entries)
+        if (total != size) throw PluginException("розмір «${e.name}» не збігається з маніфестом")
+        return hex(d.digest())
     }
 
     public fun publicKey(base64: String): PublicKey = try {

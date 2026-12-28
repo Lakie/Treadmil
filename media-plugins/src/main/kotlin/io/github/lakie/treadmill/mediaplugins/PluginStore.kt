@@ -75,7 +75,12 @@ public class PluginStore(private val root: File, private val store: StringStore)
         val dir = File(root, id)
         val tmp = File(root, ".$id.new")
         tmp.deleteRecursively()
-        p.extractTo(tmp)
+        root.mkdirs()
+        if (!p.dir.renameTo(tmp)) {
+            // Інша файлова система: копія, потім прибирання тимчасового каталогу.
+            if (!p.dir.copyRecursively(tmp, overwrite = true)) throw PluginException("не вдалося записати плагін")
+            p.discard()
+        }
         dir.deleteRecursively()
         if (!tmp.renameTo(dir)) throw PluginException("не вдалося записати плагін")
         store.put(KEY_FP + id, p.fingerprint)
@@ -126,6 +131,7 @@ public class PluginStore(private val root: File, private val store: StringStore)
             for ((path, hash) in p.manifest.files) {
                 val f = File(dir, path)
                 if (!f.isFile) return "немає файлу $path"
+                if (f.length() != p.manifest.sizes[path]) return "файл $path змінено"
                 if (PluginArchive.sha256(f) != hash) return "файл $path змінено"
             }
             null
@@ -327,5 +333,29 @@ public class PluginSessionState(
         disarm()
         pluginFault = fault
         state = state.copy(status = PlayerStatus.ERROR, error = message)
+    }
+}
+
+/**
+ * Межа частоти колбеків від плагіна (binder-потік → головний): `onProgress` не частіше ніж раз
+ * на [minProgressMs], усього не більше [maxPerSecond] за секунду. Зайве відкидається — злива
+ * колбеків не забиває головний потік; зависання все одно ловить [PluginSessionState].
+ */
+public class CallbackRate(private val minProgressMs: Long = 200, private val maxPerSecond: Int = 50) {
+    private var lastProgress = Long.MIN_VALUE / 2
+    private var windowStart = Long.MIN_VALUE / 2
+    private var count = 0
+
+    @Synchronized
+    public fun allow(nowMs: Long, progress: Boolean): Boolean {
+        if (nowMs - windowStart >= 1_000) {
+            windowStart = nowMs
+            count = 0
+        }
+        if (progress && nowMs - lastProgress < minProgressMs) return false
+        if (count >= maxPerSecond) return false
+        count++
+        if (progress) lastProgress = nowMs
+        return true
     }
 }
