@@ -15,6 +15,7 @@ import io.github.lakie.treadmill.media.plugin.IPluginCallback
 import io.github.lakie.treadmill.media.plugin.IPluginHost
 import io.github.lakie.treadmill.media.plugin.PlaybackEngine
 import io.github.lakie.treadmill.media.plugin.PlaybackListener
+import io.github.lakie.treadmill.media.plugin.PlaybackRateControl
 import io.github.lakie.treadmill.media.plugin.PlaybackSession
 import io.github.lakie.treadmill.media.plugin.PluginContract
 import java.io.File
@@ -95,6 +96,11 @@ class PluginHostService : Service() {
         override fun seekTo(session: Int, positionMs: Long) = on(session) { it.seekTo(positionMs) }
         override fun setVolume(session: Int, volume: Float) = on(session) { it.setVolume(volume) }
 
+        // Необов'язкове розширення контракту 1: сеанс без PlaybackRateControl швидкість ігнорує.
+        override fun setRate(session: Int, rate: Float) = on(session) {
+            if (!rate.isNaN()) (it as? PlaybackRateControl)?.setRate(rate.coerceIn(MIN_RATE, MAX_RATE))
+        }
+
         override fun close(session: Int) {
             if (!callerIsConsole()) return
             val s = synchronized(sessions) { sessions.remove(session) } ?: return
@@ -144,5 +150,7 @@ class PluginHostService : Service() {
 
     private companion object {
         const val TAG = "PluginHost"
+        const val MIN_RATE = 0.5f
+        const val MAX_RATE = 2.0f
     }
 }

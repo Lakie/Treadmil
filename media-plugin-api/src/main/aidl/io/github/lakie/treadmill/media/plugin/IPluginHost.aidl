@@ -28,4 +28,10 @@ interface IPluginHost {
     oneway void setVolume(int session, float volume);
 
     oneway void close(int session);
+
+    /**
+     * Playback rate (virtual routes). Added within contract 1, at the end, so the transaction codes
+     * above stay the same. Sessions that do not implement PlaybackRateControl ignore it.
+     */
+    oneway void setRate(int session, float rate);
 }

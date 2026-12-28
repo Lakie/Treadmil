@@ -47,6 +47,14 @@ interface PlaybackSession {
     fun setVolume(volume: Float)
     fun setSurface(surface: Surface?)
 
+    /**
+     * Швидкість відтворення 0,5–2,0 (віртуальні маршрути, docs/dev/virtual-routes.md). Не запускає
+     * сеанс, що стоїть на паузі. false — рушій швидкість не міняє (тоді маршрут іде дискретно:
+     * пауза й перемотування). true — команду прийнято; чи справді відео пішло швидше, перевіряє
+     * `RateProbe` за позицією.
+     */
+    fun setRate(rate: Float): Boolean = false
+
     /** Звільнити все. Після цього сеанс мертвий, колбеків більше немає. */
     fun release()
 }
@@ -164,6 +172,7 @@ private class BuiltinSession(
         }
         if (safe { p.start() } != null) {
             emit(state.copy(status = PlayerStatus.PLAYING))
+            if (rate != 1f) applyRate()
             main.removeCallbacks(ticker)
             main.post(ticker)
         }
@@ -197,6 +206,26 @@ private class BuiltinSession(
         safe { player?.setSurface(surface) }
     }
 
+    /** Швидкість, яку ще не застосовано (на паузі `setPlaybackParams` запустив би відтворення). */
+    private var rate = 1f
+
+    override fun setRate(rate: Float): Boolean {
+        if (rate.isNaN()) return false
+        this.rate = rate.coerceIn(MIN_RATE, MAX_RATE)
+        return applyRate()
+    }
+
+    /**
+     * `MediaPlayer.setPlaybackParams` (API 23). Ненульова швидкість запускає відтворення, тому
+     * лише під час PLAYING; на паузі запам'ятовуємо й застосовуємо в [play]. Декодер, що не вміє
+     * (деякі OMX RK3368, аудіо без time-stretch), кидає IllegalArgument/IllegalState → false.
+     */
+    private fun applyRate(): Boolean {
+        val p = player ?: return false
+        if (!prepared || state.status != PlayerStatus.PLAYING) return true
+        return safe { p.playbackParams = p.playbackParams.setSpeed(rate) } != null
+    }
+
     override fun release() {
         main.removeCallbacks(ticker)
         val p = player ?: return
@@ -222,6 +251,11 @@ private class BuiltinSession(
     private fun emit(s: PlayerState) {
         state = s
         listener(s)
+    }
+
+    private companion object {
+        const val MIN_RATE = 0.5f
+        const val MAX_RATE = 2.0f
     }
 
     private inline fun <T> safe(block: () -> T): T? = try {

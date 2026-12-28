@@ -559,6 +559,16 @@ private class PluginSessionImpl(
         call { it.setSurface(session, surface) }
     }
 
+    /**
+     * Виклик oneway: чи плагін уміє ([io.github.lakie.treadmill.media.plugin.PlaybackRateControl]),
+     * тут не відомо — true означає «надіслано», перевірку робить `RateProbe` за позицією.
+     */
+    override fun setRate(rate: Float): Boolean {
+        if (host == null || rate.isNaN()) return false
+        call { it.setRate(session, rate) }
+        return true
+    }
+
     override fun release() {
         if (released) return
         released = true
