@@ -67,9 +67,11 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Відповідь на запит дозволу на сховище (кнопка «Експорт» чи перемикач автоекспорту). */
+    /** Відповідь на запит дозволу: сховище (експорт, флешка) чи місцезнаходження (пошук пульсометра). */
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        if (!StoragePermission.onResult(requestCode, grantResults)) super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (StoragePermission.onResult(requestCode, grantResults)) return
+        if (io.github.lakie.treadmill.app.hr.LocationPermission.onResult(requestCode, grantResults)) return
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
     private fun renderNow() {

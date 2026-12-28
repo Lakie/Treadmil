@@ -2,6 +2,7 @@ package io.github.lakie.treadmill.app.console
 
 import io.github.lakie.treadmill.app.ui.HumanTap
 import io.github.lakie.treadmill.BuildConfig
+import io.github.lakie.treadmill.app.hr.HrBindings
 import io.github.lakie.treadmill.app.diag.DiagFiles
 import io.github.lakie.treadmill.app.diag.DiagNet
 import io.github.lakie.treadmill.diag.Diag
@@ -91,6 +92,9 @@ class ConsoleRuntime private constructor(private val context: Context) {
 
     /** Експорт у файл, «Поділитися», автоекспорт (етап 5). */
     val exports = Exports(context, history, prefs)
+
+    /** Пульсометр кожного профілю (docs/dev/heart-rate.md); під'єднується процес :link. */
+    val hrBindings = HrBindings(context)
 
     /** Неофіційне вивантаження в Garmin Connect для прив'язаних профілів (docs/dev/garmin.md). */
     internal val garmin = GarminSync(
@@ -191,11 +195,13 @@ class ConsoleRuntime private constructor(private val context: Context) {
             service = s
             // Binder-виклики підключення — не в головному потоці (процес :link може бути зайнятий).
             val l = profiles.limits()
+            val hrA = hrAddress
             io.execute {
                 try {
                     s.registerListener(stateListener)
                     ensureToken(s)
                     s.setProfileLimits(l.maxSpeedTenthsKmh ?: TreadmillApi.NO_LIMIT, l.maxInclinePercent ?: TreadmillApi.NO_LIMIT)
+                    s.setHeartRateSensor(hrA)
                     val st = s.state
                     main.post {
                         if (service !== s) return@post
@@ -245,6 +251,12 @@ class ConsoleRuntime private constructor(private val context: Context) {
     fun removeFinishListener(l: (WorkoutSummary) -> Unit) {
         finishListeners -= l
     }
+
+    /** MAC пульсометра поточного профілю; у журнал не пишеться. */
+    private val hrAddress: String? get() = hrBindings.get(profiles.current().id)?.address
+
+    /** Після «Під'єднати» / «Забути» в налаштуваннях пульсометра. */
+    fun applyHeartRateSensor() = applyProfileLimits()
 
     /** Поточний профіль; тренування записується профілю на момент стопу. */
     fun profile(): Profile = profiles.current()
@@ -470,10 +482,13 @@ class ConsoleRuntime private constructor(private val context: Context) {
     private fun applyProfileLimits() {
         val s = service ?: return
         val l = profiles.limits()
+        val hr = hrAddress
         diag.log("profile", "профіль id=${profiles.current().id}: ліміти швидкість ${l.maxSpeedTenthsKmh ?: "—"}, нахил ${l.maxInclinePercent ?: "—"}")
         io.execute {
             try {
                 s.setProfileLimits(l.maxSpeedTenthsKmh ?: TreadmillApi.NO_LIMIT, l.maxInclinePercent ?: TreadmillApi.NO_LIMIT)
+                // Пульсометр профілю: вибір профілю — автопідключення (null — профіль без пульсометра).
+                s.setHeartRateSensor(hr)
             } catch (_: RemoteException) {
                 // сервіс перезапуститься — ліміти відправимо при підключенні
             }

@@ -1,5 +1,6 @@
 package io.github.lakie.treadmill.app.ui
 
+import io.github.lakie.treadmill.api.TreadmillApi
 import io.github.lakie.treadmill.app.ui.HumanTap.Companion.onHumanTap
 import android.app.Activity
 import android.graphics.drawable.GradientDrawable
@@ -348,7 +349,16 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         timeTile.set(Format.duration(t.elapsedSeconds), fade)
         distanceTile.set(Format.distanceKm(t.distanceMeters), fade)
         val zone = HeartZones.zoneOf(t.heartRateBpm, profile.maxHeartRate)
-        pulseTile.set(Format.heartRate(t.heartRateBpm), fade, if (zone != null) "♥ зона ${zone.number} · ${zone.name}" else "Візьміться за ручки", zone?.color ?: Palette.TEXT_3)
+        // Пульсометр (docs/dev/heart-rate.md): джерело, батарея, сигнал; поручні замість нього — з позначкою.
+        val hrNote = HeartRateText.source(rt.state)
+        val pulseNote = when {
+            zone != null && hrNote != null -> "♥ зона ${zone.number} · $hrNote"
+            zone != null -> "♥ зона ${zone.number} · ${zone.name}"
+            hrNote != null -> hrNote
+            else -> "Візьміться за ручки"
+        }
+        val hrFallback = HeartRateText.sensorConfigured(rt.state) && rt.state?.heartRateSource != TreadmillApi.HR_SOURCE_BLE
+        pulseTile.set(Format.heartRate(t.heartRateBpm), fade, pulseNote, if (hrFallback) Palette.WARN else zone?.color ?: Palette.TEXT_3)
         inclineValue.text = "${t.inclinePercent} %"
         speedValue.text = Format.speed(t.speedTenthsKmh)
         val controls = t.link == LinkStatus.CONNECTED && t.belt == Belt.MOVING

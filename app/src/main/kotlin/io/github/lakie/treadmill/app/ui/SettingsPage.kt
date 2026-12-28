@@ -46,9 +46,11 @@ class SettingsPage(shell: Shell) : PageView(shell) {
     private var emulatorSwitch: Switch? = null
     private var emulatorKeys: View? = null
     private var voiceSettings: VoiceSettingsView? = null
+    private var hrSettings: HeartRateSettings? = null
 
     private enum class Section(val title: String) {
         PROFILES("Профілі"),
+        HEART_RATE("Пульсометр"),
         EXPORT("Експорт"),
         UPDATES("Оновлення"),
         COMPANION("Компаньйон і звук"),
@@ -78,6 +80,10 @@ class SettingsPage(shell: Shell) : PageView(shell) {
 
     override fun onShow() = open(section)
 
+    override fun onHide() {
+        hrSettings?.onHide()
+    }
+
     override fun render() {
         val moving = rt.telemetry.belt != Belt.IDLE && rt.telemetry.belt != Belt.UNKNOWN
         val s = rt.state
@@ -99,6 +105,7 @@ class SettingsPage(shell: Shell) : PageView(shell) {
         if (voiceLive) voiceSettings?.let { setChildrenEnabled(it.root, true) }
         voiceSettings?.refresh()
         diag?.text = diagnostics()
+        hrSettings?.refresh()
         emulatorSwitch?.let { sw ->
             sw.setOnCheckedChangeListener(null)
             sw.isChecked = s?.transportMode == TreadmillApi.MODE_EMULATOR
@@ -122,9 +129,12 @@ class SettingsPage(shell: Shell) : PageView(shell) {
         emulatorSwitch = null
         emulatorKeys = null
         voiceSettings = null
+        hrSettings?.onHide()
+        hrSettings = null
         content.addView(a.label(s.title, 36, Palette.TEXT, bold = true), lp(WRAP, WRAP).apply { bottomMargin = a.dp(24) })
         when (s) {
             Section.PROFILES -> profiles()
+            Section.HEART_RATE -> hrSettings = HeartRateSettings(a, rt, content) { open(Section.HEART_RATE) }.also { it.build() }
             Section.EXPORT -> exportSection()
             Section.UPDATES -> updates()
             Section.COMPANION -> companion()
