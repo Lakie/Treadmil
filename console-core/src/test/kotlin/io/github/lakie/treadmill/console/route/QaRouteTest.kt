@@ -18,7 +18,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import org.junit.jupiter.api.Disabled
 
 /**
  * QA (Ламайло): віртуальні маршрути. GPX/TCX (XXE, «мільярд сміхів», биті, без висоти, без часу,
@@ -141,7 +140,6 @@ class QaRouteTest {
      * приймається (MAX_REJECTED_IN_ROW) — разом із фантомними 5 км. Маршрут 1 км стає 6 км: відео,
      * нахил і «залишилось» — на хибній дистанції. Відкидати треба першу точку, а не три справжні.
      */
-    @Disabled("BUG-36: стрибок GPS у першій точці додає до маршруту фантомну дистанцію (1 км → ~6 км)")
     @Test
     fun `BUG-36 a GPS spike in the very first point does not add phantom kilometres`() {
         val real = track(1_000.0)
@@ -289,7 +287,6 @@ class QaRouteTest {
      * нахилом 0 → 10 с (команд немає) → людина кнопками ставить 5 % → ще 30 с (досі рівна ділянка).
      * Очікувано: команд нахилу немає (або пауза MANUAL). Фактично: incline:4, 3, 2, 1, 0.
      */
-    @Disabled("BUG-35: ручна зміна нахилу до першої команди маршруту не дає паузи — через 8 с маршрут повертає нахил")
     @Test
     fun `BUG-35 a manual incline change before the route sent anything is respected, not undone 8 s later`() {
         val p = profile(track(3_000.0, elevation = hill(8.0, upM = 600.0, total = 3_000.0)))

@@ -141,6 +141,13 @@ public class RouteEngine(
 
     private var held: Int? = null
     private var sentIncline: Int? = null
+
+    /**
+     * Нахил, який ми вважаємо «своїм»: базовий при старті/«Продовжити» і кожен, що збігся з нашою
+     * командою. Фактичний нахил не дорівнює ні йому, ні останній команді — його змінила людина
+     * (навіть якщо маршрут ще нічого не слав і лінк не знає автоматичного джерела) → пауза.
+     */
+    private var ownIncline: Int? = null
     private var rebaseNext = true
     private var lastStepAt = Long.MIN_VALUE / 2
     private var retryAt: Long? = null
@@ -200,6 +207,7 @@ public class RouteEngine(
         outage = false
         held = null
         sentIncline = null
+        ownIncline = null
         rebaseNext = true
         retryAt = null
         mismatchSince = null
@@ -314,7 +322,26 @@ public class RouteEngine(
         }
         if (phase != RoutePhase.RUNNING && phase != RoutePhase.COOLDOWN) return
         if (!inclineControl) return
+        if (manualIncline(t, grace)) {
+            if (phase == RoutePhase.COOLDOWN) return finish(p, "Заминку перервано ручною зміною — керування у вас")
+            return toPause(RoutePause.MANUAL)
+        }
         step(force = false)
+    }
+
+    /**
+     * Людина змінила нахил: фактичний не дорівнює ні нашому базовому, ні останній команді. Команда,
+     * яку доріжка ще не виконала (або загубила), лишає фактичний на базовому — це не людина.
+     */
+    private fun manualIncline(t: Telemetry, grace: Boolean): Boolean {
+        val own = ownIncline ?: return false
+        if (rebaseNext || grace) return false
+        val actual = t.inclinePercent
+        if (actual == sentIncline) {
+            ownIncline = actual
+            return false
+        }
+        return actual != own
     }
 
     private fun distanceDelta(session: Int, now: Long): Double {
@@ -367,6 +394,7 @@ public class RouteEngine(
         }
         if (rebaseNext) {
             sentIncline = t.inclinePercent
+            ownIncline = t.inclinePercent
             rebaseNext = false
             mismatchSince = null
         }
@@ -437,6 +465,7 @@ public class RouteEngine(
         retryAt = null
         held = null
         sentIncline = null
+        ownIncline = null
     }
 
     private fun releaseToken() {

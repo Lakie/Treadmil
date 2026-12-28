@@ -180,23 +180,50 @@ public class RouteProfile private constructor(
             val dist = ArrayList<Double>(pts.size)
             val kept = ArrayList<TrackPoint>(pts.size)
             var fixed = 0
-            var rejectedInRow = 0
-            for (pt in pts) {
+            // Стрибок GPS може бути й у «якорі» — останній прийнятій точці (холодний старт: перший
+            // фікс за кілометри). Якір «непідтверджений», доки до нього не дійшли звичайним кроком.
+            // Якщо після нього MAX_REJECTED_IN_ROW точок поспіль — стрибки, але між собою вони
+            // узгоджені, викидається якір, а не справжні точки (консенсус сусідів).
+            fun isJump(a: TrackPoint, b: TrackPoint, d: Double): Boolean {
+                val dtSec = if (a.timeMillis != null && b.timeMillis != null) (b.timeMillis - a.timeMillis) / 1000.0 else null
+                return if (dtSec != null && dtSec > 0) d / dtSec > p.maxSpeedMps else d > p.maxJumpMeters
+            }
+            fun consistent(chain: List<TrackPoint>): Boolean = chain.zipWithNext().all { (a, b) ->
+                val d = step(a, b)
+                d == null || !isJump(a, b, d)
+            }
+            val queue = ArrayDeque(pts)
+            val rejected = ArrayList<TrackPoint>(MAX_REJECTED_IN_ROW)
+            var anchorConfirmed = false
+            while (queue.isNotEmpty()) {
+                val pt = queue.removeFirst()
                 if (kept.isEmpty()) {
                     kept += pt
                     dist += 0.0
+                    anchorConfirmed = false
                     continue
                 }
                 val prev = kept.last()
                 val d = step(prev, pt) ?: continue
-                val dtSec = if (prev.timeMillis != null && pt.timeMillis != null) (pt.timeMillis - prev.timeMillis) / 1000.0 else null
-                val jump = if (dtSec != null && dtSec > 0) d / dtSec > p.maxSpeedMps else d > p.maxJumpMeters
-                if (jump && rejectedInRow < MAX_REJECTED_IN_ROW) {
-                    rejectedInRow++
+                val jump = isJump(prev, pt, d)
+                if (jump && rejected.size < MAX_REJECTED_IN_ROW) {
+                    rejected += pt
                     fixed++
                     continue
                 }
-                rejectedInRow = 0
+                if (jump && !anchorConfirmed && consistent(rejected + pt)) {
+                    // Аномальний якір: прибрати його й заново пройти відкинуті точки.
+                    kept.removeAt(kept.size - 1)
+                    dist.removeAt(dist.size - 1)
+                    fixed += 1 - rejected.size
+                    queue.addFirst(pt)
+                    for (i in rejected.indices.reversed()) queue.addFirst(rejected[i])
+                    rejected.clear()
+                    anchorConfirmed = kept.isNotEmpty()
+                    continue
+                }
+                anchorConfirmed = !jump
+                rejected.clear()
                 kept += pt
                 dist += dist.last() + d
             }
