@@ -26,8 +26,10 @@ import io.github.lakie.treadmill.protocol.TreadmillLimits
  * - кнопка клавіатури, ручна зміна з екрана (для автоматичних джерел), [release], STALE/LOST
  *   викидають команди руху з черги; STOP від людини лишається;
  * - без зв'язку (STALE/LOST) команди руху не передаються;
- * - у кадрі SET_SPEED нахил, а в SET_INCLINE швидкість — поточні з останнього кадру стану, без
- *   обрізання лімітами: обрізається лише значення, яке змінюємо;
+ * - у кадрі SET_SPEED нахил, а в SET_INCLINE швидкість — наша остання ціль цієї осі, поки кадр стану
+ *   її не підтвердив; інакше (немає цілі, людина змінила кнопкою доріжки) — фактичне значення після
+ *   фільтра хибних кадрів. Без обрізання лімітами: обрізається лише значення, яке змінюємо
+ *   (Суддя: SET_INCLINE з проміжною швидкістю 10 під час зниження 12→6 міг лишити доріжку на 10);
  * - повтори кадрів — [LinkConfig.startRepeat], [LinkConfig.stopRepeat], [LinkConfig.setRepeat].
  * У кадрах без команди (`CMD = 0`) — поточні швидкість і нахил із кадрів клавіатури.
  */
@@ -97,6 +99,13 @@ public class TreadmillLink(
     // Підтвердження ручної зміни другим кадром (захист від одиночного хибного кадру).
     private var confirmedSpeed: Int? = null
     private var confirmedIncline: Int? = null
+
+    // Наша остання надіслана ціль кожної осі, ще не підтверджена кадром стану: її несе кадр
+    // команди іншої осі. Скидається підтвердженням, ручною зміною цієї осі, зупинкою або за TTL.
+    private var speedTarget: Int? = null
+    private var speedTargetUntil = 0L
+    private var inclineTarget: Int? = null
+    private var inclineTargetUntil = 0L
     private var suspectSpeed: Int? = null
     private var suspectIncline: Int? = null
 
@@ -420,22 +429,46 @@ public class TreadmillLink(
         f.markSent(nowNanos)
         inflight = f
         dirty = true
-        val status = lastStatus
-        val currentSpeed = (status?.speedTenthsKmh ?: 0).coerceIn(0, U16_MAX)
-        val currentIncline = (status?.inclinePercent ?: 0).coerceIn(0, U8_MAX)
         return when (f.code) {
             CommandCode.STOP -> Commands.stop()
             CommandCode.START -> Commands.start(f.value, limits)
             CommandCode.SET_SPEED -> {
                 markOurs(ourSpeeds, f.value)
-                CommandFrame(f.value, currentIncline, CommandCode.SET_SPEED)
+                speedTarget = f.value
+                speedTargetUntil = nowNanos + TARGET_TTL_MS * NANOS_PER_MS
+                CommandFrame(f.value, carriedIncline(), CommandCode.SET_SPEED)
             }
             CommandCode.SET_INCLINE -> {
                 markOurs(ourInclines, f.value)
-                CommandFrame(currentSpeed, f.value, CommandCode.SET_INCLINE)
+                inclineTarget = f.value
+                inclineTargetUntil = nowNanos + TARGET_TTL_MS * NANOS_PER_MS
+                CommandFrame(carriedSpeed(), f.value, CommandCode.SET_INCLINE)
             }
             else -> idleFrame()
         }
+    }
+
+    /** Швидкість для кадру SET_INCLINE: наша непідтверджена ціль, інакше фактична після фільтра. */
+    private fun carriedSpeed(): Int {
+        val target = speedTarget?.takeIf { nowNanos < speedTargetUntil }
+        return (target ?: confirmedSpeed ?: lastStatus?.speedTenthsKmh ?: 0).coerceIn(0, U16_MAX)
+    }
+
+    /** Нахил для кадру SET_SPEED — дзеркально до [carriedSpeed]. */
+    private fun carriedIncline(): Int {
+        val target = inclineTarget?.takeIf { nowNanos < inclineTargetUntil }
+        return (target ?: confirmedIncline ?: lastStatus?.inclinePercent ?: 0).coerceIn(0, U8_MAX)
+    }
+
+    /** Кадр стану оброблено: ціль, яку він підтвердив, більше не потрібна; поза рухом — жодної. */
+    private fun settleTargets(motion: Motion) {
+        if (motion != Motion.MOVING) {
+            speedTarget = null
+            inclineTarget = null
+            return
+        }
+        if (speedTarget != null && (confirmedSpeed == speedTarget || nowNanos >= speedTargetUntil)) speedTarget = null
+        if (inclineTarget != null && (confirmedIncline == inclineTarget || nowNanos >= inclineTargetUntil)) inclineTarget = null
     }
 
     private fun idleFrame(): CommandFrame {
@@ -563,6 +596,7 @@ public class TreadmillLink(
             // Полотно знову запустили (кнопкою або з консолі) — ключ на місці.
             if (motion == Motion.COUNTDOWN || motion == Motion.MOVING) keyRemovedSinceIdle = false
         }
+        settleTargets(motion)
         advanceSequence(status, motion)
     }
 
@@ -607,6 +641,9 @@ public class TreadmillLink(
      * автоматичне джерело повторить їх само); автоматичне джерело, що керує цією віссю, — на паузі.
      */
     private fun onKeypadManual(changed: Set<Axis> = Axis.ALL) {
+        // Людина змінила вісь кнопкою — наша ціль цієї осі вже не діє: далі фактичне значення.
+        if (Axis.SPEED in changed) speedTarget = null
+        if (Axis.INCLINE in changed) inclineTarget = null
         arbiter.onManual(changed)
         dropMotion(null)
     }
@@ -700,6 +737,8 @@ public class TreadmillLink(
 
     private companion object {
         const val NANOS_PER_MS = 1_000_000L
+        /** Скільки наша непідтверджена ціль осі може йти в кадрах іншої осі (далі — фактичне значення). */
+        const val TARGET_TTL_MS = 10_000L
         const val U8_MAX = 0xFF
         const val U16_MAX = 0xFFFF
         const val MIN_CALM_FRAMES_FOR_RETRY = 2

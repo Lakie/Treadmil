@@ -21,6 +21,9 @@ class Sim(
     /** false — «кабель від'єднано»: байти не доходять в обидва боки. */
     var cableConnected = true
 
+    /** Які кадри команд доходять до доріжки (false — доріжка «ще не виконала» команду). */
+    var deliver: (CommandFrame) -> Boolean = { true }
+
     private var nextTxMs = 0L
 
     val now: Long get() = nowMs * NANOS_PER_MS
@@ -50,8 +53,9 @@ class Sim(
         if (nowMs >= nextTxMs) {
             nextTxMs += 200
             val bytes = link.nextTxFrame(now) ?: return
-            sent += requireNotNull(CommandFrame.decode(bytes)) { "лінк сформував невалідний кадр" }
-            if (cableConnected) treadmill.receive(bytes)
+            val frame = requireNotNull(CommandFrame.decode(bytes)) { "лінк сформував невалідний кадр" }
+            sent += frame
+            if (cableConnected && deliver(frame)) treadmill.receive(bytes)
         }
     }
 
