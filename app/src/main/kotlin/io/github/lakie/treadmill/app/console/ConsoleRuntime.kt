@@ -128,7 +128,13 @@ class ConsoleRuntime private constructor(private val context: Context) {
             Log.i(TAG, "час тренувань виправлено: ${fixed.size}")
             for (f in fixed) {
                 exports.afterSaved(f.workoutId)
-                garmin.afterSaved(f.workoutId, f.profileId)
+                // Дистанція під питанням — у Garmin лише вручну, як і для звичайного збереження.
+                val questionable = try {
+                    history.get(f.workoutId)?.summary?.distanceQuestionable == true
+                } catch (_: RuntimeException) {
+                    false
+                }
+                if (!questionable) garmin.afterSaved(f.workoutId, f.profileId)
             }
             main.post { changed() }
         }
