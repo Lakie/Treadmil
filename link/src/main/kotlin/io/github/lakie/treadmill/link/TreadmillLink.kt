@@ -187,7 +187,7 @@ public class TreadmillLink(
         if (decision != CommandResult.ACCEPTED) return@command decision
         val speed = limitedTarget(speedTenthsKmh, limits.clampSpeed(speedTenthsKmh), confirmedSpeed)
             ?: return@command CommandResult.REJECTED_PROFILE_LIMIT
-        acceptControl(source)
+        acceptControl(source, Axis.SPEED)
         pendingSpeed = Pending(speed, source)
         if (inflight?.code == CommandCode.SET_SPEED) inflight = null
         markOurs(ourSpeeds, speed)
@@ -201,7 +201,7 @@ public class TreadmillLink(
         if (decision != CommandResult.ACCEPTED) return@command decision
         val incline = limitedTarget(inclinePercent, limits.clampIncline(inclinePercent), confirmedIncline)
             ?: return@command CommandResult.REJECTED_PROFILE_LIMIT
-        acceptControl(source)
+        acceptControl(source, Axis.INCLINE)
         pendingIncline = Pending(incline, source)
         if (inflight?.code == CommandCode.SET_INCLINE) inflight = null
         markOurs(ourInclines, incline)
@@ -217,7 +217,7 @@ public class TreadmillLink(
     }
 
     /** Стан арбітра — щоб передати новому лінку. */
-    public fun arbiterState(): ArbiterState = synchronized(lock) { ArbiterState(arbiter.automatic, arbiter.paused, arbiter.hold) }
+    public fun arbiterState(): ArbiterState = synchronized(lock) { ArbiterState(arbiter.automatic, arbiter.paused, arbiter.hold, arbiter.axes) }
 
     /** Джерело зникло (застосунок закрився, програма завершилась). Його команди руху викидаються; полотно лишається як було. */
     public fun release(source: ControlSource) {
@@ -329,11 +329,12 @@ public class TreadmillLink(
         else -> null
     }
 
-    private fun acceptControl(source: ControlSource) {
-        arbiter.onAccepted(source, Arbiter.Action.CONTROL)
+    private fun acceptControl(source: ControlSource, axis: Axis) {
+        arbiter.onAccepted(source, Arbiter.Action.CONTROL, axis)
         if (source != sequence.source) abortSequence(AbortReason.SUPERSEDED)
-        // Ручна зміна з екрана: команди автоматичного джерела з черги більше не діють.
-        if (source == ControlSource.LocalUi) arbiter.automatic?.let { dropMotion(it) }
+        // Ручна зміна з екрана, що поставила автоматичне джерело на паузу: його команди з черги
+        // більше не діють. Зміна іншої осі (швидкість під маршрутом, що керує нахилом) — не пауза.
+        if (source == ControlSource.LocalUi && arbiter.paused) arbiter.automatic?.let { dropMotion(it) }
     }
 
     /** Викидає команди руху з черги: усі ([source] = null) або лише від [source]. STOP лишається. */
@@ -521,11 +522,14 @@ public class TreadmillLink(
                 onKeypadManual()
             }
             // Кнопки швидкості й нахилу клавіатури (коди Bodi 6–22) — ручне втручання.
-            KeypadEvent.SPEED_UP, KeypadEvent.SPEED_DOWN, KeypadEvent.INCLINE_UP, KeypadEvent.INCLINE_DOWN,
-            KeypadEvent.SPEED_PRESET, KeypadEvent.INCLINE_PRESET,
-            -> {
+            // Пауза — джерелу, що керує саме цією віссю.
+            KeypadEvent.SPEED_UP, KeypadEvent.SPEED_DOWN, KeypadEvent.SPEED_PRESET -> {
                 abortSequence(AbortReason.KEYPAD)
-                onKeypadManual()
+                onKeypadManual(setOf(Axis.SPEED))
+            }
+            KeypadEvent.INCLINE_UP, KeypadEvent.INCLINE_DOWN, KeypadEvent.INCLINE_PRESET -> {
+                abortSequence(AbortReason.KEYPAD)
+                onKeypadManual(setOf(Axis.INCLINE))
             }
             else -> Unit
         }
@@ -578,7 +582,10 @@ public class TreadmillLink(
         }.third
         if (manualSpeed || manualIncline) {
             abortSequence(AbortReason.KEYPAD)
-            onKeypadManual()
+            onKeypadManual(buildSet {
+                if (manualSpeed) add(Axis.SPEED)
+                if (manualIncline) add(Axis.INCLINE)
+            })
         }
     }
 
@@ -595,9 +602,12 @@ public class TreadmillLink(
         else -> Triple(confirmed, value, false)
     }
 
-    /** Кнопка клавіатури: найвищий пріоритет — уся черга руху викидається, автоматичне джерело на паузі. */
-    private fun onKeypadManual() {
-        arbiter.onManual()
+    /**
+     * Кнопка клавіатури: найвищий пріоритет — уся черга руху викидається (і команди іншої осі теж,
+     * автоматичне джерело повторить їх само); автоматичне джерело, що керує цією віссю, — на паузі.
+     */
+    private fun onKeypadManual(changed: Set<Axis> = Axis.ALL) {
+        arbiter.onManual(changed)
         dropMotion(null)
     }
 
