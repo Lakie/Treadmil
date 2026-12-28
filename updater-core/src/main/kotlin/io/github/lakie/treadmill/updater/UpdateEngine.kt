@@ -47,6 +47,12 @@ public interface Installer {
      */
     public fun silentAvailable(): Boolean = true
 
+    /**
+     * Чи може тихе встановлення знизити версію (відкат). Device owner через `PackageInstaller` на
+     * Android 6 — ні: публічного прапорця пониження немає.
+     */
+    public fun canDowngrade(): Boolean = silentAvailable()
+
     /** Тихе встановлення; лише якщо [silentAvailable]. */
     public fun install(apk: File, allowDowngrade: Boolean): InstallResult
 
@@ -141,7 +147,22 @@ public class UpdateEngine(
      *   вдався — **лише** за явною дією на сторінці агента (з розкладу діалог міг би з'явитися
      *   під час тренування в обхід гейту).
      */
-    public fun check(userConfirmed: Boolean = false, allowInteractive: Boolean = false): CheckOutcome {
+    public fun check(userConfirmed: Boolean = false, allowInteractive: Boolean = false): CheckOutcome = run(userConfirmed, allowInteractive, null)
+
+    /**
+     * Автооновлення без людини (`docs/dev/auto-update.md`): лише тихим способом і лише коли [auto]
+     * дозволяє — перед завантаженням і ще раз безпосередньо перед встановленням (зі свіжим гейтом).
+     * Системного діалогу не буває.
+     */
+    public fun checkAuto(auto: (TreadmillGate) -> AutoDecision): CheckOutcome {
+        if (!installer.silentAvailable()) {
+            log("автооновлення: тихого встановлення немає — лише вручну")
+            return CheckOutcome.DEFERRED
+        }
+        return run(userConfirmed = true, allowInteractive = false, auto = auto)
+    }
+
+    private fun run(userConfirmed: Boolean, allowInteractive: Boolean, auto: ((TreadmillGate) -> AutoDecision)?): CheckOutcome {
         val verifier = config.verifier ?: run {
             log("OTA вимкнено: у збірці немає ключа маніфесту")
             return CheckOutcome.DISABLED
@@ -169,7 +190,7 @@ public class UpdateEngine(
         var result = CheckOutcome.UP_TO_DATE
         var appInstalled = false
         for ((role, pkg) in listOf(ROLE_APP to config.appPackage, ROLE_UPDATER to config.updaterPackage)) {
-            val outcome = handleRole(manifest, role, pkg, channel, { gateState ?: gate().also { gateState = it } }, userConfirmed, allowInteractive) {
+            val outcome = handleRole(manifest, role, pkg, channel, { gateState ?: gate().also { gateState = it } }, userConfirmed, allowInteractive, auto) {
                 gate().also { gateState = it }
             }
             if (role == ROLE_APP && outcome == CheckOutcome.INSTALLED) appInstalled = true
@@ -188,6 +209,7 @@ public class UpdateEngine(
         gateNow: () -> TreadmillGate,
         userConfirmed: Boolean,
         allowInteractive: Boolean,
+        auto: ((TreadmillGate) -> AutoDecision)?,
         regate: () -> TreadmillGate,
     ): CheckOutcome {
         if (manifest.asset(role) == null && role == ROLE_UPDATER) return CheckOutcome.UP_TO_DATE
@@ -219,6 +241,7 @@ public class UpdateEngine(
             }
             is UpdateDecision.Install -> d.asset
         }
+        if (auto != null) autoPostponed(role, auto(gateNow()))?.let { return it }
         val dir = config.downloadDir
         dir.mkdirs()
         val target = File(dir, asset.name)
@@ -256,11 +279,14 @@ public class UpdateEngine(
             return CheckOutcome.AWAITING_USER
         }
         // Гейт — ще раз безпосередньо перед встановленням (Р7.4).
-        val again = UpdatePolicy.decide(manifest, role, pkg, installed, channel, regate(), userConfirmed)
+        val gateAgain = regate()
+        val again = UpdatePolicy.decide(manifest, role, pkg, installed, channel, gateAgain, userConfirmed)
         if (again !is UpdateDecision.Install) {
             log("$role: перед встановленням — ${(again as? UpdateDecision.Deferred)?.reason ?: again}")
             return CheckOutcome.DEFERRED
         }
+        // Автооновлення: усі умови ще раз — щось могло змінитися за час завантаження.
+        if (auto != null) autoPostponed(role, auto(gateAgain), beforeInstall = true)?.let { return it }
         if (!silent) {
             // Спосіб c: prepareForUpdate НЕ викликаємо. Діалог може висіти скільки завгодно, а
             // консоль має бачити полотно до самого встановлення; установник і так зупиняє процеси
@@ -308,6 +334,12 @@ public class UpdateEngine(
         } else {
             CheckOutcome.INSTALL_FAILED
         }
+    }
+
+    private fun autoPostponed(role: String, d: AutoDecision, beforeInstall: Boolean = false): CheckOutcome? {
+        if (d !is AutoDecision.Postponed) return null
+        log("$role: автооновлення відкладено${if (beforeInstall) " перед встановленням" else ""} — ${d.reason}")
+        return CheckOutcome.DEFERRED
     }
 
     /** Р7.3 п.1: пакет, versionCode і сертифікат усередині APK. null — усе збігається. */
@@ -365,10 +397,11 @@ public class UpdateEngine(
             }
             is HealthVerdict.RollBack -> {
                 store.badVersions = store.badVersions + verdict.badVersionCode
-                if (!installer.silentAvailable()) {
-                    // Спосіб c: системний діалог не встановлює старішу версію поверх новішої.
+                if (!installer.silentAvailable() || !installer.canDowngrade()) {
+                    // Спосіб c: системний діалог не встановлює старішу версію поверх новішої; device
+                    // owner (PackageInstaller) на Android 6 теж не знижує версію.
                     store.pending = null
-                    log("версія ${verdict.badVersionCode} погана (${verdict.reason}); автоматичний відкат неможливий без тихого встановлення — потрібен adb (див. known-debt)")
+                    log("версія ${verdict.badVersionCode} погана (${verdict.reason}); автоматичний відкат неможливий (Android не знижує версію без adb) — повторно її не ставимо (див. known-debt)")
                     return verdict
                 }
                 // Відкат — теж встановлення: лише в спокої (Р7.4), інакше відкласти.
@@ -414,8 +447,8 @@ public class UpdateEngine(
         }
         packages.versionCode(config.appPackage)?.let { store.badVersions = store.badVersions + it }
         store.pending = null
-        if (!installer.silentAvailable()) {
-            log("ручний відкат неможливий без тихого встановлення (системний діалог не знижує версію) — потрібен adb")
+        if (!installer.silentAvailable() || !installer.canDowngrade()) {
+            log("ручний відкат неможливий: Android не знижує версію ні системним діалогом, ні PackageInstaller — потрібен adb")
             return false
         }
         val r = installer.install(f, allowDowngrade = true)

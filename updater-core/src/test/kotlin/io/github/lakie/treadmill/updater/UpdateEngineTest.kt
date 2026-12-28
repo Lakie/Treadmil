@@ -77,6 +77,9 @@ class UpdateEngineTest {
         var interactive = 0
 
         override fun silentAvailable(): Boolean = silent
+        var downgrade = true
+
+        override fun canDowngrade(): Boolean = silent && downgrade
         var installAs: (File) -> Pair<String, Int>? = { null }
 
         override fun install(apk: File, allowDowngrade: Boolean): InstallResult {
@@ -359,5 +362,82 @@ class UpdateEngineTest {
         http.publish(manifestJson(1041))
         assertEquals(CheckOutcome.UP_TO_DATE, engine().check())
         assertTrue(installer.installs.isEmpty())
+    }
+
+    // ------------------------------------------------------------ Автооновлення (device owner)
+
+    @Test
+    fun `auto - allowed conditions install silently, decision asked before download and again right before install`() {
+        http.publish(manifestJson(1042))
+        installer.installAs = { appPkg to 1042 }
+        val gates = ArrayList<TreadmillGate>()
+        assertEquals(CheckOutcome.INSTALLED, engine().checkAuto { g -> gates += g; AutoDecision.Allowed })
+        assertEquals(listOf("new apk" to false), installer.installs)
+        assertEquals(2, gates.size, "перед завантаженням і безпосередньо перед встановленням")
+        assertEquals(0, installer.interactive)
+    }
+
+    @Test
+    fun `auto - postponed before download - nothing is downloaded or installed`() {
+        http.publish(manifestJson(1042))
+        assertEquals(CheckOutcome.DEFERRED, engine().checkAuto { AutoDecision.Postponed("поза вікном 02:00–05:00") })
+        assertTrue(installer.installs.isEmpty())
+        assertTrue(http.requested.none { it.endsWith(".apk") })
+        assertTrue(logs.any { it.contains("автооновлення відкладено — поза вікном") })
+    }
+
+    @Test
+    fun `auto - a condition broke during the download - not installed, postponed, next allowed pass installs from cache`() {
+        http.publish(manifestJson(1042))
+        installer.installAs = { appPkg to 1042 }
+        var calls = 0
+        val e = engine()
+        assertEquals(CheckOutcome.DEFERRED, e.checkAuto { if (++calls == 1) AutoDecision.Allowed else AutoDecision.Postponed("полотно рухалось або стан доріжки невідомий") })
+        assertTrue(installer.installs.isEmpty())
+        assertNull(store.pending, "здоров'я не чекаємо — нічого не ставили")
+        assertTrue(logs.any { it.contains("відкладено перед встановленням — полотно рухалось") })
+        assertEquals(CheckOutcome.INSTALLED, e.checkAuto { AutoDecision.Allowed })
+        assertTrue(logs.any { it.contains("уже завантажено") })
+    }
+
+    @Test
+    fun `auto - the fresh gate goes into the second check - no frames right before install postpones`() {
+        http.publish(manifestJson(1042))
+        var n = 0
+        val e = UpdateEngine(
+            EngineConfig("Lakie/Treadmil", verifier, appPkg, updPkg, 1041, workDir = File(dir, "ota")),
+            http, packages, installer, store, { if (n++ == 0) TreadmillGate.SAFE_IDLE else TreadmillGate.NO_FRAMES }, { now }, { Long.MAX_VALUE }, log = { logs += it },
+        )
+        val seen = ArrayList<TreadmillGate>()
+        assertEquals(CheckOutcome.DEFERRED, e.checkAuto { g -> seen += g; if (g == TreadmillGate.SAFE_IDLE) AutoDecision.Allowed else AutoDecision.Postponed("рух") })
+        assertEquals(listOf(TreadmillGate.SAFE_IDLE, TreadmillGate.NO_FRAMES), seen)
+        assertTrue(installer.installs.isEmpty())
+    }
+
+    @Test
+    fun `auto - without silent install (not a device owner) nothing happens`() {
+        http.publish(manifestJson(1042))
+        installer.silent = false
+        assertEquals(CheckOutcome.DEFERRED, engine().checkAuto { AutoDecision.Allowed })
+        assertTrue(installer.installs.isEmpty())
+        assertEquals(0, installer.interactive)
+    }
+
+    @Test
+    fun `auto - an unhealthy version is not rolled back by downgrade and is never installed again`() {
+        http.publish(manifestJson(1042))
+        installer.installAs = { appPkg to 1042 }
+        installer.downgrade = false
+        val e = engine()
+        assertEquals(CheckOutcome.INSTALLED, e.checkAuto { AutoDecision.Allowed })
+        now += HealthCheck.DEFAULT_TIMEOUT_MILLIS + 60_000
+        assertTrue(e.evaluateHealth() is HealthVerdict.RollBack)
+        assertEquals(1, installer.installs.size, "Android не знижує версію — відкату-встановлення немає")
+        assertEquals(setOf(1042), store.badVersions)
+        assertNull(store.pending)
+        // Та сама збірка наступної ночі: стоїть 1042 → UP_TO_DATE; якщо стоїть стара — відхилено.
+        packages.versions[appPkg] = 1041
+        assertEquals(CheckOutcome.REJECTED, e.checkAuto { AutoDecision.Allowed })
+        assertEquals(1, installer.installs.size)
     }
 }
