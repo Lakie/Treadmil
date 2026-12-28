@@ -43,6 +43,8 @@ public data class StateView(
     val keyRemovedSinceIdle: Boolean,
     val safeForUpdate: Boolean,
     val port: PortInfo,
+    /** [distanceMeters] — оцінка планшета: пульт дистанції не дає (`DistanceEstimator`). */
+    val distanceEstimated: Boolean = false,
 ) {
     /**
      * Порт відкритий довше за пробу OTA і з нього не прийшло жодного байта: планшет без доріжки
@@ -66,7 +68,7 @@ public data class StateView(
                 speedTenthsKmh = s?.speedTenthsKmh ?: 0,
                 inclinePercent = s?.inclinePercent ?: 0,
                 elapsedSeconds = s?.elapsedSeconds ?: 0,
-                distanceMeters = s?.distanceMeters ?: 0,
+                distanceMeters = if (s == null) 0 else snapshot?.distanceMeters ?: 0,
                 heartRateBpm = s?.heartRateBpm ?: 0,
                 caloriesKcal = s?.caloriesKcal ?: 0,
                 eventCode = s?.eventCode ?: 0,
@@ -80,6 +82,7 @@ public data class StateView(
                 keyRemovedSinceIdle = snapshot?.keyRemovedSinceIdle ?: false,
                 safeForUpdate = connected && snapshot!!.safeForUpdate,
                 port = port,
+                distanceEstimated = s != null && snapshot?.distanceEstimated == true,
             )
         }
 

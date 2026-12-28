@@ -11,8 +11,10 @@ object TreadmillApi {
      * 2: `requestHistoryAccess()`. 3: код `RESULT_PROFILE_LIMIT` (15) у setSpeed / setIncline.
      * 4: BLE-пульсометр — у `TreadmillState` поля `heartRateSource`, `hrSensorState`,
      * `hrSensorBatteryPercent`, `hrSensorRssi`; `heartRateBpm` — вже вибране джерело.
+     * 5: `TreadmillState.distanceEstimated` — пульт R804 дистанції не дає, `distanceMeters` рахує
+     * сервіс інтегруванням підтвердженої швидкості.
      */
-    const val API_VERSION = 4
+    const val API_VERSION = 5
 
     const val ACTION_BIND = "io.github.lakie.treadmill.action.TREADMILL"
 

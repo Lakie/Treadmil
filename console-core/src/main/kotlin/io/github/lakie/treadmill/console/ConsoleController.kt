@@ -151,7 +151,8 @@ public object PanelLogic {
             speed = if (t.belt == Belt.COUNTDOWN) "0,0" else Format.speed(t.speedTenthsKmh),
             incline = t.inclinePercent.toString(),
             time = Format.duration(t.elapsedSeconds),
-            distance = Format.distanceKm(t.distanceMeters),
+            // «≈» — дистанцію рахує планшет (пульт R804 її не дає).
+            distance = (if (t.distanceEstimated) "≈" else "") + Format.distanceKm(t.distanceMeters),
             heartRate = Format.heartRate(t.heartRateBpm),
             countdownDigit = t.countdownDigit,
             brakingText = if (t.belt == Belt.BRAKING) "Зупиняємось… ${Format.speed(t.speedTenthsKmh)} км/год · тримайтеся за поручні" else null,

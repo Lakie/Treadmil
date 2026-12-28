@@ -110,6 +110,9 @@ public class TreadmillLink(
     private var suspectIncline: Int? = null
 
     private var sequence = StartSequenceState.NONE
+
+    // Дистанція сесії: з пульта або, якщо він її не дає, інтегруванням підтвердженої швидкості.
+    private val distance = DistanceEstimator()
     private var sequenceDeadline = 0L
 
     private val listeners = java.util.concurrent.CopyOnWriteArrayList<(LinkSnapshot) -> Unit>()
@@ -597,6 +600,7 @@ public class TreadmillLink(
             if (motion == Motion.COUNTDOWN || motion == Motion.MOVING) keyRemovedSinceIdle = false
         }
         settleTargets(motion)
+        distance.onFrame(at, motion, confirmedSpeed ?: status.speedTenthsKmh, status.distanceMeters)
         advanceSequence(status, motion)
     }
 
@@ -732,6 +736,8 @@ public class TreadmillLink(
             safeForUpdate = safe,
             automaticHold = arbiter.hold,
             idleSettled = idleSettled(),
+            distanceMeters = distance.meters,
+            distanceEstimated = distance.estimated,
         )
     }
 

@@ -18,6 +18,7 @@ public data class Telemetry(
     val speedTenthsKmh: Int = 0,
     val inclinePercent: Int = 0,
     val elapsedSeconds: Int = 0,
+    /** Дистанція сесії — з пульта або оцінка `:link`, якщо пульт її не дає ([distanceEstimated]). */
     val distanceMeters: Int = 0,
     val heartRateBpm: Int = 0,
     val caloriesKcal: Int = 0,
@@ -29,6 +30,8 @@ public data class Telemetry(
     val startSequenceActive: Boolean = false,
     val keyRemovedSinceIdle: Boolean = false,
     val safeForUpdate: Boolean = false,
+    /** [distanceMeters] рахує планшет (пульт R804 дистанції не дає) — на екрані з «≈». */
+    val distanceEstimated: Boolean = false,
 ) {
     val moving: Boolean get() = belt == Belt.MOVING || belt == Belt.BRAKING
 

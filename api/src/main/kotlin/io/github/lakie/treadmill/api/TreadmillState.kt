@@ -45,6 +45,8 @@ class TreadmillState(
     val hrSensorBatteryPercent: Int = -1,
     /** API 4: RSSI пульсометра, дБм; 0 — невідомо. */
     val hrSensorRssi: Int = 0,
+    /** API 5: [distanceMeters] рахує сервіс (інтегруванням швидкості) — пульт дистанції не дає. */
+    val distanceEstimated: Boolean = false,
 ) : Parcelable {
 
     override fun describeContents(): Int = 0
@@ -75,6 +77,7 @@ class TreadmillState(
         dest.writeInt(hrSensorState)
         dest.writeInt(hrSensorBatteryPercent)
         dest.writeInt(hrSensorRssi)
+        dest.writeInt(if (distanceEstimated) 1 else 0)
     }
 
     override fun toString(): String =
@@ -111,6 +114,7 @@ class TreadmillState(
                 hrSensorState = if (p.dataAvail() >= 4) p.readInt() else 0,
                 hrSensorBatteryPercent = if (p.dataAvail() >= 4) p.readInt() else -1,
                 hrSensorRssi = if (p.dataAvail() >= 4) p.readInt() else 0,
+                distanceEstimated = p.dataAvail() >= 4 && p.readInt() != 0,
             )
 
             override fun newArray(size: Int): Array<TreadmillState?> = arrayOfNulls(size)

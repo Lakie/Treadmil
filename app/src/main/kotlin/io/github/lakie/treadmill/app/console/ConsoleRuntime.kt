@@ -692,6 +692,7 @@ class ConsoleRuntime private constructor(private val context: Context) {
             startSequenceActive = s.startPhase != TreadmillApi.START_NONE && s.startPhase != TreadmillApi.START_DONE && s.startPhase != TreadmillApi.START_ABORTED,
             keyRemovedSinceIdle = s.keyRemovedSinceIdle,
             safeForUpdate = s.safeForUpdate,
+            distanceEstimated = s.distanceEstimated,
         )
     }
 }

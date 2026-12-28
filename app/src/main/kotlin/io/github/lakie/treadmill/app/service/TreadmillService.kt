@@ -333,6 +333,7 @@ class TreadmillService : Service() {
             },
             hrSensorBatteryPercent = hr?.batteryPercent ?: -1,
             hrSensorRssi = hr?.rssi ?: 0,
+            distanceEstimated = s.distanceEstimated,
         )
     }
 }

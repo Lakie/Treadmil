@@ -44,6 +44,11 @@ public class VirtualTreadmill(startNanos: Long = 0, private val config: Config =
          * На R804 не спостерігалось — тому вимкнено за замовчуванням.
          */
         val buttonEvents: Boolean = false,
+        /**
+         * Дистанція в b13/b14. R804 з планшетом на лінку її не дає (збірка 1157, 28.12.2026) —
+         * для перевірки оцінки дистанції в `:link`.
+         */
+        val reportsDistance: Boolean = true,
     ) {
         init {
             require(byteSpacingMs * Protocol.STATUS_FRAME_LENGTH < framePeriodMs) { "байти кадру не вміщаються в період" }
@@ -58,6 +63,9 @@ public class VirtualTreadmill(startNanos: Long = 0, private val config: Config =
 
     public var phase: Phase = Phase.IDLE
         private set
+
+    /** Чи пише пульт дистанцію в кадр (можна змінити посеред бігу — «дані з'явились»). */
+    public var reportsDistance: Boolean = config.reportsDistance
     public var speedTenthsKmh: Int = 0
         private set
     public var inclinePercent: Int = 0
@@ -292,7 +300,7 @@ public class VirtualTreadmill(startNanos: Long = 0, private val config: Config =
         val f = ByteArray(Protocol.STATUS_FRAME_LENGTH)
         val showTotals = phase != Phase.COUNTDOWN
         val totalSeconds = if (showTotals) (elapsedMs / 1000).toInt() else 0
-        val meters = if (showTotals) distanceMeters.toInt().coerceAtMost(MAX_DISTANCE) else 0
+        val meters = if (showTotals && reportsDistance) distanceMeters.toInt().coerceAtMost(MAX_DISTANCE) else 0
         val kcal = calories.toInt().coerceAtMost(0xFFFF)
         f[0] = Protocol.HEADER.toByte()
         f[2] = (speedTenthsKmh shr 8).toByte()

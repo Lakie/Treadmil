@@ -67,7 +67,7 @@ public class DiagTransport(
         val key = "${s.speedTenthsKmh}/${s.inclinePercent}/${s.eventCode}/${s.reservedB1}/${s.reservedB9}"
         if (key == lastRxKey) return
         lastRxKey = key
-        sink("rx", "${s.event.name}(${s.eventCode}) spd=${s.speedTenthsKmh} incl=${s.inclinePercent} b1=${s.reservedB1} b9=${s.reservedB9} t=${s.elapsedSeconds}s")
+        sink("rx", "${s.event.name}(${s.eventCode}) spd=${s.speedTenthsKmh} incl=${s.inclinePercent} b1=${s.reservedB1} b9=${s.reservedB9} t=${s.elapsedSeconds}s d=${s.distanceMeters}m kcal=${s.caloriesKcal}")
     }
 
     private inline fun safe(block: () -> Unit) {

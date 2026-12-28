@@ -109,6 +109,10 @@ public data class LinkSnapshot(
     val automaticHold: Boolean = false,
     /** Полотно стоїть щонайменше [LinkConfig.idleSettleMs]: лише тоді знімається утримання й показуються відкладені згоди. */
     val idleSettled: Boolean = false,
+    /** Дистанція сесії, м: з кадру пульта або оцінка ([DistanceEstimator]) — єдине джерело для всіх. */
+    val distanceMeters: Int = status?.distanceMeters ?: 0,
+    /** [distanceMeters] рахує планшет: пульт дистанції не дає. */
+    val distanceEstimated: Boolean = false,
 )
 
 /**
