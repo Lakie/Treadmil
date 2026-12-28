@@ -11,6 +11,7 @@ import io.github.lakie.treadmill.console.ProgramPort
 import io.github.lakie.treadmill.console.ProgramStatus
 import io.github.lakie.treadmill.console.SegmentKind
 import io.github.lakie.treadmill.console.Telemetry
+import io.github.lakie.treadmill.console.ghost.GhostEvent
 import io.github.lakie.treadmill.console.library.Jdbc
 import io.github.lakie.treadmill.console.library.PersonalSpeeds
 import io.github.lakie.treadmill.console.library.Resolution
@@ -181,6 +182,17 @@ class VoiceCoachTest {
         assertEquals("Відстаєте на 40 метрів.", VoiceText.uk(VoiceEvent.Ghost(-40)))
         assertEquals("Попереду на 50 метрів.", VoiceText.uk(VoiceEvent.Ghost(50)))
         assertEquals("Поруч із суперником.", VoiceText.uk(VoiceEvent.Ghost(0)))
+    }
+
+    @Test
+    fun `ghost race events - passing and finishing always, gap marks at most every 20 s`() {
+        assertEquals(GhostKind.OVERTOOK, coach.onGhostEvent(GhostEvent.Overtook(6))?.kind)
+        now += 1_000
+        assertNull(coach.onGhostEvent(GhostEvent.Gap(50)), "позначка одразу після обгону — пізніше")
+        assertEquals(GhostKind.OVERTAKEN, coach.onGhostEvent(GhostEvent.GhostOvertook(-6))?.kind, "обгін — завжди")
+        now += 21_000
+        assertEquals(-50, coach.onGhostEvent(GhostEvent.Gap(-50))?.gapMeters)
+        assertEquals("Суперник фінішував. Відстаєте на 30 метрів.", VoiceText.uk(assertNotNull(coach.onGhostEvent(GhostEvent.GhostFinished(-31)))))
     }
 
     @Test

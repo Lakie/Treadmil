@@ -29,10 +29,18 @@ public object VoiceText {
         is VoiceEvent.HoldConfirm -> "Підвищення чекає на ваше підтвердження."
         VoiceEvent.HeartRateLost -> "Немає сигналу пульсу. Навантаження не підвищується."
         VoiceEvent.ProfileLimit -> "Ліміт профілю. Програма на паузі."
-        is VoiceEvent.Ghost -> when {
-            e.gapMeters > 0 -> "Попереду на ${e.gapMeters} ${plural(e.gapMeters, "метр", "метри", "метрів")}."
-            e.gapMeters < 0 -> "Відстаєте на ${-e.gapMeters} ${plural(-e.gapMeters, "метр", "метри", "метрів")}."
-            else -> "Поруч із суперником."
+        is VoiceEvent.Ghost -> {
+            val gap = when {
+                e.gapMeters > 0 -> "Попереду на ${e.gapMeters} ${plural(e.gapMeters, "метр", "метри", "метрів")}."
+                e.gapMeters < 0 -> "Відстаєте на ${-e.gapMeters} ${plural(-e.gapMeters, "метр", "метри", "метрів")}."
+                else -> "Поруч із суперником."
+            }
+            when (e.kind) {
+                GhostKind.GAP -> gap
+                GhostKind.OVERTOOK -> "Ви обігнали суперника."
+                GhostKind.OVERTAKEN -> "Суперник обігнав вас."
+                GhostKind.GHOST_FINISHED -> "Суперник фінішував. $gap"
+            }
         }
         is VoiceEvent.Distance -> "${e.km} ${plural(e.km, "кілометр", "кілометри", "кілометрів")}."
         is VoiceEvent.Elapsed -> "${e.minutes} ${plural(e.minutes, "хвилина", "хвилини", "хвилин")}."
@@ -55,10 +63,18 @@ public object VoiceText {
         is VoiceEvent.HoldConfirm -> "The increase is waiting for your confirmation."
         VoiceEvent.HeartRateLost -> "No heart rate signal. The load will not increase."
         VoiceEvent.ProfileLimit -> "Profile limit. The program is paused."
-        is VoiceEvent.Ghost -> when {
-            e.gapMeters > 0 -> "${e.gapMeters} meters ahead."
-            e.gapMeters < 0 -> "${-e.gapMeters} meters behind."
-            else -> "Level with your ghost."
+        is VoiceEvent.Ghost -> {
+            val gap = when {
+                e.gapMeters > 0 -> "${e.gapMeters} meters ahead."
+                e.gapMeters < 0 -> "${-e.gapMeters} meters behind."
+                else -> "Level with your ghost."
+            }
+            when (e.kind) {
+                GhostKind.GAP -> gap
+                GhostKind.OVERTOOK -> "You passed your ghost."
+                GhostKind.OVERTAKEN -> "Your ghost passed you."
+                GhostKind.GHOST_FINISHED -> "Your ghost has finished. $gap"
+            }
         }
         is VoiceEvent.Distance -> "${e.km} ${if (e.km == 1) "kilometer" else "kilometers"}."
         is VoiceEvent.Elapsed -> "${e.minutes} minutes."

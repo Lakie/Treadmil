@@ -101,8 +101,8 @@ public sealed class VoiceEvent(
         override val key: String get() = "limit"
     }
 
-    /** Ghost Runner: [gapMeters] > 0 — людина попереду, < 0 — відстає. */
-    public data class Ghost(val gapMeters: Int) : VoiceEvent(VoiceCategory.GHOST, VoicePriority.INFO, 8_000) {
+    /** Ghost Runner: [gapMeters] > 0 — людина попереду, < 0 — відстає; [kind] — що сталося. */
+    public data class Ghost(val gapMeters: Int, val kind: GhostKind = GhostKind.GAP) : VoiceEvent(VoiceCategory.GHOST, VoicePriority.INFO, 8_000) {
         override val key: String get() = "ghost"
     }
 
@@ -119,6 +119,9 @@ public sealed class VoiceEvent(
     /** Подія переходу сегмента: робить застарілими попередження й відлік попереднього. */
     public val isTransition: Boolean get() = this is SegmentStart || this is Cooldown || this is Finished
 }
+
+/** Що сталося в змаганні з привидом. */
+public enum class GhostKind { GAP, OVERTOOK, OVERTAKEN, GHOST_FINISHED }
 
 /** Мова голосу. [AUTO] — українська, якщо TTS її має, інакше англійська, інакше сигнали. */
 public enum class VoiceLanguage(public val code: String, public val uk: String) {

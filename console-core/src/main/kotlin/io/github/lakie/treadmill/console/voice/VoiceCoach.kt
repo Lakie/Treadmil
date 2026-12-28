@@ -9,6 +9,8 @@ import io.github.lakie.treadmill.console.Program
 import io.github.lakie.treadmill.console.SegmentKind
 import io.github.lakie.treadmill.console.SegmentLength
 import io.github.lakie.treadmill.console.Telemetry
+import io.github.lakie.treadmill.console.ghost.GhostEvent
+import io.github.lakie.treadmill.console.ghost.GhostRace
 import kotlin.math.abs
 
 /**
@@ -167,6 +169,26 @@ public class VoiceCoach(private val clock: () -> Long = System::currentTimeMilli
         ghostGap = rounded
         ghostAhead = ahead
         return VoiceEvent.Ghost(rounded)
+    }
+
+    /**
+     * Події [GhostRace] (вже з гістерезисом лідера й позначками розриву): обгін і фініш привида —
+     * завжди; позначка розриву — не частіше [GHOST_MIN_GAP_MS].
+     */
+    public fun onGhostEvent(e: GhostEvent): VoiceEvent.Ghost? {
+        val now = clock()
+        val (gap, kind) = when (e) {
+            is GhostEvent.Overtook -> e.gapMeters to GhostKind.OVERTOOK
+            is GhostEvent.GhostOvertook -> e.gapMeters to GhostKind.OVERTAKEN
+            is GhostEvent.GhostFinished -> e.gapMeters to GhostKind.GHOST_FINISHED
+            is GhostEvent.Gap -> e.gapMeters to GhostKind.GAP
+        }
+        val last = ghostAt
+        if (kind == GhostKind.GAP && last != null && now - last < GHOST_MIN_GAP_MS) return null
+        ghostAt = now
+        ghostGap = roundGap(gap)
+        ghostAhead = if (gap > 0) true else if (gap < 0) false else ghostAhead
+        return VoiceEvent.Ghost(ghostGap, kind)
     }
 
     /** Нове порівняння з привидом — знову з першої фрази. */
