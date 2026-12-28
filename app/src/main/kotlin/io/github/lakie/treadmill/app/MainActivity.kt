@@ -9,6 +9,7 @@ import android.view.WindowManager
 import io.github.lakie.treadmill.app.console.ConsoleRuntime
 import io.github.lakie.treadmill.app.export.StoragePermission
 import io.github.lakie.treadmill.app.panel.PanelService
+import io.github.lakie.treadmill.app.ui.Keyboard
 import io.github.lakie.treadmill.app.ui.Shell
 import io.github.lakie.treadmill.console.Belt
 import io.github.lakie.treadmill.console.Page
@@ -45,7 +46,18 @@ class MainActivity : Activity() {
     /** Дотик до консолі — для умови автооновлення «без дотиків ≥ 15 хв» (docs/dev/auto-update.md). */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         io.github.lakie.treadmill.app.update.ConsoleTouches.touched()
+        // Дотик поза полем вводу — клавіатура ховається (сам дотик іде далі).
+        Keyboard.onTouch(this, ev)
         return super.dispatchTouchEvent(ev)
+    }
+
+    /**
+     * Вікно втратило/повернуло фокус — відкрився чи закрився діалог (або шторка): клавіатура від
+     * поля під ним не лишається висіти поверх консолі.
+     */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        Keyboard.hide(this)
     }
 
     override fun onStart() {
@@ -57,6 +69,7 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        Keyboard.hide(this)
         main.removeCallbacks(clockTick)
         rt.removeListener(render)
         shell.onStop()

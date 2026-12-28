@@ -3,10 +3,10 @@ package io.github.lakie.treadmill.app.plugin
 import android.app.Activity
 import android.app.AlertDialog
 import android.text.InputType
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import io.github.lakie.treadmill.app.export.StoragePermission
+import io.github.lakie.treadmill.app.ui.Keyboard
 import io.github.lakie.treadmill.app.ui.MATCH
 import io.github.lakie.treadmill.app.ui.Palette
 import io.github.lakie.treadmill.app.ui.WRAP
@@ -106,20 +106,24 @@ class PluginSettings(private val a: Activity, private val content: LinearLayout,
     }
 
     private fun addFromUrl() {
-        val e = EditText(a).apply {
-            hint = "https://github.com/…/releases/download/…/plugin.tplug"
-            inputType = InputType.TYPE_TEXT_VARIATION_URI
-            setSingleLine()
+        var dialog: AlertDialog? = null
+        fun download(url: String) {
+            toast("Завантажуємо…")
+            MediaPlugins.download(url) { r ->
+                r.onSuccess { (_, check) -> confirm(check) }.onFailure { toast("Не вдалося: ${it.message}") }
+            }
         }
-        AlertDialog.Builder(a)
+        // ✓ на клавіатурі — те саме, що «Завантажити».
+        val e = Keyboard.field(a, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) { f ->
+            dialog?.dismiss()
+            download(f.text.toString())
+        }.apply {
+            hint = "https://github.com/…/releases/download/…/plugin.tplug"
+        }
+        dialog = AlertDialog.Builder(a)
             .setTitle("Посилання на файл плагіна (https)")
             .setView(e)
-            .setPositiveButton("Завантажити") { _, _ ->
-                toast("Завантажуємо…")
-                MediaPlugins.download(e.text.toString()) { r ->
-                    r.onSuccess { (_, check) -> confirm(check) }.onFailure { toast("Не вдалося: ${it.message}") }
-                }
-            }
+            .setPositiveButton("Завантажити") { _, _ -> download(e.text.toString()) }
             .setNegativeButton("Скасувати", null)
             .show()
     }

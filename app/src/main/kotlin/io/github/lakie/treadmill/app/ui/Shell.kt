@@ -6,6 +6,7 @@ import android.app.Activity
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -39,11 +40,17 @@ abstract class PageView(val shell: Shell) {
  * підсумок, ключ, немає зв'язку) — поверх. Класичні View: Compose в ADR не вирішено (С1).
  */
 class Shell(val activity: Activity, val rt: ConsoleRuntime) {
-    val root = FrameLayout(activity).apply { setBackgroundColor(Palette.BG) }
+    val root = FrameLayout(activity).apply {
+        setBackgroundColor(Palette.BG)
+        // Фокус за замовчуванням — на корінь, а не в перше поле вводу якоїсь сторінки (Gboard сам не відкривається).
+        isFocusableInTouchMode = true
+        descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+    }
     private val a = activity
     private val center = FrameLayout(a)
     private val pages = LinkedHashMap<Page, PageView>()
     private var shown: Page? = null
+    private var keyboardMoving = false
 
     // Статус-бар
     private val profileChip = a.label("", 24, Palette.TEXT, bold = true)
@@ -136,6 +143,7 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
     }
 
     fun navigate(page: Page) {
+        Keyboard.hide(a)
         rt.machine.navigate(page)
         render()
     }
@@ -315,7 +323,13 @@ class Shell(val activity: Activity, val rt: ConsoleRuntime) {
         pageTitle.text = TITLES[screen.page]
 
         // Сторінка
+        // Старт руху полотна — клавіатура не має накривати «Стоп» нижньої панелі.
+        val moving = t.belt == Belt.COUNTDOWN || t.belt == Belt.MOVING
+        if (moving && !keyboardMoving) Keyboard.hide(a)
+        keyboardMoving = moving
         if (shown != screen.page) {
+            // Будь-яка зміна сторінки (дотик, «Додому», автоперехід на тренування) — без клавіатури.
+            Keyboard.hide(a)
             shown?.let {
                 pages[it]?.view?.visibility = View.GONE
                 pages[it]?.onHide()

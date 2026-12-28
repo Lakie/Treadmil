@@ -259,12 +259,10 @@ class SettingsPage(shell: Shell) : PageView(shell) {
 
     private fun edit(hint: String, value: String, type: Int): EditText {
         content.addView(a.label(hint, 22, Palette.TEXT_2))
-        val e = EditText(a).apply {
+        val e = Keyboard.field(a, type).apply {
             setText(value)
-            inputType = type
             textSize = 26f
             setTextColor(Palette.TEXT)
-            setSingleLine()
             background = rounded(Palette.SURFACE_2, a.dp(12))
             setPadding(a.dp(16), 0, a.dp(16), 0)
         }

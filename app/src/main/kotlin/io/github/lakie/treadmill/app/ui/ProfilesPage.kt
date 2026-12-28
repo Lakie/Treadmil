@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -22,7 +23,12 @@ import io.github.lakie.treadmill.console.Profile
  */
 class ProfilesPage(shell: Shell) : PageView(shell) {
     private val a = activity
-    override val view = FrameLayout(a)
+    // Фокус за замовчуванням — на контейнер, а не в поле прихованої форми (інакше Gboard
+    // відкривався сам на «Хто тренується?»).
+    override val view = FrameLayout(a).apply {
+        isFocusableInTouchMode = true
+        descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+    }
     private val cards = a.horizontal(Gravity.CENTER_VERTICAL)
     private val form = a.vertical().apply { setPadding(a.dp(48), a.dp(24), a.dp(48), a.dp(24)) }
     private val name = field("Ім'я", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
@@ -31,6 +37,7 @@ class ProfilesPage(shell: Shell) : PageView(shell) {
     private val maxHr = field("Макс. пульс (порожньо — 208 − 0,7 × вік)", InputType.TYPE_CLASS_NUMBER)
     private val maxSpeed = field("Ліміт швидкості, км/год (порожньо — без обмеження)", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
     private val maxIncline = field("Ліміт нахилу, % (порожньо — без обмеження)", InputType.TYPE_CLASS_NUMBER)
+    private val fields get() = listOf(name, age, weight, maxHr, maxSpeed, maxIncline)
     private val colors = a.horizontal()
     private val deleteButton = a.button("Видалити профіль", 24, Palette.DANGER_BG, Palette.DANGER) { confirmDelete() }
     private var editing: Profile? = null
@@ -65,23 +72,25 @@ class ProfilesPage(shell: Shell) : PageView(shell) {
         form.addView(actions)
         form.setBackgroundColor(Palette.BG)
         view.addView(form, flp(MATCH, MATCH))
-        form.visibility = View.GONE
+        showForm(false)
     }
 
     private fun field(hint: String, type: Int): Pair<View, EditText> {
         val box = a.vertical()
         box.addView(a.label(hint, 22, Palette.TEXT_2))
-        val e = EditText(a).apply {
-            inputType = type
+        val e = Keyboard.field(a, type).apply {
             textSize = 28f
             setTextColor(Palette.TEXT)
-            setSingleLine()
             background = rounded(Palette.SURFACE_2, a.dp(12))
             setPadding(a.dp(16), 0, a.dp(16), 0)
             minHeight = a.dp(72)
         }
         box.addView(e, lp(MATCH, a.dp(72)).apply { topMargin = a.dp(8) })
         return box to e
+    }
+
+    override fun onHide() {
+        Keyboard.hide(a)
     }
 
     override fun onShow() {
@@ -147,7 +156,16 @@ class ProfilesPage(shell: Shell) : PageView(shell) {
     }
 
     private fun showForm(show: Boolean) {
+        // Форма закривається («Зберегти», «Скасувати») — клавіатура разом з нею.
+        if (!show) Keyboard.hide(a)
+        // Поля прихованої форми фокусу не беруть; фокус у поле — лише дотиком людини у видимій формі.
+        for (f in fields) {
+            f.second.isFocusable = show
+            f.second.isFocusableInTouchMode = show
+            if (!show) f.second.clearFocus()
+        }
         form.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) view.requestFocus()
     }
 
     private fun save() {

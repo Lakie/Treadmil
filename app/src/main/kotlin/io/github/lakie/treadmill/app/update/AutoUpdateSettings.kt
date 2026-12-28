@@ -5,11 +5,11 @@ import android.app.AlertDialog
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
 import io.github.lakie.treadmill.BuildConfig
+import io.github.lakie.treadmill.app.ui.Keyboard
 import io.github.lakie.treadmill.app.ui.MATCH
 import io.github.lakie.treadmill.app.ui.Palette
 import io.github.lakie.treadmill.app.ui.WRAP
@@ -100,12 +100,10 @@ class AutoUpdateSettings(private val a: Activity, private val content: LinearLay
             .show()
     }
 
-    private fun timeEdit(v: String) = EditText(a).apply {
+    private fun timeEdit(v: String) = Keyboard.field(a, InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME).apply {
         setText(v)
-        inputType = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
         textSize = 26f
         setTextColor(Palette.TEXT)
-        setSingleLine()
         background = rounded(Palette.SURFACE_2, a.dp(12))
         setPadding(a.dp(16), 0, a.dp(16), 0)
     }
