@@ -21,10 +21,20 @@ public object GhostText {
     /** Попереду — зелений, позаду — інший колір; розрив у межах гістерезису — нейтральний. */
     public fun ahead(s: GhostStatus): Boolean = s.gapMeters > 0
 
-    /** «Ти випередив себе на 1:12 / 210 м» або «Привид швидший на 0:40 / 95 м». */
+    /**
+     * «Ти випередив себе на 1:12 / 210 м» або «Привид швидший на 0:40 / 95 м», коли час на спільній
+     * дистанції і дистанція за спільний час кажуть одне. Інакше (BUG-37: повільніше, але довше) —
+     * дві частини, кожна зі своїм знаком: «Спільна дистанція: привид швидший на 1:00 · за той самий
+     * час ти пройшов на 2000 м більше».
+     */
     public fun summary(c: GhostComparison): String {
         val t = Format.duration(kotlin.math.abs(c.deltaSeconds))
         val m = kotlin.math.abs(c.deltaMeters)
+        if (c.deltaSeconds.toLong() * c.deltaMeters < 0) {
+            val time = if (c.deltaSeconds > 0) "ти швидший на $t" else "привид швидший на $t"
+            val dist = if (c.deltaMeters > 0) "ти пройшов на $m м більше" else "привид пройшов на $m м більше"
+            return "Спільна дистанція: $time · за той самий час $dist"
+        }
         return when {
             c.deltaSeconds > 0 || (c.deltaSeconds == 0 && c.deltaMeters > 0) -> "Ти випередив себе на $t / $m м"
             c.deltaSeconds < 0 || c.deltaMeters < 0 -> "Привид швидший на $t / $m м"

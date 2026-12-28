@@ -9,7 +9,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import org.junit.jupiter.api.Disabled
 
 /**
  * QA (Ламайло): Ghost Runner. Власні оракули: лінійна інтерполяція й обернена до неї, гістерезис
@@ -207,7 +206,6 @@ class QaGhostTest {
      * на 01:00 / 2000 м» — метри, які пройшов **ти**, приписано привиду. `GhostText.summary` бере
      * модуль обох чисел і одне слово «швидший» на обидва, хоча знаки різні.
      */
-    @Disabled("BUG-37: GhostText.summary приписує привиду метри, які пройшов ти (знаки deltaSeconds і deltaMeters різні)")
     @Test
     fun `BUG-37 summary with a slower pace but a longer run does not credit your extra metres to the ghost`() {
         val ghost = GhostTrack.of((0..1200).map { Sample(it, 0, 0, 0, it * 5 / 2) })!! // 3 км за 20 хв
