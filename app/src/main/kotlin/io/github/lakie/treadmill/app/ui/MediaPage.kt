@@ -40,6 +40,10 @@ class MediaPage(shell: Shell) : PageView(shell) {
     /** «Флешка» (docs/dev/usb-media.md) — поверх вибору застосунків у цьому ж вікні. */
     private val usb = UsbMediaView(a) { closeUsb() }
     private var usbOpen = false
+    /** «Віртуальні маршрути» (docs/dev/virtual-routes.md) — теж поверх вибору, у цьому ж вікні. */
+    private val routes = RoutesView(a, rt) { closeRoutes() }
+    private val routesTile = a.button("Віртуальні маршрути\nвідео й рельєф з флешки", 26, Palette.SURFACE_2, radiusDp = 20) { openRoutes() }
+    private var routesOpen = false
     private var client: CompanionClient? = null
     private var companion: CompanionState? = null
     private var overlayDenied = false
@@ -56,7 +60,10 @@ class MediaPage(shell: Shell) : PageView(shell) {
             grid.addView(v, lp(0, a.dp(160), 1f).apply { if (i > 0) leftMargin = a.dp(16) })
         }
         chooser.addView(grid, lp(MATCH, WRAP).apply { topMargin = a.dp(16) })
-        chooser.addView(companionTile, lp(a.dp(480), a.dp(160)).apply { topMargin = a.dp(24) })
+        val extra = a.horizontal(Gravity.NO_GRAVITY)
+        extra.addView(routesTile, lp(a.dp(480), a.dp(160)))
+        extra.addView(companionTile, lp(a.dp(480), a.dp(160)).apply { leftMargin = a.dp(16) })
+        chooser.addView(extra, lp(MATCH, WRAP).apply { topMargin = a.dp(24) })
         view.addView(chooser, flp(MATCH, MATCH))
 
         val stream = a.vertical().apply { setPadding(a.dp(16), a.dp(16), a.dp(16), a.dp(16)) }
@@ -77,6 +84,8 @@ class MediaPage(shell: Shell) : PageView(shell) {
         streamBox.tag = stream
         view.addView(usb.view, flp(MATCH, MATCH))
         usb.view.visibility = View.GONE
+        view.addView(routes.view, flp(MATCH, MATCH))
+        routes.view.visibility = View.GONE
         UsbVolumes.start(a)
         MusicPlayer.init(a)
         io.github.lakie.treadmill.app.plugin.MediaPlugins.init(a)
@@ -85,9 +94,27 @@ class MediaPage(shell: Shell) : PageView(shell) {
     /** Плитка «Флешка» (лаунчер або цей вибір). */
     fun openUsb() {
         if (content == CenterContent.CompanionStream) closeCompanion()
+        if (routesOpen) closeRoutes()
         usbOpen = true
         usb.view.visibility = View.VISIBLE
         if (view.isShown) usb.onShow()
+        render()
+    }
+
+    /** Плитка «Віртуальні маршрути». */
+    fun openRoutes() {
+        if (content == CenterContent.CompanionStream) closeCompanion()
+        if (usbOpen) closeUsb()
+        routesOpen = true
+        routes.view.visibility = View.VISIBLE
+        if (view.isShown) routes.onShow()
+        render()
+    }
+
+    private fun closeRoutes() {
+        routesOpen = false
+        routes.onHide()
+        routes.view.visibility = View.GONE
         render()
     }
 
@@ -104,23 +131,33 @@ class MediaPage(shell: Shell) : PageView(shell) {
         companionTile.visibility = if (rt.features.companionEnabled) View.VISIBLE else View.GONE
         if (content == CenterContent.CompanionStream && !rt.features.companionEnabled) closeCompanion()
         val streaming = content == CenterContent.CompanionStream
-        chooser.visibility = if (streaming || usbOpen) View.GONE else View.VISIBLE
+        chooser.visibility = if (streaming || usbOpen || routesOpen) View.GONE else View.VISIBLE
         streamPanel.visibility = if (streaming) View.VISIBLE else View.GONE
         if (streaming) renderCompanion()
+        if (routesOpen) routes.render()
     }
 
     override fun onHide() {
         if (usbOpen) usb.onHide()
+        if (routesOpen) routes.onHide()
         shownBounds = null
         client?.hide()
     }
 
     override fun onShow() {
         if (usbOpen) usb.onShow()
+        // Маршрут іде, а людина повернулася на «Медіа» — одразу екран маршруту.
+        if (!routesOpen && !usbOpen && content != CenterContent.CompanionStream && rt.routes.status.active) {
+            routesOpen = true
+            routes.view.visibility = View.VISIBLE
+            render()
+        }
+        if (routesOpen) routes.onShow()
         if (content == CenterContent.CompanionStream) view.post { renderCompanion() }
     }
 
     private fun openCompanion() {
+        if (routesOpen) closeRoutes()
         content = CenterContent.CompanionStream
         val p = rt.prefs
         val host = p.getString(ConsoleRuntime.KEY_COMPANION_HOST, null)?.takeIf { it.isNotBlank() } ?: ConsoleRuntime.DEFAULT_COMPANION_HOST
