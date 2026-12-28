@@ -1,5 +1,6 @@
 package io.github.lakie.treadmill.app.ui
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.provider.Settings
@@ -115,6 +116,8 @@ class HeartRateSettings(
         HrScanner.cancel()
     }
 
+    // ACTION_REQUEST_ENABLE: lint вимагає BLUETOOTH_CONNECT (API 31+); у нас targetSdk 23, BLUETOOTH — normal, є в маніфесті.
+    @SuppressLint("MissingPermission")
     private fun search() {
         if (HrScanner.scanning) return
         if (!HrScanner.bluetoothOn()) {
